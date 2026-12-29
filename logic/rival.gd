@@ -7,6 +7,13 @@ const RemoteMotion = preload("res://logic/remote_motion.gd")
 const Equipment = preload("res://logic/view_weapon.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const Runner = preload("res://logic/runner.gd")
+const Options = preload("res://logic/arena_options.gd")
+# Distance in metres. Only the rendered rig, its contact patch and extra
+# muzzle lighting change. The shot flash and team markers are always drawn.
+const COMPACT_AT := [12.0, 18.5, 21.0]
+const FULL_AT := [8.0, 14.5, 16.0]
+const SHADOW_RANGE := [7.0, 14.0, 21.0]
+const LIGHT_RANGE := [0.0, 6.0, 12.0]
 const ACTORS := [preload("res://art/units/tide.glb"), preload("res://art/units/ember.glb")]
 const GUNS := Equipment.GUNS
 const ARMOUR := preload("res://shaders/operator.gdshader")
@@ -104,6 +111,15 @@ var _pose_age := 0.0
 var _pose_offset := 0.0
 var _last_wound := 0.0
 var _last_flash := 0.0
+var _quality_changed := false
+var quality := Options.Quality.HIGH:
+	set(value):
+		if value != quality:
+			quality = value
+			_quality_changed = true
+			_shadow_age = 1.0
+			if _light:
+				_light.visible = _flash.visible and _distance < LIGHT_RANGE[quality]
 
 static func prepare_teams() -> void:
 	# Do this before the connection timer starts, outside the packet loop.
@@ -139,7 +155,7 @@ func _skin(node: Node3D, material: ShaderMaterial) -> void:
 				mesh.lod_bias = 0.53
 
 func _update_detail(force := false) -> bool:
-	var camera := get_viewport().get_camera_3d() if team >= 0 else null
+	var camera := get_viewport().get_camera_3d()
 	_distance = 0.0
 	_optical_scale = 1.0
 	_in_view = true
@@ -154,7 +170,8 @@ func _update_detail(force := false) -> bool:
 		_in_view = offset.dot(camera.global_basis.z) + 1.5 >= cone * _distance
 	# Separate thresholds keep a firefight near the boundary from rebuilding
 	# both rigs on every step. Each player owns exactly one at a time.
-	var far := _distance >= (16.0 if _compact else 21.0)
+	var far: bool = _distance >= (FULL_AT[quality] if _compact and not _quality_changed else COMPACT_AT[quality])
+	_quality_changed = false
 	if not force and far == _compact:
 		return false
 	var suit := 1 - team if team >= 0 else slot % 2
@@ -376,16 +393,22 @@ func _process(delta: float) -> void:
 		interval = 0.028
 	if interval > delta and not rebuilt and was_in_view == _in_view and _shot < 0.62 \
 			and _last_flash <= 0 and fmod(_time + _pose_offset, interval) >= delta:
+		_update_marker()
 		return
 	_pose(_remote.velocity, _remote.yaw, _remote.pitch, _pose_age)
 	_pose_age = 0.0
 	_floor()
 
-func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
+func _update_marker() -> void:
+	# Crouch and zoom must move badges at the same rate on all profiles,
+	# including frames where the lower-detail rig skips its animation.
 	if _marker and _marker.visible:
 		var size := clampf(0.030 * _distance, 0.13, 0.84) * _optical_scale
 		_marker.scale = Vector3.ONE * size
 		_marker.position.y = 1.91 + size * 0.5 - 0.63 * _duck
+
+func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
+	_update_marker()
 	_unit.rotation = Vector3(0, -PI / 2 - yaw, 0)
 	var planar := Vector3(velocity.x, 0, velocity.z)
 	var speed := planar.length()
@@ -438,7 +461,7 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		_steel.set_shader_parameter("muzzle", flash)
 		_flash.visible = flash > 0.01
 		if _light:
-			_light.visible = _flash.visible and _distance < 12.0
+			_light.visible = _flash.visible and _distance < LIGHT_RANGE[quality]
 	if flash > 0.01:
 		_flash.rotation.z = _time * 26.0
 		var size := 1.55 if weapon == 2 else 1.08
@@ -483,7 +506,7 @@ func _action(t: float) -> void:
 		_magazine.transform = Transform3D.IDENTITY
 
 func _floor() -> void:
-	if not _in_view or _distance >= 21.0:
+	if not _in_view or _distance >= SHADOW_RANGE[quality]:
 		_shadow.hide()
 		return
 	if _shadow_age < (0.12 if _distance >= 12.0 else 0.034):

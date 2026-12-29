@@ -41,6 +41,12 @@ func _fire_at(weapon: int, height: float, distance := 8.0, hp := 100, low := fal
 	body.reset(Vector3.ZERO)
 	body.weapon = weapon
 	body.ballistics.profile = weapon
+	if weapon == Guns.PIKE:
+		var cmd := Command.new()
+		cmd.aim = true
+		for tick in Guns.AIM_TICKS[weapon - 1]:
+			body._advance_aim(cmd)
+		_check(body.ballistics.deviation() == 0.0, "settled rifle for zone test")
 	body.pitch = atan((height - Runner.EYE) / distance)
 	var feet := Vector3.RIGHT * distance
 	enemy.body.position = feet

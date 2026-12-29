@@ -3,8 +3,12 @@ extends MeshInstance3D
 ## carries the result from the rendered muzzle to that exact contact point.
 const STREAK := preload("res://shaders/tracer.gdshader")
 const Ballistics = preload("res://logic/ballistics.gd")
+const Options = preload("res://logic/arena_options.gd")
 const MARK := preload("res://shaders/impact.gdshader")
 const MARK_COUNT := 96
+const VISIBLE_MARKS := [24, 56, MARK_COUNT]
+const BULLET_SPARKS := [2, 5, 8]
+const PELLET_SPARKS := [1, 2, 3]
 const MAX_ROUNDS := 64
 const TRAIL := 0.068
 const MAX_WIDTH_DISTANCE := 24.0
@@ -29,6 +33,16 @@ var impacts := 0
 var _pool: Array[Round] = []
 var _strips := ImmediateMesh.new()
 var _marks := MultiMesh.new()
+var _next_mark := 0
+var quality := Options.Quality.HIGH:
+	set(value):
+		if value != quality:
+			quality = value
+			if _marks.instance_count > 0:
+				# Keep live rounds. On raising the cap, fill new slots before
+				# displaying them so old scorch marks cannot reappear.
+				_marks.visible_instance_count = mini(_marks.visible_instance_count, VISIBLE_MARKS[quality])
+				_next_mark = _marks.visible_instance_count % VISIBLE_MARKS[quality]
 var _random := RandomNumberGenerator.new()
 @onready var game = get_parent()
 
@@ -55,6 +69,7 @@ func _ready() -> void:
 func reset() -> void:
 	rounds.clear()
 	impacts = 0
+	_next_mark = 0
 	_marks.visible_instance_count = 0
 	_strips.clear_surfaces()
 
@@ -121,10 +136,12 @@ func _impact(point: Round) -> void:
 	var spin := Basis(Vector3.BACK, _random.randf_range(-PI, PI))
 	var align := Basis(Quaternion(Vector3.BACK, dir))
 	var placement := Transform3D((align * spin).scaled(Vector3.ONE * size_px), spot)
-	_marks.set_instance_transform(impacts % MARK_COUNT, placement)
+	_marks.set_instance_transform(_next_mark, placement)
+	_next_mark = (_next_mark + 1) % VISIBLE_MARKS[quality]
 	impacts += 1
-	_marks.visible_instance_count = mini(MARK_COUNT, impacts)
-	game.combat.sparks.spray(spot + dir*0.025, 3 if point.heavy else 8, Color("ffc366"), 0.88)
+	_marks.visible_instance_count = mini(VISIBLE_MARKS[quality], _marks.visible_instance_count + 1)
+	var count: int = PELLET_SPARKS[quality] if point.heavy else BULLET_SPARKS[quality]
+	game.combat.sparks.spray(spot + dir*0.025, count, Color("ffc366"), 0.88)
 
 func tick(dt: float, camera: Camera3D) -> void:
 	if rounds.is_empty():

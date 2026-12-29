@@ -1,21 +1,17 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/combat_canvas.gd"
 ## Each finger keeps the action it started, even when it crosses another button.
 const Session = preload("res://logic/first_person.gd")
 const Run = preload("res://logic/dust_run.gd")
-const TeamPanel = preload("res://logic/duel_panel.gd")
 const Command = preload("res://logic/controls.gd")
-const Ballistics = preload("res://logic/ballistics.gd")
 const TouchLayout = preload("res://logic/touch_layout.gd")
 const Mode = Session.Mode
 const STICK_RANGE := 28.0
 const AIM_SPEEDS := [0.72, 1.0, 1.35, 1.7]
-const AIM_NAMES := ["LOW", "NORMAL", "FAST", "MAX"]
+const AIM_NAMES := ["медленный", "обычный", "быстрый", "макс."]
 const TOUCH_SETTINGS := "user://touch_controls.cfg"
 const SCOPE_RADIUS := float(TouchLayout.RADIUS.aim)
 const TAP_SLOP := 7.0
 const TAP_MSEC := 320
-const GLASS := Color("091722a8")
-const RIM := Color("e6f4f2aa")
 @onready var game: Session = $"../.."
 @onready var dust := game as Run
 var stick_home := Vector2.ZERO
@@ -54,7 +50,7 @@ var _aim_index := 1
 var _settings := ConfigFile.new()
 
 func _ready() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	if _use_settings():
 		_settings.load(TOUCH_SETTINGS)
 	var saved: Variant = get_tree().get_meta("touch_aim", _settings.get_value("touch", "look_speed", 1))
@@ -400,74 +396,59 @@ func _draw() -> void:
 		Mode.PAUSE, Mode.DEAD, Mode.WON:
 			_menu()
 
-func _button(box: Rect2, title: String, color: Color, scale_px := 1) -> void:
-	var c := box.get_center()
-	var bg := color if color in [AQUA, GOLD] else Color("203440")
-	draw_rect(box, bg)
-	centered(int(c.x), int(c.y) - 7 * scale_px / 2, title, DARK if bg == color else color, scale_px)
-
-func _teams_button(box: Rect2) -> void:
-	_button(box, "БОЙ  " + TeamPanel.TEAM_FORMAT, PAPER, 2)
-	draw_rect(Rect2(box.position, Vector2(4, box.size.y)), TeamPanel.TEAM_COLORS[0])
-	draw_rect(Rect2(box.end.x - 4, box.position.y, 4, box.size.y), TeamPanel.TEAM_COLORS[1])
-
 func _menu() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("07131b99"))
-	var cx := int(center.x)
-	var cy := int(center.y)
-	bar(cx - 139, cy - 118, 278, 236, DARK)
-	bar(cx - 139, cy - 118, 278, 2, AQUA)
+	draw_rect(Rect2(Vector2.ZERO, size), Color("0d111680"))
+	var cx := center.x
+	var cy := center.y
+	draw_rect(Rect2(cx - 135, cy - 118, 270, 236), Color("14181cf9"))
+	var live: bool = dust and dust.online and not dust.bot_mode
+	var playing: bool = dust and dust.online
+	var title := "Бой продолжается" if live else "Пауза"
+	var hint := "Dust II" if dust else "The Spillway"
+	if playing:
+		var team: String = Run.TEAM_LABELS[dust.local_team].capitalize() if dust.team_mode else ("С ботом" if dust.bot_mode else "Дуэль")
+		hint = "%s        Убийства   %d       Смерти   %d" % [team, dust.kills, dust.deaths]
+	elif dust and dust.connecting:
+		hint = "Подключаемся к серверу…"
 	if game.mode == Mode.PAUSE:
-		var message := "MOVE LEFT   /   AIM RIGHT   /   HOLD FIRE"
-		if dust:
-			message = "КАСАНИЕ ПРИЦЕЛА ИЛИ УДЕРЖАНИЕ"
-		var action := "ВОЗРОДИТЬСЯ" if dust else "RESTART"
-		if dust and dust.team_mode and dust.online:
-			centered(cx, cy - 107, TeamPanel.TEAM_FORMAT + "  /  " + Run.TEAM_LABELS[dust.local_team], TeamPanel.TEAM_COLORS[dust.local_team], 2)
-			centered(cx, cy - 85, "БОЙ ИДЁТ   /   " + dust.hud.roster_summary(), PAPER)
-			centered(cx, cy - 73, "УБИЙСТВ %d   СМЕРТЕЙ %d" % [dust.kills, dust.deaths], MUTED)
+		if playing and dust.team_mode:
+			caption(cx, cy - 105, title, 15, CHALK, MID, true)
+			caption(cx, cy - 87, hint, 11, ORANGE, MID)
+			caption(cx, cy - 71, dust.hud.roster_summary().capitalize(), 10, LIGHT, MID)
 		else:
-			centered(cx, cy - 102, "DUST II" if game.combat.practice else "THE SPILLWAY", PAPER, 2)
-		if dust and dust.bot_mode:
-			message = "БОТ   /   УБИЙСТВ %d   СМЕРТЕЙ %d" % [dust.kills, dust.deaths]
-			action = "ПОКИНУТЬ МАТЧ"
-		elif dust and dust.online:
-			message = "" if dust.team_mode else "БОЙ   %s   УБИЙСТВ %d   СМЕРТЕЙ %d" % [dust.hud.side_name(), dust.kills, dust.deaths]
-			action = "ПОКИНУТЬ МАТЧ"
-		elif dust and dust.connecting:
-			message = "ПОДКЛЮЧЕНИЕ К СЕРВЕРУ"
-			action = "ОТМЕНИТЬ ПОДКЛЮЧЕНИЕ"
-		if not message.is_empty():
-			centered(cx, cy - 76, message, MUTED)
-		_button(_area(0), "ПРОДОЛЖИТЬ", AQUA, 2)
+			caption(cx, cy - 99, title, 18, CHALK, MID, true)
+			caption(cx, cy - 77, hint, 11, LIGHT, MID)
+		panel_button(_area(0), "Продолжить", true)
+		var action := "Начать заново"
 		if dust:
-			_teams_button(_area(5))
+			panel_button(_area(5), "Командный бой", false, false, 13)
 			if _can_join():
-				_button(_area(3), "ДУЭЛЬ 1 НА 1", PAPER)
+				panel_button(_area(3), "Дуэль")
 			if not dust.bot_mode:
-				_button(_area(4), "С БОТОМ", GOLD, 2)
-		_button(_area(1), action, PAPER)
-		if dust:
-			_button(settings_button(), "НАСТРОЙКИ", PAPER, 2)
+				panel_button(_area(4), "С ботом")
+			action = "Покинуть матч" if playing else ("Отменить вход" if dust.connecting else "Возродиться")
+			panel_button(settings_button(), "Настройки")
 		else:
-			_button(_option(0), "SOUND  OFF" if game.sound.muted else "SOUND  ON", PAPER)
-			_button(_option(1), "LOOK  " + AIM_NAMES[_aim_index], PAPER)
+			panel_button(_option(0), "Включить звук" if game.sound.muted else "Выключить звук", false, false, 12)
+			panel_button(_option(1), "Обзор   " + AIM_NAMES[_aim_index], false, false, 12)
+		panel_button(_area(1), action, false, false, 13)
 	else:
 		var won := game.mode == Mode.WON
-		centered(cx, cy - 76, "RELAY ONLINE" if won else "SIGNAL LOST", GOLD if won else CORAL, 2)
-		centered(cx, cy - 43, "%d SENTRIES    /    %d SECONDS" % [game.combat.kills, int(game.seconds)], MUTED)
-		_button(_area(1), "PLAY AGAIN", AQUA)
-	_button(_area(2), "ГЛАВНОЕ МЕНЮ", MUTED)
+		caption(cx, cy - 76, "Связь восстановлена" if won else "Сигнал потерян", 18, ORANGE if won else DANGER, MID, true)
+		caption(cx, cy - 43, "Часовые   %d       Время   %d с" % [game.combat.kills, int(game.seconds)], 12, LIGHT, MID)
+		panel_button(_area(1), "Сыграть снова", true)
+	panel_button(_area(2), "Главное меню")
 
 func _controls() -> void:
 	if touch_layout.enabled("map"):
 		_map_info()
-	_disc(pause, 16, RIM)
-	bar(int(pause.x) - 5, int(pause.y) - 6, 3, 12, PAPER)
-	bar(int(pause.x) + 2, int(pause.y) - 6, 3, 12, PAPER)
+	_disc(pause, 14)
+	for i in [-1, 1]:
+		var line := pause + Vector2(2.6 * i, 0)
+		draw_line(line + Vector2.UP * 5, line + Vector2.DOWN * 5, CHALK, 2.8, true)
 	if dust and (dust.online or _before_edit or dust.runner.armor > 0):
 		if touch_layout.enabled("health"):
-			_vitals()
+			health_readout(health.position + Vector2(0, 2), dust.runner.hp, dust.runner.armor)
 		if dust.runner.hp <= 0 and not _before_edit:
 			return
 	if touch_layout.enabled("move"):
@@ -477,172 +458,102 @@ func _controls() -> void:
 	if touch_layout.enabled("jump"):
 		_jump_button()
 	if game.combat.practice and touch_layout.enabled("crouch"):
-		_disc(duck, 19, AQUA if _duck else RIM)
-		_crouch_icon(AQUA if _duck else PAPER)
+		_crouch_icon()
 	if dust and touch_layout.enabled("aim"):
 		_scope_icon()
 	if dust and touch_layout.enabled("reload"):
 		_reload_icon()
 	if dust and touch_layout.enabled("armory"):
-		_armory_button()
+		credits_readout(armory.position + Vector2(0, 3), dust.runner.credits, dust.online, true)
 	if touch_layout.enabled("weapon"):
-		_weapon_button()
-
-func _vitals() -> void:
-	var hp := clampi(dust.runner.hp, 0, 100)
-	var armor := clampi(dust.runner.armor, 0, 50)
-	var color := CORAL if hp <= 30 else AQUA
-	var shield := Color("78bcff") if armor > 0 else MUTED
-	var x := int(health.position.x)
-	var y := int(health.position.y)
-	draw_rect(health, Color("08151fe0"))
-	bar(x + 5, y + 10, 10, 4, color)
-	bar(x + 8, y + 7, 4, 10, color)
-	label(x + 18, y + 5, str(hp), PAPER, 2)
-	# Shield and health have independent scales (50 and 100).
-	bar(x + 56, y + 7, 9, 6, shield)
-	slant(x + 56, x + 64, y + 13, x + 60, x + 60, y + 17, shield)
-	label(x + 69, y + 9, str(armor), PAPER)
-	bar(x + 5, y + 23, 46, 3, Color("33404a"))
-	bar(x + 56, y + 23, 24, 3, Color("33404a"))
-	if hp:
-		bar(x + 5, y + 23, ceili(46.0 * hp / 100), 3, color)
-	if armor:
-		bar(x + 56, y + 23, ceili(24.0 * armor / 50), 3, shield)
-
-func _jump_button() -> void:
-	_disc(jump, 20, AQUA if _jump else RIM)
-	if game.combat.practice:
-		_line(jump, [Vector2(-8, 0), Vector2(0, -9), Vector2(8, 0)], PAPER, 2.2)
-		_line(jump, [Vector2(0, -8), Vector2(0, 6)], PAPER, 2.2)
-		_line(jump, [Vector2(-7, 9), Vector2(7, 9)], PAPER, 1.8)
-	else:
-		centered(int(jump.x), int(jump.y) - 3, "USE", GOLD)
+		if dust:
+			ammo_readout(weapon.position + Vector2(0, 3), dust.runner.weapon, dust.runner.ammo(), dust.runner.reload_ticks > 0, true)
+		else:
+			var c := weapon.get_center()
+			cut(weapon.grow(-2))
+			caption(c.x - 35, c.y, "PULSE" if game.player.weapon == 1 else "SHELL", 11, CHALK, LEFT, true)
+			caption(c.x + 34, c.y, str(game.player.ammo()), 16, ORANGE, RIGHT, true)
 
 func _map_info() -> void:
-	var training := game.combat.practice
 	var player := game.player
-	var x := int(map.position.x)
-	var y := int(map.position.y)
-	draw_rect(map, Color("08151fcc"))
-	bar(x, y, 2, 31, AQUA)
-	_map_icon(map.position + Vector2(17, 15))
-	if training:
-		label(x + 33, y + 6, "DUST II", AQUA)
-		label(x + 33, y + 18, game.hud._location(player.position), PAPER)
-	else:
-		var mission = game.get("mission")
-		label(x + 33, y + 6, mission.objective(), mission.color())
-		label(x + 33, y + 18, "+%d  SHIELD %d" % [player.hp, player.armor], PAPER)
-		var d: Vector3 = mission.goal() - player.position
-		var angle := wrapf(atan2(d.z, d.x) - player.yaw, -PI, PI)
-		var dx := clampi(int(center.x + angle * 176), x + 148, int(pause.x) - 35)
-		diamond(dx, y + 8, 6, DARK)
-		diamond(dx, y + 8, 5, mission.color())
+	if dust:
+		location_readout(map.position + Vector2(0, 3), dust.hud._location(player.position), true)
+		return
+	var mission = game.get("mission")
+	cut(map)
+	caption(map.position.x + 9, map.position.y + 9, mission.objective(), 10, mission.color(), LEFT, true)
+	caption(map.position.x + 9, map.position.y + 21, "Здоровье  %d     Щит  %d" % [player.hp, player.armor], 10)
+	var d: Vector3 = mission.goal() - player.position
+	var angle := wrapf(atan2(d.z, d.x) - player.yaw, -PI, PI)
+	var dx := clampi(int(center.x + angle * 176), roundi(map.end.x + 15), int(pause.x) - 35)
+	diamond(dx, int(map.position.y) + 8, 6, DARK)
+	diamond(dx, int(map.position.y) + 8, 5, mission.color())
 
 func _pad() -> void:
 	var engaged := _stick_id >= 0
 	var p := _stick_origin if engaged else stick_home
 	var sprint := _stick.length() >= 0.84 and not _duck
-	draw_circle(p, 40, Color("08172154"))
-	draw_arc(p, 40, 0, TAU, 56, AQUA if sprint else RIM, 1.2, true)
-	for i in 4:
-		var v := Vector2.UP.rotated(i * PI / 2)
-		var w := v.orthogonal()
-		draw_polyline(PackedVector2Array([p + v * 31 + w * 4, p + v * 35, p + v * 31 - w * 4]), RIM, 1.5, true)
 	var thumb := p + _stick * 26
-	draw_circle(thumb, 16.5, Color(AQUA, 0.65) if engaged else Color("ffe6bb62"))
-	draw_arc(thumb, 16.5, 0, TAU, 32, AQUA if engaged else PAPER, 1.2, true)
+	var ink := ORANGE if sprint else CHALK
+	draw_circle(p, 38, Color(COAL, 0.24), true, -1.0, true)
+	draw_arc(p, 38, 0, TAU, 64, Color(ink, 0.86 if engaged else 0.58), 0.95, true)
+	if engaged:
+		draw_line(p, thumb, Color(ink, 0.25), 19, true)
+	draw_circle(thumb, 15, Color(SHADE, 0.58), true, -1.0, true)
+	draw_circle(thumb, 14, Color(ink, 0.95 if engaged else 0.72), true, -1.0, true)
 	if sprint:
-		centered(roundi(p.x), roundi(p.y - 54), "RUN", AQUA)
+		for i in 2:
+			stroke(p + Vector2(0, -44 - 5 * i), [Vector2(-6, 2), Vector2(0, -1), Vector2(6, 2)], ORANGE, 2.0)
 
-func _disc(at: Vector2, radius: float, color: Color) -> void:
-	draw_circle(at, radius, GLASS)
-	draw_arc(at, radius, 0, TAU, 52, color, 1.35, true)
-
-func _line(at: Vector2, path: PackedVector2Array, color: Color, width := 2.0) -> void:
-	for i in path.size():
-		path[i] += at
-	draw_polyline(path, color, width, true)
-
-func _map_icon(at: Vector2) -> void:
-	_line(at, [Vector2(-8, -5), Vector2(-3, -8), Vector2(3, -5), Vector2(8, -8),
-		Vector2(8, 5), Vector2(3, 8), Vector2(-3, 5), Vector2(-8, 8), Vector2(-8, -5)], AQUA, 1.4)
-	for side in [-1, 1]:
-		var sign_x := float(side)
-		_line(at, [Vector2(3 * sign_x, -6.5 + 1.5 * sign_x), Vector2(3 * sign_x, 6.5 + 1.5 * sign_x)], AQUA, 1.4)
+func _disc(at: Vector2, radius: float, down := false, primary := false) -> Color:
+	var fill := ORANGE if down else Color(COAL, 0.64 if primary else 0.55)
+	draw_circle(at, radius, fill, true, -1.0, true)
+	if not down:
+		draw_arc(at, radius, 0, TAU, 52, ORANGE if primary else Color(CHALK, 0.49), 1.15 if primary else 0.73, true)
+	return COAL if down else (ORANGE if primary else CHALK)
 
 func _trigger_icon() -> void:
-	var active := _fire_id >= 0 or _trigger
-	_disc(fire, 28, GOLD)
-	if active:
-		draw_circle(fire, 27, Color(GOLD, 0.32))
-	var ink := PAPER if active else GOLD
-	draw_arc(fire, 10.5, 0, TAU, 40, ink, 1.8, true)
-	draw_circle(fire, 2.5, ink)
-	for i in 4:
-		var v := Vector2.UP.rotated(i * PI / 2)
-		draw_line(fire + v * 7.0, fire + v * 16.5, ink, 2.1, true)
+	var color := _disc(fire, 26, _fire_id >= 0 or _trigger, true)
+	# A tilted round, visually different from the sight's four fine ticks.
+	var path := PackedVector2Array([Vector2(-4, 7), Vector2(-4, -3), Vector2(-3, -5),
+		Vector2(-3, -8), Vector2(-1.6, -11), Vector2(0, -13), Vector2(1.6,-11),
+		Vector2(3, -8), Vector2(3, -5), Vector2(4, -3), Vector2(4, 7)])
+	for i in path.size():
+		path[i] = fire + path[i].rotated(PI / 4.0)
+	draw_colored_polygon(path, color)
+	for i in 2:
+		var base := fire + Vector2(-1, 1) * (6.6 + i * 2.2)
+		draw_line(base - Vector2(3, 3), base + Vector2(3, 3), color, 1.6, true)
 
 func _scope_icon() -> void:
-	var active := _aiming()
-	var ink := AQUA if active else PAPER
-	_disc(aim_button, 20, AQUA if active else RIM)
-	if active:
-		draw_circle(aim_button, 19, Color(AQUA, 0.30))
-	# Adjustment knobs and a chevron inside the lens distinguish the scope
-	# from the gold fire control with its outward crosshairs.
-	var lens := aim_button + Vector2(0, 1)
-	var x := int(lens.x)
-	var y := int(lens.y)
-	bar(x - 4, y - 15, 8, 4, ink)
-	bar(x + 11, y - 3, 4, 6, ink)
-	draw_circle(lens, 10.5, Color(DARK, 0.58))
-	draw_arc(lens, 11, 0, TAU, 40, ink, 1.8, true)
-	_line(lens, [Vector2(-5, 3), Vector2(0, -2), Vector2(5, 3)], ink)
-	bar(x - 1, y + 3, 2, 6, ink)
+	var color := _disc(aim_button, 18, _aiming())
+	draw_arc(aim_button, 7.7, 0, TAU, 36, color, 1.65, true)
+	draw_circle(aim_button, 1.1, color, true, -1.0, true)
+	for i in 4:
+		var dir := Vector2.RIGHT.rotated(i * PI / 2)
+		draw_line(aim_button + dir * 4.0, aim_button + dir * 11.6, color, 1.7, true)
 
-func _crouch_icon(c: Color) -> void:
-	draw_circle(duck + Vector2(3, -8), 3.1, c)
-	_line(duck, [Vector2(-4, 3), Vector2(0, -4), Vector2(5, 0), Vector2(10, -1)], c, 2.5)
-	_line(duck, [Vector2(-10, 9), Vector2(-2, 9), Vector2(-4, 3), Vector2(5, 3), Vector2(7, 10)], c, 2.5)
+func _jump_button() -> void:
+	var ink := _disc(jump, 18, _jump)
+	if not game.combat.practice:
+		caption(jump.x, jump.y, "Взять", 11, ink, MID, true)
+		return
+	stroke(jump, [Vector2(-7, -1), Vector2(0, -8), Vector2(7, -1)], ink, 2.4)
+	draw_line(jump + Vector2(0, -7), jump + Vector2(0, 5), ink, 2.6, true)
+	draw_line(jump + Vector2(-7, 8), jump + Vector2(7, 8), ink, 1.65, true)
+
+func _crouch_icon() -> void:
+	var ink := _disc(duck, 18, _duck)
+	draw_circle(duck + Vector2(2.7, -7.6), 2.9, ink, true, -1.0, true)
+	stroke(duck, [Vector2(-4, 4), Vector2(0, -4)], ink, 4.0)
+	stroke(duck, [Vector2(0,-3), Vector2(4,0), Vector2(9,-1)], ink, 2.0)
+	stroke(duck, [Vector2(-10, 8), Vector2(-2, 8), Vector2(-4, 3), Vector2(5, 3), Vector2(7, 9)], ink, 2.45)
 
 func _reload_icon() -> void:
 	var runner := dust.runner
-	var refreshing := runner.reload_ticks > 0
-	var ink := AQUA if refreshing else (CORAL if runner.ammo() <= 5 else PAPER)
-	_disc(reload_button, 20, ink if refreshing or runner.ammo() <= 5 else RIM)
-	draw_arc(reload_button, 12, -PI * 0.38, PI * 1.43, 36, ink, 2.0, true)
-	_line(reload_button, [Vector2(-7, -13), Vector2(0, -12), Vector2(-4, -7)], ink)
-	for i in 3:
-		var bx := int(reload_button.x) - 5 + i * 4
-		bar(bx, int(reload_button.y) - 2, 3, 7, ink)
-		bar(bx + 1, int(reload_button.y) - 4, 1, 2, ink)
-
-func _armory_button() -> void:
-	draw_rect(armory, Color("08151fe0"))
-	var mid := int(armory.get_center().x)
-	var y := int(armory.position.y)
-	centered(mid, y + 5, "МАГАЗИН", AQUA)
-	centered(mid, y + 17, "%d ОЧК." % dust.runner.credits if dust.online else "ТРЕНИРОВКА", PAPER)
-	bar(int(armory.position.x), y + 29, int(armory.size.x), 2, AQUA)
-
-func _weapon_button() -> void:
-	var player := game.player
-	var x := int(weapon.position.x)
-	var y := int(weapon.position.y)
-	draw_rect(weapon, Color("08151fe0") if dust else Color("08151fc9"))
-	if dust:
-		var ammo := dust.runner.ammo()
-		var accent := CORAL if ammo <= 5 else GOLD
-		bar(x, y + 29, 94, 2, accent)
-		label(x + 8, y + 3, Ballistics.weapon_name(player.weapon), accent)
-		label(x + 8, y + 12, "%02d" % ammo, PAPER, 2)
-		label(x + 34, y + 18, "/%d" % Ballistics.MAG_SIZE, MUTED)
-	else:
-		bar(x, y + 29, 94, 2, GOLD)
-		label(x + 8, y + 5, "PULSE" if player.weapon == 1 else "SHELL", GOLD)
-		label(x + 8, y + 17, str(player.ammo()), PAPER)
-	var mid := weapon.position + Vector2(73, 15)
-	for i in [1.0, -1.0]:
-		_line(mid, [Vector2(-9, -4) * i, Vector2(9, -4) * i, Vector2(5, -8) * i], PAPER, 1.7)
+	var ink := _disc(reload_button, 18, runner.reload_ticks > 0)
+	if runner.ammo() <= 5 and not runner.reload_ticks:
+		ink = DANGER
+	draw_arc(reload_button, 8.3, PI * 0.08, PI * 1.76, 36, ink, 2.35, true)
+	var tip := reload_button + Vector2(8.9, -2.6)
+	draw_colored_polygon(PackedVector2Array([tip, tip + Vector2(-7.2, -1.5), tip + Vector2(-1, -7.3)]), ink)

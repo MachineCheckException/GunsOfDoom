@@ -1,4 +1,4 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/combat_canvas.gd"
 ## Low-resolution weapon, reticle and wrist displays for both scenes.
 const RunnerType = preload("res://logic/runner.gd")
 const Player = preload("res://logic/player.gd")

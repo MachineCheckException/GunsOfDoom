@@ -41,6 +41,7 @@ var editor := HudEditor.new()
 var _settings_from := Mode.PAUSE
 var _previous_fps := 0
 var _previous_scale := 1.0
+var _previous_msaa := Viewport.MSAA_DISABLED
 var invert_y := false
 var hit_zone := HitZones.BODY
 var hit_damage := 0
@@ -91,6 +92,7 @@ var _save_address := false
 func _ready() -> void:
 	_previous_fps = Engine.max_fps
 	_previous_scale = get_viewport().scaling_3d_scale
+	_previous_msaa = get_viewport().msaa_3d
 	configure()
 	_shot_weapon.resize(ArenaLink.Wire.TEAM_SLOTS)
 	_window_title = get_window().title
@@ -190,7 +192,14 @@ func _exit_tree() -> void:
 		get_window().title = _window_title
 		if not automated and DisplayServer.get_name() != "headless":
 			Engine.max_fps = _previous_fps
-			get_viewport().scaling_3d_scale = _previous_scale
+		get_viewport().scaling_3d_scale = _previous_scale
+		get_viewport().msaa_3d = _previous_msaa
+
+func set_quality(level: int) -> void:
+	get_viewport().msaa_3d = Viewport.MSAA_2X if level == Options.Quality.HIGH else Viewport.MSAA_DISABLED
+	trails.quality = level
+	for actor: Operator in avatars.values():
+		actor.quality = level
 
 func change_mode(next: Mode) -> void:
 	if _finding_side == -1 and next != Mode.PAUSE:
@@ -464,7 +473,7 @@ func select_weapon(which: int) -> void:
 	if not online:
 		if runner.purchase(which, true):
 			_close_armory()
-			toast(Ballistics.item_name(which) + "  /  ВЗЯТО", 90)
+			toast("Вы взяли " + _item_title(which), 65)
 		return
 	if _awaiting_weapon or runner.credits < Ballistics.price(which):
 		return
@@ -474,11 +483,14 @@ func select_weapon(which: int) -> void:
 		_awaiting_weapon = which
 		_buy_confirmed = false
 		_buy_deadline = ticks + 140
-		toast("ПОКУПКА  /  " + Ballistics.item_name(which), 140)
+		toast("Покупка…", 140)
 		if bot_mode:
 			_receipt(which, true)
 	else:
-		toast("ПОКУПКА ОТКЛОНЕНА", 90)
+		toast("Покупка отклонена", 90)
+
+func _item_title(which: int) -> String:
+	return Ballistics.weapon_name(which) if Ballistics.valid_weapon(which) else Ballistics.item_name(which).to_lower()
 
 func _receipt(item: int, granted: bool) -> void:
 	# Reliable replies are ordered. A rejected duplicate may arrive before
@@ -488,10 +500,10 @@ func _receipt(item: int, granted: bool) -> void:
 	_buy_confirmed = granted
 	if not granted:
 		_awaiting_weapon = 0
-		toast("ПОКУПКА ОТКЛОНЕНА", 90)
+		toast("Покупка отклонена", 90)
 	elif Ballistics.shield_capacity(item) > 0:
 		_awaiting_weapon = 0
-		toast(Ballistics.item_name(item) + "  /  ВЗЯТО", 90)
+		toast("Вы купили " + _item_title(item), 65)
 	# Equip weapons only when the authoritative inventory arrives.
 
 func _release_aim() -> void:
@@ -621,11 +633,14 @@ func _lost(reason: String) -> void:
 		_retry_default = false
 		_save_address = true
 		begin_match(DEFAULT_HOST, DEFAULT_PORT, side)
-	elif in_menu:
-		var errors := {"TEAM FULL": "КОМАНДА ЗАПОЛНЕНА", "VERSION MISMATCH": "ОБНОВИТЕ ИГРУ И СЕРВЕР"}
-		duel.edit(errors.get(reason, "СЕРВЕР НЕДОСТУПЕН"))
 	else:
-		toast(reason.to_upper().left(34) + "  /  ТРЕНИРОВКА", 280)
+		var errors := {"TEAM FULL": "Команда заполнена", "ROOM FULL": "Оба места в дуэли заняты",
+			"VERSION MISMATCH": "Обновите игру и сервер", "SERVER DISCONNECTED": "Связь с сервером потеряна"}
+		var message: String = errors.get(reason, "Сервер недоступен")
+		if in_menu:
+			duel.edit(message)
+		else:
+			toast(message, 280)
 
 func leave_match() -> void:
 	if not (online or connecting):
@@ -633,7 +648,7 @@ func leave_match() -> void:
 	arena.leave()
 	_clear_match()
 	change_mode(Mode.PLAY)
-	toast("ТРЕНИРОВКА", 100)
+	toast("Свободная игра", 80)
 
 func _clear_match() -> void:
 	_cancel_search()
@@ -696,7 +711,7 @@ func _snapshot(states: Array) -> void:
 			print("Practice duel ready / VS BOT")
 		elif team_mode:
 			print("Teams joined ", TEAM_NAMES[local_team], " slot=", local_slot, " roster=", peers.size())
-			toast(DuelPanel.TEAM_FORMAT + "  /  ВАША КОМАНДА  " + TEAM_LABELS[local_team], 120)
+			toast("Вы играете за красных" if local_team == 0 else "Вы играете за жёлтых", 82)
 		else:
 			print("Deathmatch joined ", CALLSIGNS[local_slot], " on ", server_address, ":", server_port)
 		if _save_address and not automated and DisplayServer.get_name() != "headless":
@@ -711,12 +726,9 @@ func _snapshot(states: Array) -> void:
 			avatars.clear()
 			_steps.clear()
 			rival_kills = 0
-			toast("СОПЕРНИК ВЫШЕЛ", 125)
-		elif not had_opponent and peers.size() == 2:
-			toast("БОЙ С БОТОМ  /  LONG A" if bot_mode else "ДУЭЛЬ  /  ВЫ  " + CALLSIGNS[local_slot], 105)
+			toast("Соперник вышел", 125)
 	if not first and current.kills > kills and _headshot_ticks == 0:
-		var foe: String = TEAM_LABELS[1 - local_team] if team_mode else CALLSIGNS[1 - local_slot]
-		toast(foe + "  /  УБИЙСТВО  +1", 90)
+		toast("Противник убит    +1", 65)
 	kills = current.kills
 	deaths = current.deaths
 	combat.kills = kills
@@ -736,7 +748,7 @@ func _snapshot(states: Array) -> void:
 		runner.weapon = current.weapon
 		runner.velocity = current.velocity
 		if not first:
-			toast("СНОВА В БОЮ", 72)
+			note_time = 0
 	elif current.hp > 0 and bot_mode:
 		# The local match uses the same tick without transport latency.
 		runner.position = current.position
@@ -764,7 +776,7 @@ func _snapshot(states: Array) -> void:
 	elif _awaiting_weapon and runner.has_weapon(_awaiting_weapon):
 		if mode == Mode.PLAY:
 			_pending.switch_to = _awaiting_weapon
-		toast(Ballistics.weapon_name(_awaiting_weapon) + "  /  КУПЛЕНО", 90)
+		toast("Вы купили " + Ballistics.weapon_name(_awaiting_weapon), 65)
 		_awaiting_weapon = 0
 	if mode == Mode.ARMORY:
 		_sync_armory()
@@ -785,6 +797,7 @@ func _sync_remote(state: Dictionary) -> void:
 			model = Operator.new()
 			model.name = "Operator%d" % slot
 			add_child(model)
+		model.quality = options.values.quality
 		avatars[slot] = model
 		_steps[slot] = Footsteps.new()
 		if team_mode and state.team == local_team:
@@ -860,13 +873,13 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		incoming_ticks = 52
 		runner.hit_side = threat_direction().x
 		if shield == ArenaLink.Wire.SHIELD_BROKEN and not lethal:
-			toast("ЩИТ ПРОБИТ", 65)
+			toast("Щит пробит", 65)
 		if lethal:
 			# SHOT and HURT are ordered together on the reliable channel.
 			var gun := _shot_weapon[attacker]
 			var label := Ballistics.weapon_name(gun) if Ballistics.valid_weapon(gun) else "HIT"
-			var part := "HEADSHOT" if zone == HitZones.HEAD else ("LEGS" if zone == HitZones.LEGS else "BODY")
-			defeat_detail = "%s  /  %s  /  %d M" % [label, part, roundi(to_source.length())]
+			var part := "В голову" if zone == HitZones.HEAD else ("В ноги" if zone == HitZones.LEGS else "В корпус")
+			defeat_detail = "%s     %s с %d м" % [label, part, roundi(to_source.length())]
 			hud.queue_redraw()
 		sound.play("hurt")
 	elif attacker == local_slot:
@@ -877,7 +890,7 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		hit_time = 32
 		if zone == HitZones.HEAD and lethal:
 			_headshot_ticks = 60
-			toast("HEADSHOT  +1", 90)
+			toast("В голову    +1", 75)
 		combat.hits += 1
 		var target: Operator = avatars.get(victim, rival)
 		target.hit()
@@ -912,7 +925,7 @@ func step(cmd: Command, delta: float) -> void:
 	_headshot_ticks = maxi(0, _headshot_ticks - 1)
 	if _awaiting_weapon and ticks >= _buy_deadline:
 		_awaiting_weapon = 0
-		toast("ПОКУПКА НЕ ПОДТВЕРЖДЕНА", 90)
+		toast("Сервер не подтвердил покупку", 90)
 	if online and runner.hp <= 0:
 		if bot_mode:
 			bot_match.step(Command.new(), delta)

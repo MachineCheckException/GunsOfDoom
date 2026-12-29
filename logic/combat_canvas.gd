@@ -1,0 +1,87 @@
+extends "res://logic/arena_canvas.gd"
+## These readouts are also the touch targets. Desktop uses the same drawings
+## with key hints. No camera, combat or input state is changed by the HUD.
+const GunsHUD = preload("res://logic/ballistics.gd")
+const LOCATIONS := {
+	"T SPAWN": "База красных", "CT SPAWN": "База жёлтых",
+	"A SITE": "Точка A", "B SITE": "Точка B", "B DOORS": "Ворота B",
+	"A RAMP": "Подъём на A", "SHORT A": "Шорт", "MID DOORS": "Ворота на миде",
+	"UPPER TUNNEL": "Верхний тоннель", "LOWER TUNNEL": "Нижний тоннель",
+	"OUTSIDE B": "Перед B", "PIT": "Яма", "LONG A": "Лонг",
+	"LONG DOORS": "Ворота лонга", "OUTSIDE LONG": "Перед лонгом", "MID": "Мид"
+}
+
+func area_name(place: String) -> String:
+	return LOCATIONS.get(place, place)
+
+func location_readout(at: Vector2, place: String, touch: bool) -> void:
+	var title := area_name(place)
+	var gap := 27 if touch else 37
+	var width := maxf(gap + 44, gap + 10 + measure(title, 12, true))
+	cut(Rect2(at.x, at.y, width, 24))
+	var mid := at + Vector2(15, 12)
+	if touch:
+		# Two folded leaves around the position marker.
+		stroke(mid, [Vector2(-7, 5), Vector2(-7,-5), Vector2(-2, -7), Vector2(3, -5),
+			Vector2(7, -7), Vector2(7, 4), Vector2(2, 6), Vector2(-2, 4), Vector2(-7, 6)], CHALK, 1.25)
+		draw_colored_polygon(PackedVector2Array([mid + Vector2(-2, -3.2), mid + Vector2(4, 0.8), mid + Vector2(-2.7, 2.2)]), ORANGE)
+	else:
+		keycap(at.x + 19, mid.y, "Tab")
+	caption(at.x + gap, mid.y - 0.3, title, 12, CHALK, LEFT, true)
+
+func health_readout(at: Vector2, health: int, protection: int) -> void:
+	var hp := clampi(health, 0, 100)
+	var armor := clampi(protection, 0, GunsHUD.MAX_SHIELD)
+	var color := DANGER if hp <= 30 else CHALK
+	cut(Rect2(at, Vector2(85, 27)))
+	var c := at + Vector2(12, 12)
+	draw_rect(Rect2(c - Vector2(5, 1.7), Vector2(10, 3.4)), color)
+	draw_rect(Rect2(c - Vector2(1.7, 5), Vector2(3.4, 10)), color)
+	caption(at.x + 34, at.y + 11, str(hp), 20, color, MID, true)
+	var ice := BLUE if armor else Color(LIGHT, 0.68)
+	shield_shape(at + Vector2(58, 12), 5, ice)
+	caption(at.x + 71, at.y + 12, str(armor), 14, ice, MID, true)
+	var start := at + Vector2(7, 21)
+	draw_rect(Rect2(start, Vector2(42, 2)), DIVIDER)
+	draw_rect(Rect2(start + Vector2(46, 0), Vector2(24, 2)), DIVIDER)
+	if hp:
+		draw_rect(Rect2(start, Vector2(42.0 * hp / 100, 2)), color)
+	if armor:
+		draw_rect(Rect2(start + Vector2(46, 0), Vector2(24.0 * armor / GunsHUD.MAX_SHIELD, 2)), ice)
+
+func credits_readout(at: Vector2, credits: int, online: bool, touch: bool) -> void:
+	var width := 88.0 if touch else 106.0
+	cut(Rect2(at, Vector2(width, 25)))
+	var y := at.y + 12.5
+	if touch:
+		# Latch, handle and lid make the supply case distinct from reload.
+		var c := at + Vector2(16, 13)
+		stroke(c, [Vector2(-3, -4), Vector2(-3,-7), Vector2(3,-7), Vector2(3,-4)], ORANGE, 1.45)
+		draw_rect(Rect2(c - Vector2(8, 4.5), Vector2(16, 10)), ORANGE)
+		draw_rect(Rect2(c - Vector2(8, 1.5), Vector2(16, 1.3)), COAL)
+		draw_rect(Rect2(c - Vector2(2, 1.5), Vector2(4, 3)), COAL)
+	else:
+		keycap(at.x + 14, y, "B")
+	if not online:
+		caption(at.x + 30, y, "Магазин", 12, CHALK, LEFT, true)
+	elif touch or credits >= 10000:
+		var price := str(credits)
+		caption(at.x + 30, at.y + 7, "Магазин", 9, LIGHT)
+		caption(at.x + 30, at.y + 17, price, 13 if price.length() > 6 else 14, ORANGE, LEFT, true)
+	else:
+		caption(at.x + 26, y, "Магазин", 11)
+		caption(at.x + 97, y, str(credits), 13, ORANGE, RIGHT, true)
+
+func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool, touch: bool) -> void:
+	cut(Rect2(at, Vector2(94, 25)))
+	var color := DANGER if rounds <= 5 and not active_reload else CHALK
+	var y := at.y + 12.5
+	if touch:
+		for side: int in [-1, 1]:
+			var r := Vector2(side * 4.5, side * -1.7)
+			stroke(at + Vector2(12, 12.5), [Vector2(-r.x, r.y), r, r + Vector2(-2.8,-2.8) * side], CHALK, 1.3)
+	else:
+		keycap(at.x + 12, y, "Q")
+	caption(at.x + 36.5, y, GunsHUD.weapon_name(weapon_id), 8 if weapon_id == 2 else 10, CHALK, MID, true)
+	caption(at.x + 74, y, str(rounds), 19, color, RIGHT, true)
+	caption(at.x + 75, y + 2.0, "/%d" % GunsHUD.MAG_SIZE, 10, LIGHT)

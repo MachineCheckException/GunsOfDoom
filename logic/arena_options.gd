@@ -6,20 +6,23 @@ const LOOK := ["НИЗКАЯ", "ОБЫЧНАЯ", "ВЫСОКАЯ", "МАКС"]
 const SPEED := [0.72, 1.0, 1.35, 1.7]
 const ZOOM_SPEED := [0.50, 0.65, 0.80, 0.90, 1.0, 1.15, 1.30, 1.50]
 const FRAME_LIMIT := [30, 45, 60, 90, 120, 144, 0]
+enum Quality { LOW, MEDIUM, HIGH }
+const QUALITY := ["LOW", "MEDIUM", "HIGH"]
 const SCALE := [0.60, 0.70, 0.80, 0.90, 1.0]
+const PRESET_SCALE := [0, 2, 4]
 const LEVEL := [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
 const TINT := [Color("ffad43"), Color("58f3e5"), Color("ceff59"), Color("fff0cf")]
 const OPACITY := [0.4, 0.55, 0.7, 0.85, 1.0]
 # Each value is an index. A malformed entry cannot disable the other options.
 const CHOICES := {
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
-	"fps": FRAME_LIMIT, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
+	"fps": FRAME_LIMIT, "quality": QUALITY, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
 	"sound": TOGGLE, "gun": LEVEL, "step": LEVEL, "effects": LEVEL,
 	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
 }
 const DEFAULTS := {
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
-	"fps": 2, "scale": 4, "palette": 0, "fullscreen": 0, "opacity": 4,
+	"fps": 2, "quality": Quality.MEDIUM, "scale": PRESET_SCALE[Quality.MEDIUM], "palette": 0, "fullscreen": 0, "opacity": 4,
 	"sound": 1, "gun": 5, "step": 5, "effects": 5,
 	"damage": 1, "threat": 1, "stats": 0, "dot": 0
 }
@@ -29,19 +32,39 @@ var _config := ConfigFile.new()
 var _path := ""
 var _base_sensitivity := 0.0025
 
+func _default(key: String) -> int:
+	if not mobile:
+		match key:
+			"fps": return FRAME_LIMIT.size() - 1
+			"quality": return Quality.HIGH
+			"scale": return PRESET_SCALE[Quality.HIGH]
+	return DEFAULTS[key]
+
 func read(path: String, on_phone: bool) -> void:
 	mobile = on_phone
 	_path = path
 	values = DEFAULTS.duplicate()
-	if not mobile:
-		values.fps = FRAME_LIMIT.size() - 1
+	for key: String in values:
+		values[key] = _default(key)
 	_config.clear()
 	if path.is_empty() or _config.load(path) != OK:
 		return
+	var saved_quality := false
+	var saved_scale := false
 	for key: String in values:
-		var value: Variant = _config.get_value("arena", key, values[key])
+		var value: Variant = _config.get_value("arena", key, -1)
 		if value is int and value >= 0 and value < CHOICES[key].size():
 			values[key] = value
+			if key == "quality":
+				saved_quality = true
+			elif key == "scale":
+				saved_scale = true
+	if saved_scale and not saved_quality:
+		# 0.9 stored just a scale index. Keep even the intermediate 70/90%
+		# overrides, using the lower profile at the two midpoints.
+		values.quality = int(values.scale) / 2
+	elif not saved_scale:
+		values.scale = PRESET_SCALE[values.quality]
 
 func bind(game) -> void:
 	var local: bool = not game.automated and DisplayServer.get_name() != "headless"
@@ -61,20 +84,20 @@ func bind(game) -> void:
 	if "--sensitivity" in args:
 		values.mouse = 1
 	for key: String in values:
-		if key != "touch":
+		if key not in ["touch", "scale"]:
 			apply(game, key)
 
 func rows(tab: int) -> Array:
 	match tab:
 		0: return ["restore", "touch" if mobile else "mouse", "ads", "invert"]
 		1: return ["damage", "threat", "dot", "stats"]
-		2: return ["fps", "scale", "palette", "opacity" if mobile else "fullscreen"]
+		2: return ["fps", "quality", "palette", "opacity" if mobile else "fullscreen"]
 		_: return ["sound", "gun", "step", "effects"]
 
 func display(key: String) -> String:
 	var choice: Variant = CHOICES[key][values[key]]
 	if key == "fps":
-		return str(choice) if choice else "БЕЗ ЛИМ"
+		return str(choice) if choice else "Без лимита"
 	if choice is float:
 		return "%d%%" % roundi(choice * 100.0)
 	return str(choice)
@@ -83,18 +106,24 @@ func change(game, key: String, index: int) -> bool:
 	if not CHOICES.has(key) or index < 0 or index >= CHOICES[key].size():
 		return false
 	values[key] = index
+	if key == "quality":
+		values.scale = PRESET_SCALE[index]
 	apply(game, key)
 	# The touch controller stores its look speed together with its layout.
 	if _path.is_empty() or key == "touch":
 		return true
-	_config.set_value("arena", key, index)
+	if key in ["scale", "quality"]:
+		# An override must survive restart without changing the model preset.
+		_config.set_value("arena", "quality", values.quality)
+		_config.set_value("arena", "scale", values.scale)
+	else:
+		_config.set_value("arena", key, index)
 	return _config.save(_path) == OK
 
 func reset_page(game, page: int) -> bool:
 	var saved := true
 	for key: String in rows(page):
-		var value: int = FRAME_LIMIT.size() - 1 if key == "fps" and not mobile else DEFAULTS[key]
-		saved = change(game, key, value) and saved
+		saved = change(game, key, _default(key)) and saved
 	return saved
 
 func apply(game, key: String) -> void:
@@ -119,9 +148,10 @@ func apply(game, key: String) -> void:
 		"fps":
 			if local:
 				Engine.max_fps = FRAME_LIMIT[value]
-		"scale":
-			if local:
-				game.get_viewport().scaling_3d_scale = SCALE[value]
+		"quality":
+			game.set_quality(value)
+			game.get_viewport().scaling_3d_scale = SCALE[values.scale]
+		"scale": game.get_viewport().scaling_3d_scale = SCALE[value]
 		"opacity":
 			if mobile and game.mode == game.Mode.PLAY:
 				game.touch.modulate.a = OPACITY[value]

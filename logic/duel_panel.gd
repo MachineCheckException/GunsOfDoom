@@ -1,4 +1,4 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/arena_canvas.gd"
 ## Team choice is explicit. Connecting to the configured host is DustRun's job.
 signal team_requested(team: int)
 signal canceled
@@ -18,7 +18,7 @@ var _buttons := FrontMenu.Buttons.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_reset)
 	visibility_changed.connect(_reset)
@@ -53,54 +53,25 @@ func handle(event: InputEvent) -> void:
 		canceled.emit()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("061422ac"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
 	draw_set_transform((size * 0.5).round())
-	draw_rect(CARD, Color("0b121af7"))
-	bar(-172, -109, 344, 2, AQUA)
-	centered(0, -94, "ВЫБЕРИТЕ СТОРОНУ", PAPER, 2)
-	centered(0, -71, "DUST II   /   %d НА %d" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], AQUA)
+	draw_rect(CARD, Color("15191cfa"))
+	caption(0, -89, "Выберите сторону", 20, CHALK, MID, true)
+	caption(0, -67, "Dust II      %d на %d" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], 12, LIGHT, MID)
+	var mobile := OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args()
 	for team in 2:
-		_team(team)
+		var box := team_button(team)
+		var x := box.get_center().x
+		var color: Color = TEAM_COLORS[team]
+		cut(box, color.lightened(0.25) if _buttons.held == team else color, 9.0)
+		if not mobile:
+			caption(x - 58, -41, "1   R" if team == 0 else "2   Y", 10, COAL, LEFT, true)
+		team_mark(Vector2(x, -18), team, COAL, 2.95)
+		caption(x, 21, "Красные" if team == 0 else "Жёлтые", 18, COAL, MID, true)
+		if _buttons.focus == team:
+			draw_rect(Rect2(x - 32, 34, 64, 2), COAL)
 	if not message.is_empty():
 		var pending := message == SEARCHING or message == CONNECTING
-		centered(0, 51, message, AQUA if pending else Color("ff896b"))
-	var back := _buttons.focus == 2
-	draw_rect(BACK, AQUA if back else FrontMenu.STEEL)
-	centered(0, 75, "НАЗАД", DARK if back else PAPER, 2)
-
-func _team(team: int) -> void:
-	var box := team_button(team)
-	var x := int(box.get_center().x)
-	var color: Color = TEAM_COLORS[team]
-	if _buttons.held == team:
-		color = color.lightened(0.35)
-	draw_rect(box, color)
-	slant(x+48, x+77, -52, x-6, x+77, 42, Color(DARK, 0.075))
-	slant(x+39, x+42, -52, x-15, x-12, 42, Color(DARK, 0.075))
-	bar(x-78, 40, 156, 3, Color(DARK, 0.25))
-	label(x-69, -44, "1 / R" if team == 0 else "2 / Y", DARK)
-	if team == 0:
-		_wings(x, -19)
-	else:
-		_bolt(x, -19, color)
-	centered(x, 15, "КРАСНЫЕ" if team == 0 else "ЖЁЛТЫЕ", DARK, 2)
-	if _buttons.focus == team:
-		draw_rect(box.grow(-1), PAPER, false, 2)
-
-func _wings(x: int, y: int) -> void:
-	for i in 3:
-		var w := 29 - i * 5
-		slant(x-w, x-9, y-13+i*8, x-w+5, x-6, y-8+i*8, DARK)
-		slant(x+9, x+w, y-13+i*8, x+6, x+w-5, y-8+i*8, DARK)
-	slant(x-7, x+7, y-17, x-3, x+3, y+12, DARK)
-	slant(x-8, x+8, y+10, x, x, y+18, DARK)
-
-func _bolt(x: int, y: int, color: Color) -> void:
-	for i in 4:
-		diamond(x, y, 22-i, DARK)
-	slant(x, x+14, y-21, x-15, x-1, y+2, color)
-	slant(x-14, x+14, y-2, x-14, x+14, y+2, color)
-	slant(x+1, x+15, y-2, x-14, x, y+21, color)
-	slant(x+2, x+12, y-19, x-11, x, y+2, DARK)
-	slant(x-10, x+10, y-2, x-10, x+10, y+2, DARK)
-	slant(x, x+11, y-2, x-12, x-2, y+19, DARK)
+		var title := message.left(1) + message.substr(1).to_lower()
+		caption(0, 54, title, 11, ORANGE if pending else DANGER, MID)
+	panel_button(BACK, "Назад", _buttons.focus == 2, _buttons.held == 2)

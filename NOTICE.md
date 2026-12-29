@@ -2,6 +2,8 @@
 
 This is a Godot implementation of [Dusk Relay](https://github.com/MachineCheckException/Dusk-Relay/tree/9478e6eda0e4f1c7de47228eb3119e298868f556). The Spillway layout, combat design, original pixel art, lettering, HUD and sound design come from that project. The pixel art is stored here as editable PNG files. The engine code is GDScript and Godot shaders. See [LICENSE](LICENSE) and [GPL-2.0](licenses/GPL-2.0.txt).
 
+The arena interface uses [Roboto Condensed](https://github.com/google/fonts/tree/main/ofl/robotocondensed), Copyright 2011 The Roboto Project Authors. See the [SIL Open Font License 1.1](licenses/RobotoCondensed.txt).
+
 The optional 256-color display uses a lookup texture in `art/ui/palette.png` generated from the [Freedoom base palette](https://github.com/freedoom/freedoom/blob/feecabe22fd1da73a149ca8abd2b0b82026347bf/lumps/playpal/playpal-base.lmp). The associated copyright and license are reproduced in [Freedoom.txt](licenses/Freedoom.txt). No music or third-party game engine source is included.
 
 The Dust II training, bot, duel and team modes use map geometry and 34 textures supplied by the user in `de_dust2-cs-map.zip`. The converted mesh, collision data, baked lighting, floor plan and textures are in `art/dust_ii/`. Dust II images in the documentation show this content. The map and its textures are third-party material. The Dusk Relay source license does not grant redistribution rights for them. The supplied map is included in this repository and in the local test builds.

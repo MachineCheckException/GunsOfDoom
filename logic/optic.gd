@@ -1,4 +1,4 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/arena_canvas.gd"
 ## Fixed optical overlay, with no second camera or copy of the framebuffer.
 ## The reticle is drawn in logical viewport units at the actual optical axis.
 const Mask = preload("res://shaders/optic.gdshader")
@@ -15,7 +15,7 @@ var _spread := 0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	show_behind_parent = true
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_glass.shader = Mask
@@ -63,11 +63,10 @@ func _draw() -> void:
 		for side: int in [-1, 1]:
 			var x := side * (minf(_spread, r * 0.55) + 4)
 			draw_line(Vector2(x, -3), Vector2(x, 3), Color(DARK, 0.85), 2.4)
-			draw_line(Vector2(x, -3), Vector2(x, 3), GOLD, 1.0)
+			draw_line(Vector2(x, -3), Vector2(x, 3), ORANGE, 1.0)
 	draw_circle(Vector2.ZERO, 1.85, INK_LINE, true, -1.0, true)
 	draw_circle(Vector2.ZERO, 1.04, dot_color, true, -1.0, true)
 	var row := roundi(r * 0.65)
-	bar(-41, row - 4, 82, 15, Color(DARK, 0.84))
-	centered(-21, row, "%.1fX" % Guns.ZOOM[3], AQUA)
-	bar(0, row, 1, 7, MUTED)
-	centered(21, row, "%d M" % _meters if _meters > 0 else "--- M", PAPER)
+	cut(Rect2(-33, row - 7, 66, 15), FIELD, 2.5)
+	caption(-15, row, "%.1f×" % Guns.ZOOM[Guns.PIKE - 1], 10, ORANGE, MID, true)
+	caption(14, row, "%d м" % _meters if _meters > 0 else "—", 10, CHALK, MID, true)

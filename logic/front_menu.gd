@@ -1,19 +1,17 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/arena_canvas.gd"
 ## The live Dust II camera remains visible to the right of this overlay.
 signal chosen(action: String)
 const LOGO := preload("res://art/ui/title.png")
 const Wire = preload("res://logic/net_wire.gd")
 const HOME := ["play", "settings", "exit"]
 const MODES := ["teams", "bot", "roam", "campaign", "back"]
-const TITLES := ["ИГРАТЬ", "НАСТРОЙКИ", "ВЫХОД"]
-const MODE_TITLES := ["КОМАНДНЫЙ БОЙ", "БОЙ С БОТОМ", "СВОБОДНАЯ ИГРА", "КАМПАНИЯ", "НАЗАД"]
-const SUBTITLES := ["%d НА %d   /   DUST II" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE],
-	"1 НА 1   /   DUST II", "DUST II   /   БЕЗ ВРАГОВ", "THE SPILLWAY"]
+const TITLES := ["Играть", "Настройки", "Выход"]
+const MODE_TITLES := ["Командный бой", "Бой с ботом", "Свободная игра", "Кампания", "Назад"]
+const SUBTITLES := ["%d на %d по локальной сети" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE],
+	"Дуэль на Dust II", "Dust II без противников", "The Spillway"]
 const HOME_RECTS := [Rect2(0, 122, 200, 41), Rect2(0, 169, 200, 34), Rect2(0, 208, 200, 34)]
 const MODE_RECTS := [Rect2(0, 45, 228, 44), Rect2(0, 94, 228, 39),
 	Rect2(0, 138, 228, 39), Rect2(0, 182, 228, 39), Rect2(0, 226, 228, 32)]
-const STEEL := Color("233846")
-const NAVY := Color("101e2bef")
 
 # Both the front page and the team picker use this input state. A finger that
 # has left its original button cannot arm it again by dragging back onto it.
@@ -97,7 +95,7 @@ class Buttons:
 var modes := false
 var _buttons := Buttons.new()
 var _shade := GradientTexture2D.new()
-var _version := "V" + str(ProjectSettings.get_setting("application/config/version"))
+var _version := "v" + str(ProjectSettings.get_setting("application/config/version"))
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -161,10 +159,8 @@ func _draw() -> void:
 	draw_texture_rect(_shade, Rect2(0, 0, at.x + 332, size.y), false)
 	draw_set_transform(at)
 	if modes:
-		_sunset(14, 23)
-		label(38, 13, "РЕЖИМЫ", PAPER, 3)
-		label(187, 24, _version, DARK)
-		label(186, 23, _version, PAPER)
+		_sunset(15, 21)
+		caption(39, 21, "Выбор режима", 21, CHALK, LEFT, true)
 		for i in MODES.size():
 			_row(i, MODE_RECTS[i], MODES[i], MODE_TITLES[i])
 	else:
@@ -172,10 +168,7 @@ func _draw() -> void:
 		_sunset(176, 37)
 		for i in HOME.size():
 			_row(i, HOME_RECTS[i], HOME[i], TITLES[i])
-		label(0, 252, _version, MUTED)
-		bar(43, 255, 131, 1, Color("37505d"))
-		for i in 3:
-			slant(180 + 6*i, 182 + 6*i, 252, 178 + 6*i, 180 + 6*i, 258, GOLD)
+		caption(4, 255, _version, 10, LIGHT)
 
 # Sunset split by the horizon and the relay mast. The same mark accompanies
 # the title and the condensed page heading.
@@ -198,32 +191,19 @@ func _sunset(x: int, y: int) -> void:
 	bar(x-16, y+13, 33, 2, GOLD)
 
 func _row(i: int, box: Rect2, action: String, title: String) -> void:
-	var y := int(box.position.y)
-	var w := int(box.size.x)
-	var h := int(box.size.y)
-	var focus := _buttons.focus
-	var selected := (focus == i or (focus < 0 and i == 0))
-	var fg := DARK if selected else PAPER
-	var bg := GOLD if selected else NAVY
+	var selected := _buttons.focus == i or (_buttons.focus < 0 and i == 0)
+	var fg := COAL if selected else CHALK
+	var bg := ORANGE if selected else Color("161a1eeb")
 	if selected and _buttons.held == i:
-		bg = PAPER
-	var edge := Color("c87428") if selected else STEEL
-	slant(0, w-1, y, 0, w-9, y+h-1, edge)
-	slant(0, w-1, y, 0, w-9, y+h-3, bg)
-	if selected:
-		for k in 2:
-			slant(w-12-k*7, w-9-k*7, y, w-20-k*7, w-17-k*7, y+h-3, Color(DARK, 0.18))
-	else:
-		bar(0, y, 2, h-2, STEEL)
-	var mid := y + (h >> 1) - 1
-	_icon(21, mid, action, DARK if selected else MUTED)
+		bg = CHALK
+	cut(box, bg, 6)
+	var y := box.get_center().y
+	_icon(24, roundi(y), action, COAL if selected else LIGHT)
 	if modes and i < SUBTITLES.size():
-		label(41, mid-12, title, fg, 2)
-		label(41, mid+6, SUBTITLES[i], DARK if selected else MUTED)
-	elif action == "play":
-		label(41, mid-10, title, fg, 3)
+		caption(43, y - 7, title, 16, fg, LEFT, true)
+		caption(43, y + 8, SUBTITLES[i], 11, COAL if selected else LIGHT)
 	else:
-		label(41, mid-7, title, fg, 2)
+		caption(43, y - 0.5, title, 21 if action == "play" else 16, fg, LEFT, true)
 
 func _icon(x: int, y: int, action: String, color: Color) -> void:
 	match action:

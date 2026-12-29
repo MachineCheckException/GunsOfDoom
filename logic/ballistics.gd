@@ -4,6 +4,7 @@ extends RefCounted
 const BURST_DRIFT := [0.09, -0.07, 0.13, 0.17, 0.25, 0.12, -0.19, -0.32, -0.27, -0.14, 0.22, 0.36]
 const PULSE_COOLDOWN := 10
 const SCATTER_COOLDOWN := 43
+const PIKE_COOLDOWN := 31
 const SCATTER_PELLETS := 9
 const PULSE_DAMAGE := 22
 const SCATTER_DAMAGE := 16
@@ -15,8 +16,11 @@ const PRECISE_ROUNDS := 3
 const SHOTS_TO_FULL_SPREAD := 10
 const RESET_TIME := 0.40
 const BURST_DEGREES := 3.15
-const RUN_DEGREES := 2.55
-const JUMP_DEGREES := 4.15
+const RUN_DEGREES := 3.50
+const JUMP_DEGREES := 5.45
+const PIKE := 4
+const PIKE_HIP_DEGREES := 10.5
+const PIKE_SETTLE_TIME := 0.60
 const PISTOL := 5
 const WEAPON_COUNT := PISTOL
 const LIGHT_SHIELD := 6
@@ -37,23 +41,103 @@ const SCOPE_IN := 0.80
 const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16]
 const AIM_TICKS := [12, 14, 9, 18, 8]
 const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55]
-const AIM_SPREAD := [0.58, 0.75, 0.56, 0.49, 0.72]
+const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72]
 const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8]
 const RELOAD_TICKS := [126, 168, 98, 147, 70]
-const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, 23, 17]
-const REACH := [PULSE_RANGE, SCATTER_RANGE, 65.0, 225.0, 42.0]
+const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17]
+const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0]
 const KICK := [1.0, 1.6, 0.61, 1.8, 0.52]
 # Per projectile, in HitZones order: torso, head, legs.
 const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6]]
-var profile := 1
+
+# Keep a firing sequence while a weapon is holstered. Otherwise a quick
+# double swap grants a free recovery to PIKE or a fresh three-shot burst.
+class Burst:
+	var profile := 1
+	var offset := Vector2.ZERO
+	var heat := 0.0
+	var spring := Vector2.ZERO
+	var age := 1.0
+	var rounds := 0
+
+	func clear() -> void:
+		offset = Vector2.ZERO
+		spring = Vector2.ZERO
+		heat = 0.0
+		age = 1.0
+		rounds = 0
+
+	func recover(delta: float) -> void:
+		if rounds == 0:
+			return
+		age += delta
+		if age + 0.000001 >= (PIKE_SETTLE_TIME if profile == PIKE else RESET_TIME):
+			clear()
+			return
+		# The kick is visible, but settles before the next 7 Hz round leaves the muzzle.
+		spring = spring * exp(-delta * 29.0) if age < 0.12 else Vector2.ZERO
+		if age > 0.165:
+			offset *= exp(-delta * 18.0)
+			if profile == PIKE:
+				# The action can cycle before the reticle has closed. Holding the
+				# trigger leaves about 2.5 degrees of spread on the next shot.
+				heat = clampf((PIKE_SETTLE_TIME - age) / 0.30, 0.0, 1.0)
+			else:
+				# A 17-tick pistol cadence carries some bloom, 20-tick taps cool.
+				heat = move_toward(heat, 0.0, delta * (2.0 if profile == PISTOL else 4.5))
+
+	func kick(control: float, heavy: bool) -> void:
+		var lateral := float(BURST_DRIFT[rounds % BURST_DRIFT.size()])
+		rounds += 1
+		# The shot has already been resolved. Recoil from round three starts
+		# affecting round four. Running and airborne penalties stay independent.
+		if profile == 3:
+			offset += Vector2(deg_to_rad(lateral * 0.68), 0.0026) * control
+			offset = offset.clamp(Vector2(-0.027, 0), Vector2(0.027, 0.047))
+			heat = minf(1, heat + 0.12)
+		elif profile == PIKE:
+			offset = Vector2(deg_to_rad(lateral * 0.6), 0.032) * control
+			heat = 1.0
+		elif profile == PISTOL:
+			offset = (offset + Vector2(deg_to_rad(lateral * 0.55), 0.0048) * control).limit_length(0.030)
+			heat = minf(1.0, heat + 0.22)
+		elif heavy or rounds >= PRECISE_ROUNDS:
+			var rise := 1.45 if heavy else 0.24 + 0.32 * heat
+			offset += Vector2(deg_to_rad(lateral), deg_to_rad(rise)) * control
+			offset = offset.clamp(Vector2(-0.034, 0), Vector2(0.034, 0.076))
+			heat = minf(1, heat + (0.66 if heavy else 1.0 / SHOTS_TO_FULL_SPREAD))
+		spring = Vector2(deg_to_rad(lateral*1.35), deg_to_rad(1.62 if heavy else 0.42)) * control
+		if profile == PIKE:
+			spring.y = 0.026 * control
+		elif profile == 3:
+			spring *= 0.55
+		elif profile == PISTOL:
+			spring.y = 0.0105 * control
+		age = 0
+
+var _active := Burst.new()
+var _holstered: Array[Burst] = []
+var profile: int:
+	get: return _active.profile
+	set(weapon):
+		if weapon == _active.profile:
+			return
+		if _active.rounds > 0:
+			_holstered.append(_active)
+		for i in _holstered.size():
+			if _holstered[i].profile == weapon:
+				_active = _holstered.pop_at(i)
+				return
+		if _active.rounds > 0:
+			_active = Burst.new()
+		_active.profile = weapon
+var offset: Vector2:
+	get: return _active.offset
+var heat: float:
+	get: return _active.heat
 var steady := 0.0
-var offset := Vector2.ZERO
-var heat := 0.0
 var pace := 0.0
-var _spring := Vector2.ZERO
-var _age := 1.0
 var _number := 0
-var _burst := 0
 var _air := false
 var _low := false
 var _rng := RandomNumberGenerator.new()
@@ -102,23 +186,22 @@ static func damage(weapon: int, distance: float, zone := 0) -> int:
 	if distance >= shot_range(weapon):
 		return 0
 	var power: int = DAMAGE[weapon - 1][zone]
+	if weapon == 1:
+		return roundi(power * lerpf(1.0, 0.80, smoothstep(35.0, 65.0, distance)))
 	if weapon == 2:
 		var remaining := (SCATTER_RANGE - distance) / (SCATTER_RANGE - FULL_DAMAGE_RANGE)
 		return roundi(power * clampf(remaining, 0.0, 1.0))
 	if weapon == 3:
-		return roundi(power * lerpf(1.0, 0.55, smoothstep(11.0, 36.0, distance)))
+		return roundi(power * lerpf(1.0, 0.50, smoothstep(10.0, 29.0, distance)))
 	if weapon == PISTOL:
 		return roundi(power * lerpf(1.0, 0.5, smoothstep(9.0, 30.0, distance)))
 	return power
 
 func end_burst() -> void:
-	offset = Vector2.ZERO
-	_spring = Vector2.ZERO
-	heat = 0.0
-	_age = 1.0
-	_burst = 0
+	_active.clear()
 
 func reset() -> void:
+	_holstered.clear()
 	end_burst()
 	profile = 1
 	steady = 0.0
@@ -131,29 +214,35 @@ func tick(delta: float, movement: Vector3, grounded: bool, low: bool) -> void:
 	_low = low
 	_air = not grounded
 	pace = move_toward(pace, clampf(Vector2(movement.x, movement.z).length() / 7.6, 0, 1), delta * 6.5)
-	if _burst == 0:
-		return
-	_age += delta
-	if _age >= (0.30 if profile == 4 else RESET_TIME):
-		end_burst()
-		return
-	# The kick is visible, but settles before the next 7 Hz round leaves the muzzle.
-	_spring = _spring * exp(-delta * 29.0) if _age < 0.12 else Vector2.ZERO
-	if _age > 0.165:
-		offset *= exp(-delta * 18.0)
-		heat = move_toward(heat, 0.0, delta * 4.5)
+	_active.recover(delta)
+	# Idle guns need no simulation. This list only lives for the remaining
+	# fraction of a second after switching away from a running burst.
+	for i in range(_holstered.size() - 1, -1, -1):
+		_holstered[i].recover(delta)
+		if _holstered[i].rounds == 0:
+			_holstered.remove_at(i)
 
 func aim() -> Vector2:
-	return offset + _spring
+	return offset + _active.spring
 
 func deviation() -> float:
-	var degrees := heat * (0.32 + heat * 0.68) * BURST_DEGREES + pace * RUN_DEGREES
+	if profile == PIKE:
+		# Reversing the scope animation can put it within a fraction of a
+		# tick of full aim. Keep a minimum cone until it actually settles.
+		var focus := 0.0 if _air else steady
+		var lifting := 0.0
+		if focus < 1.0:
+			lifting = maxf(3.2, PIKE_HIP_DEGREES * sqrt(sqrt(1.0 - focus)))
+		var stride := 11.0 * pace * lerpf(1.0, AIM_SPREAD[PIKE - 1], focus)
+		return deg_to_rad(lifting + stride + 4.8 * heat + (12.0 if _air else 0.0))
+	var degrees: float
 	if profile == 3:
-		degrees = 0.24 + 3.65 * heat + 1.56 * pace
-	elif profile == 4:
-		degrees = heat * 0.6 + 4.6 * pace
+		degrees = 0.36 + 3.2 * heat + 1.1 * pace
 	elif profile == PISTOL:
-		degrees = 0.32 + heat * 2.2 + 2.4 * pace
+		degrees = 0.36 + 2.35 * heat + 2.35 * pace
+	else:
+		degrees = heat * (0.32 + heat * 0.68) * BURST_DEGREES
+		degrees += pace * (2.55 if profile == 2 else RUN_DEGREES)
 	if _air:
 		degrees += JUMP_DEGREES
 	else:
@@ -166,33 +255,7 @@ func kick(heavy: bool) -> void:
 	var control := 0.77 if _low and not _air else 1.0
 	if not _air:
 		control *= lerpf(1.0, AIM_KICK[profile - 1], steady)
-	var lateral := float(BURST_DRIFT[_burst % BURST_DRIFT.size()])
-	_burst += 1
-	# The shot has already been resolved. Recoil from round three starts
-	# affecting round four. Running and airborne penalties stay independent.
-	if profile == 3:
-		offset += Vector2(deg_to_rad(lateral * 0.68), 0.0026) * control
-		offset = offset.clamp(Vector2(-0.027, 0), Vector2(0.027, 0.047))
-		heat = minf(1, heat + 0.09)
-	elif profile == 4:
-		offset = Vector2(deg_to_rad(lateral * 0.6), 0.032) * control
-		heat = 0.5
-	elif profile == PISTOL:
-		offset = (offset + Vector2(deg_to_rad(lateral * 0.55), 0.0048) * control).limit_length(0.030)
-		heat = minf(1.0, heat + 0.22)
-	elif heavy or _burst >= PRECISE_ROUNDS:
-		var rise := 1.45 if heavy else 0.24 + 0.32 * heat
-		offset += Vector2(deg_to_rad(lateral), deg_to_rad(rise)) * control
-		offset = offset.clamp(Vector2(-0.034, 0), Vector2(0.034, 0.076))
-		heat = minf(1, heat + (0.66 if heavy else 1.0 / SHOTS_TO_FULL_SPREAD))
-	_spring = Vector2(deg_to_rad(lateral*1.35), deg_to_rad(1.62 if heavy else 0.42)) * control
-	if profile == 4:
-		_spring.y = 0.026 * control
-	elif profile == 3:
-		_spring *= 0.55
-	elif profile == PISTOL:
-		_spring.y = 0.0105 * control
-	_age = 0
+	_active.kick(control, heavy)
 	_number += 1
 
 func directions(yaw: float, pitch: float, heavy: bool) -> PackedVector3Array:
@@ -225,7 +288,7 @@ func directions(yaw: float, pitch: float, heavy: bool) -> PackedVector3Array:
 		return rays
 	# One central pellet plus a rotated, evenly distributed pattern.
 	var turn := _rng.randf() * TAU
-	var pellet_cone := PELLET_CONE * (1.0 if _air else lerpf(1.0, 0.89, steady))
+	var pellet_cone := PELLET_CONE * (1.0 if _air else lerpf(1.0, 0.95, steady))
 	for i in SCATTER_PELLETS - 1:
 		var r := sqrt((i + 1.0) / (SCATTER_PELLETS - 1)) * pellet_cone
 		var azimuth := turn + i * 2.39996323 + _rng.randf_range(-0.10, 0.10)

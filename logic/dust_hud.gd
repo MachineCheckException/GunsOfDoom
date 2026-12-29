@@ -2,7 +2,7 @@ extends "res://logic/visor.gd"
 const Run = preload("res://logic/dust_run.gd")
 const TeamPanel = preload("res://logic/duel_panel.gd")
 const Bases = preload("res://logic/team_spawns.gd")
-const PixelCanvas = preload("res://logic/pixel_canvas.gd")
+const StatsCanvas = preload("res://logic/arena_canvas.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const HitZones = preload("res://logic/hit_zones.gd")
 const PLAN := preload("res://art/dust_ii/overview.png")
@@ -53,14 +53,14 @@ var _allies := PackedVector2Array()
 var _human_allies := PackedVector2Array()
 
 var stats_enabled := false
-var _stats: PixelCanvas
+var _stats: StatsCanvas
 var _frames := 0
 var _elapsed := 0.0
 var _slowest := 0.0
 var _readings := PackedStringArray()
 
 func _ready() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_optic.name = "Optic"
 	_optic.hide()
 	add_child(_optic)
@@ -68,7 +68,7 @@ func _ready() -> void:
 func sight_color(tint: Color, standard: bool) -> void:
 	_dot_color = tint
 	_optic.dot_color = Optic.DOT if standard else tint
-	reticle_color = PAPER if standard else tint
+	reticle_color = CHALK if standard else tint
 	_optic.queue_redraw()
 	queue_redraw()
 
@@ -191,12 +191,12 @@ func toggle_stats() -> void:
 	if not _stats:
 		# Diagnostics have their own draw list. Updating FPS does not rebuild
 		# the reticle, scoreboard, weapon status or touch controls.
-		_stats = PixelCanvas.new()
+		_stats = StatsCanvas.new()
 		_stats.name = "Performance"
 		_stats.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_stats.draw.connect(_draw_stats)
 		_stats.hide()
-		_stats.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_stats.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		add_sibling(_stats)
 
 func _tick_stats(delta: float) -> void:
@@ -228,12 +228,12 @@ func _tick_stats(delta: float) -> void:
 	_stats.queue_redraw()
 
 func _draw_stats() -> void:
-	var chars := 0
+	var width := 0.0
 	for line in _readings:
-		chars = maxi(chars, line.length())
-	_stats.bar(0, 0, chars * 6 + 12, 8 + _readings.size() * 11, Color(DARK, 0.88))
+		width = maxf(width, measure(line, 9))
+	_stats.draw_rect(Rect2(0, 0, width + 14, 8 + _readings.size() * 11), FIELD)
 	for row in _readings.size():
-		_stats.label(6, 6 + row * 11, _readings[row], AQUA if row == 0 else PAPER)
+		_stats.caption(7, 9 + row * 11, _readings[row], 9, ORANGE if row == 0 else CHALK)
 
 func _draw() -> void:
 	if not session.is_node_ready():
@@ -250,7 +250,7 @@ func _draw() -> void:
 			_pause()
 		return
 	if session.mode == Run.Mode.MAP:
-		draw_rect(Rect2(Vector2.ZERO, size), Color("08141df4"))
+		draw_rect(Rect2(Vector2.ZERO, size), Color("14181cf6"))
 	elif runner.hp > 0 and session.mode == Run.Mode.PLAY:
 		if runner.hurt > 0.02:
 			_hurt_edges(runner)
@@ -280,118 +280,110 @@ func _draw() -> void:
 			# to the top row with the map and health, inside the safe area.
 			draw_set_transform(Vector2(roundf((size.x - 480) * 0.5), session.touch.hud_origin.y - 9))
 		_match_status()
-	if session.mobile:
-		return
-	_dust_gauges(runner)
-	var place := _location(runner.position)
-	bar(10, 10, 76 + place.length() * 6, 17, Color(DARK, 0.84))
-	bar(10, 10, 2, 17, AQUA)
-	label(18, 15, "DUST II", PAPER)
-	label(66, 15, "/ " + place, AQUA)
+	if not session.mobile and runner.hp > 0:
+		_dust_gauges(runner)
+		location_readout(Vector2(11, 10), _location(runner.position), false)
 
 func _crosshair(p: Player) -> void:
 	if _optic.visible:
 		return
-	if not _aimed:
-		super._crosshair(p)
+	if p.mark > 0.0:
+		_hit_marker(HitZones.BODY, CHALK)
 		return
-	# Leave the front post visible. Align the dot to the camera's optical
-	# axis even on phones whose logical canvas width is an odd number.
 	var point := Vector2(240, 135)
-	draw_circle(point, 1.8, DARK, true, -1.0, true)
-	draw_circle(point, 0.92, _dot_color, true, -1.0, true)
-	var gap := maxf(5.5, _sight) if p.weapon == 2 else maxf(4.0, _sight - 1.0)
-	for side: int in [-1, 1]:
-		var inner := point + Vector2(gap * side, 0)
-		var outer := inner + Vector2(side * 3, 0)
-		draw_line(inner, outer, DARK, 2.1, true)
-		draw_line(inner, outer, PAPER, 0.87, true)
+	var color := _dot_color if _aimed else reticle_color
+	var gap := float(_sight)
+	if p.weapon == Ballistics.PIKE:
+		# A wide, hollow sight warns against firing early. Even at full
+		# sprint the arms must stay clear of the score and the action pad.
+		gap = clampf(gap, 14.0, 44.0)
+	else:
+		draw_circle(point, 1.65, SHADE, true, -1.0, true)
+		draw_circle(point, 0.86, color, true, -1.0, true)
+	if p.weapon == 2:
+		for i in 4:
+			var angle := i * PI * 0.5
+			draw_arc(point, gap, angle - 0.49, angle + 0.49, 12, SHADE, 2.45, true)
+			draw_arc(point, gap, angle - 0.49, angle + 0.49, 12, reticle_color, 1.1, true)
+		return
+	for i in 4:
+		if i % 2 == 1 and _aimed:
+			continue
+		var dir := Vector2.RIGHT.rotated(i * PI * 0.5)
+		var a := point + dir * gap
+		var b: Vector2 = a + dir * (5.0 if p.weapon == Ballistics.PIKE else 3.5)
+		draw_line(a - dir * 0.55, b + dir * 0.55, SHADE, 2.5, true)
+		draw_line(a, b, reticle_color, 1.15, true)
 
 func _reload_bar() -> void:
-	# Keep the gauge clear of the lower reticle arm during a running burst.
-	var y := maxi(159, 141 + _sight)
-	var half := 54 if _reload_aim else 37
-	bar(240 - half, y, half * 2, 20, Color(DARK, 0.88))
-	centered(240, y + 4, "ЗАРЯДКА > ПРИЦЕЛ" if _reload_aim else "ПЕРЕЗАРЯДКА", AQUA)
-	bar(212, y + 15, RELOAD_WIDTH, 2, Color("40505a"))
+	var y := 164.0
+	cut(Rect2(200, y - 2, 80, 18))
+	caption(234 if _reload_aim else 240, y + 4.5, "Перезарядка", 9, CHALK, MID, true)
+	if _reload_aim:
+		# Same crosshair as the aim button. It vanishes when the player
+		# cancels the queued aim during reload.
+		var at := Vector2(267, y + 5)
+		draw_arc(at, 3.1, 0, TAU, 20, ORANGE, 1.1, true)
+		for i in 4:
+			var axis := Vector2.RIGHT.rotated(i * PI / 2)
+			draw_line(at + axis * 2, at + axis * 4.7, ORANGE, 1, true)
+	draw_rect(Rect2(212, y + 11, RELOAD_WIDTH, 2), DIVIDER)
 	if _reload_width > 0:
-		bar(212, y + 15, _reload_width, 2, AQUA)
+		draw_rect(Rect2(212, y + 11, _reload_width, 2), ORANGE)
+
+func _hit_marker(zone: int, color: Color) -> void:
+	var c := Vector2(240, 135)
+	for sx: int in [-1, 1]:
+		for sy: int in [-1, 1]:
+			var length := 8
+			if (zone == HitZones.HEAD and sy < 0) or (zone == HitZones.LEGS and sy > 0):
+				length = 11
+			var dir := Vector2(sx, sy)
+			draw_line(c + dir * 3.5, c + dir * (length + 0.5), SHADE, 3.1, true)
+			draw_line(c + dir * 4, c + dir * length, color, 1.65, true)
 
 func _hit_feedback(p: RunnerType) -> void:
 	var zone := _hit.x
-	var color := CORAL if zone == HitZones.HEAD else (AQUA if zone == HitZones.LEGS else PAPER)
+	var ink := DANGER if zone == HitZones.HEAD else CHALK
+	if _hit_shield:
+		ink = BLUE
 	if p.mark > 0:
-		bar(239, 134, 3, 3, DARK)
-		bar(240, 135, 1, 1, color)
-		for side: int in [-1, 1]:
-			for vertical in [-1, 1]:
-				# Emphasize the upper or lower arms of the X as well as color.
-				var length := 9
-				if zone == HitZones.HEAD:
-					length = 13 if vertical < 0 else 8
-				elif zone == HitZones.LEGS:
-					length = 7 if vertical < 0 else 11
-				var diagonal := Vector2(side, vertical)
-				var start := Vector2(240, 135) + diagonal * 5
-				var end := Vector2(240, 135) + diagonal * length
-				draw_line(start, end, DARK, 4)
-				draw_line(start, end, color, 2)
+		_hit_marker(zone, ink)
 	else:
 		_crosshair(p)
-	var text := str(_hit.y)
-	var box_w := maxi(46 if _hit_shield else 42, text.length() * 12 + 6)
-	var y := 92 + mini(8, _hit.z)
+	var y := 99 + mini(8, _hit.z)
 	var alpha := minf(1, _hit.z * 0.4)
-	bar(258, y, box_w, 28, Color(DARK, 0.86 * alpha))
-	var x := 258 + (box_w >> 1)
-	var part := "ГОЛОВА" if zone == HitZones.HEAD else ("НОГИ" if zone == HitZones.LEGS else "ТЕЛО")
+	var part := "Голова" if zone == HitZones.HEAD else ("Ноги" if zone == HitZones.LEGS else "Корпус")
 	if _hit_shield:
-		part = "ПРОБИТ" if _hit_shield == 2 else "ЩИТ"
-		color = AQUA
-	centered(x, y + 3, part, Color(color, alpha))
-	centered(x, y + 12, text, Color(PAPER, alpha), 2)
+		part = "Щит пробит" if _hit_shield == 2 else "Щит"
+	caption(275, y, str(_hit.y), 19, Color(ink, alpha), MID, true, true)
+	caption(275, y + 13, part, 10, Color(CHALK, alpha), MID, true, true)
 
 func _dust_gauges(p: RunnerType) -> void:
-	var health := CORAL if p.hp <= 30 else AQUA
-	slant(10, 111, 225, 10, 101, 259, DARK)
-	bar(10, 225, 2, 35, health)
-	bar(19, 236, 13, 5, health)
-	bar(23, 232, 5, 13, health)
-	label(39, 231, str(p.hp), PAPER, 2)
-	if p.armor > 0:
-		label(78, 237, "+%d" % p.armor, AQUA)
-	for i in 10:
-		bar(18 + i * 8, 250, 7, 4, health if i * 10 < p.hp else Color("33404a"))
-	var ammo := p.ammo()
-	var accent := AQUA if p.reload_ticks > 0 else (CORAL if ammo <= 5 else GOLD)
-	slant(357, 469, 225, 347, 469, 259, DARK)
-	bar(468, 225, 2, 35, accent)
-	label(365, 232, Ballistics.weapon_name(p.weapon), accent)
-	label(365, 246, "R ЗАРЯД.", MUTED)
-	label(416, 236, "%02d" % ammo, PAPER, 2)
-	label(442, 242, "/%d" % Ballistics.MAG_SIZE, MUTED)
-	if p.hp > 0 and session.mode == Run.Mode.PLAY:
-		bar(321, 10, 149, 17, Color(DARK, 0.9))
-		bar(324, 12, 13, 13, AQUA)
-		label(328, 15, "B", DARK)
-		label(342, 15, "МАГАЗИН", PAPER)
-		var balance := "%d ОЧК." % p.credits if session.online else "ТРЕНИРОВКА"
-		label(465 - (balance.length() * 6 - 1), 15, balance, GOLD if session.online else MUTED)
+	health_readout(Vector2(11, 233), p.hp, p.armor)
+	ammo_readout(Vector2(375, 235), p.weapon, p.ammo(), p.reload_ticks > 0, false)
+	credits_readout(Vector2(363, 10), p.credits, session.online, false)
+
+func _announce(y: int, text: String, ink := CHALK) -> void:
+	var px := 11 if text.length() <= 35 else 10
+	var half := measure(text, px, true) * 0.5 + 9.0
+	cut(Rect2(240 - half, y - 9, 2 * half, 18), FIELD, 3)
+	caption(240, y - 0.5, text, px, ink, MID, true)
 
 func _match_status() -> void:
 	if session.connecting:
-		banner(45, "ПОДКЛЮЧЕНИЕ К СЕРВЕРУ", GOLD)
+		_announce(43, "Подключение к серверу…", ORANGE)
 	elif session.online:
 		_scoreboard()
 		if session.runner.hp > 0:
 			if session.note_time > 0:
-				banner(45, session.note, PAPER)
+				_announce(49, session.note)
 			elif not session.team_mode and not session.bot_mode and session.peers.size() < 2:
-				banner(45, "1 / 2   ОЖИДАНИЕ СОПЕРНИКА", GOLD)
+				_announce(49, "Ждём соперника", ORANGE)
 	elif session.note_time > 0:
-		banner(45, session.note, GOLD)
+		_announce(42, session.note, ORANGE)
 		if session.note_time > 110:
-			banner(64, "ПАУЗА  /  ВЫБОР МАТЧА" if session.mobile else "F2  ДУЭЛЬ    F4  КОМАНДЫ " + TeamPanel.TEAM_FORMAT, PAPER)
+			_announce(63, "Выбор матча в меню паузы" if session.mobile else "F2   Дуэль         F4   Командный бой")
 
 func side_name() -> String:
 	if session.team_mode:
@@ -411,33 +403,30 @@ func roster_summary() -> String:
 
 func _scoreboard() -> void:
 	var teams := session.team_mode
-	var top_score := maxi(session.team_scores[0], session.team_scores[1]) if teams else maxi(session.kills, session.rival_kills)
+	var high := maxi(_score_left, _score_right)
+	var px := 20 if high < 1000 else (16 if high < 10000 else (12 if high < 1000000 else 10))
+	var wide := high >= 1000000 or (not teams and high >= 100000)
+	var width := 72.0 if high >= 100 else 58.0
 	for side in 2:
 		var mine := side == (session.local_team if teams else session.local_slot)
-		var present := mine or teams or session.bot_mode or session.peers.size() == 2
-		var tint := AQUA if side == 0 else GOLD
-		var points := session.kills if mine else session.rival_kills
-		var title: String = Run.CALLSIGNS[side]
-		if teams:
-			tint = TeamPanel.TEAM_COLORS[side]
-			points = session.team_scores[side]
-			title = Run.TEAM_NAMES[side]
-		var x := 170 + side * 71
-		var name_x := 191 + side * 97
-		var score_x := 223 + side * 34
-		bar(x, 9, 69, 26, Color(DARK, 0.90))
-		bar(x, 9, 69, 2, tint if present else MUTED)
-		var opponent := "БОТ" if session.bot_mode else ("ВРАГ" if present else "---")
-		var role := "ВЫ" if mine else opponent
-		var count := str(points) if present else "-"
-		if top_score > 9999:
-			# A 32-bit team score can fill ten glyphs. Give it its own line.
-			centered(x + 34, 14, title + " " + role, tint if present else MUTED)
-			centered(x + 34, 24, count, PAPER if present else MUTED)
-			continue
-		centered(name_x, 14, title, tint if present else MUTED)
-		centered(name_x, 24, role, PAPER if mine or session.bot_mode else MUTED)
-		centered(score_x, 16 if count.length() < 3 else 20, count, PAPER if present else MUTED, 2 if count.length() < 3 else 1)
+		var present := mine or _opponent
+		var tint: Color = TeamPanel.TEAM_COLORS[side] if teams else (BLUE if side == 0 else ORANGE)
+		var points := (session.team_scores[side] if teams else (session.kills if mine else session.rival_kills))
+		var dir := -1.0 if side == 0 else 1.0
+		var center := 240.0 + dir * (width + 1.0) * 0.5
+		cut(Rect2(center - width * 0.5, 11, width, 24), Color(COAL, 0.84))
+		var emblem := center + dir * (width * 0.5 - (14 if teams else 17))
+		if not wide:
+			if teams:
+				team_mark(Vector2(emblem, 23), side, tint)
+			else:
+				var who := "Вы" if mine else ("Бот" if session.bot_mode else "Враг")
+				caption(emblem, 23, who if present else "…", 10, tint if present else LIGHT, MID, true)
+		var score_x := center if wide else center - dir * 9.0
+		caption(score_x, 23, str(points) if present else "–", px, tint if wide else CHALK, MID, true)
+		if mine:
+			var p := Vector2(center, 35)
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-4, 0), p + Vector2(4, 0), p + Vector2(0, 3.5)]), tint)
 
 func _hurt_edges(p: Player) -> void:
 	# Draw all the way to the edges on wider phones too.
@@ -462,56 +451,54 @@ func _damage_direction() -> void:
 	draw_colored_polygon(PackedVector2Array([tip, edge - half, edge + half]), hue)
 
 func _eliminated() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("150f1ab0"))
-	var x := roundi(size.x * 0.5)
-	var y := roundi(size.y * 0.5)
+	draw_rect(Rect2(Vector2.ZERO, size), Color("140e0f6f"))
+	var x := roundf(size.x * 0.5)
+	var y := roundf(size.y * 0.5)
+	cut(Rect2(x - 106, y - 45, 212, 90), Color(COAL, 0.94), 11)
 	var recap := not session.defeat_detail.is_empty()
-	bar(x - 110, y - 41, 220, 99 if recap else 82, Color(DARK, 0.93))
-	bar(x - 110, y - 41, 220, 2, CORAL)
-	centered(x, y - 27, "ВЫ ПОГИБЛИ", PAPER, 2)
-	centered(x, y - 2, "ВОЗРОЖДЕНИЕ ЧЕРЕЗ %.1f С" % session.respawn, AQUA)
-	centered(x, y + 18, "УБИЙСТВ %d    /    СМЕРТЕЙ %d" % [session.kills, session.deaths], MUTED)
+	caption(x, y - (28 if recap else 21), "Вы погибли", 19, CHALK, MID, true)
 	if recap:
-		centered(x, y + 36, session.defeat_detail, GOLD)
+		caption(x, y - 9, session.defeat_detail, 11, LIGHT, MID)
+	var time := ("%.1f" % session.respawn).replace(".", ",")
+	caption(x, y + 9, "Возрождение через %s с" % time, 13, ORANGE, MID, true)
+	caption(x, y + 28, "Убийства   %d         Смерти   %d" % [session.kills, session.deaths], 10, LIGHT, MID)
 
 func _pause() -> void:
-	bar(0, 0, 480, 270, Color(DARK, 0.66))
-	bar(90, 13, 300, 244, DARK)
-	bar(90, 13, 300, 2, GOLD)
-	centered(240, 25, "DUST II", PAPER, 3)
-	var match_button := "F2  /  ДУЭЛЬ 1 НА 1"
-	var details := "ТРЕНИРОВКА"
+	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
+	draw_rect(Rect2(90, 13, 300, 244), Color("15191cfa"))
+	var live := session.online and not session.bot_mode
+	var match_title := "Свободная игра"
+	var summary := "Dust II"
+	var join := "F2    Дуэль"
 	if session.online:
-		details = "%s   /   УБИЙСТВ %d   СМЕРТЕЙ %d" % [Run.TEAM_LABELS[session.local_team] if session.team_mode else side_name(), session.kills, session.deaths]
-		match_button = "L  /  ПОКИНУТЬ МАТЧ"
+		var team: String = Run.TEAM_LABELS[session.local_team].capitalize() if session.team_mode else ("С ботом" if session.bot_mode else "Дуэль")
+		summary = "%s        Убийства   %d        Смерти   %d" % [team, session.kills, session.deaths]
+		match_title = "Бой продолжается" if live else "Пауза"
+		join = "L    Покинуть матч"
 	elif session.connecting:
-		details = "ПОДКЛЮЧЕНИЕ К СЕРВЕРУ"
-		match_button = "L  /  ОТМЕНИТЬ ВХОД"
-	centered(240, 56, details, TeamPanel.TEAM_COLORS[session.local_team] if session.team_mode else AQUA)
-	label(115, 72, "WASD ХОДЬБА  SHIFT БЕГ      ПРОБЕЛ ПРЫЖОК", MUTED)
-	label(115, 84, "ЛКМ  ОГОНЬ   R  ПЕРЕЗАРЯДКА C  ПРИСЕСТЬ", MUTED)
-	label(115, 96, "1-5  ОРУЖИЕ  ПКМ   ПРИЦЕЛ   B  МАГАЗИН", MUTED)
-	label(115, 108, "TAB  КАРТА   Q     СМЕНА    M  ЗВУК", MUTED)
-	if session.bot_mode:
-		centered(240, 123, "БОЙ С БОТОМ  /  ПАУЗА", GOLD)
-	elif session.team_mode and session.online:
-		centered(240, 123, "БОЙ " + TeamPanel.TEAM_FORMAT + "  /  " + roster_summary(), GOLD)
-	elif session.online:
-		centered(240, 123, "БОЙ ПРОДОЛЖАЕТСЯ", GOLD)
-	elif not session.connecting:
-		label(115, 120, "R    ВОЗРОДИТЬСЯ ВО ВРЕМЯ ПАУЗЫ", MUTED)
-	draw_rect(network_button, Color("203440"))
-	centered(int(network_button.get_center().x), 146, match_button, PAPER)
+		match_title = "Подключение к серверу"
+		join = "L    Отменить вход"
+	if live and session.team_mode:
+		caption(240, 26, match_title, 15, CHALK, MID, true)
+		caption(240, 43, summary, 11, ORANGE, MID)
+		caption(240, 57, roster_summary().capitalize(), 10, LIGHT, MID)
+	else:
+		caption(240, 33, match_title, 19, CHALK, MID, true)
+		caption(240, 53, summary, 11, ORANGE if live else LIGHT, MID)
+	var left := [["WASD", "Движение"], ["Shift", "Бег"], ["C", "Присесть"], ["Пробел", "Прыжок"]]
+	var right := [["ЛКМ", "Огонь"], ["ПКМ", "Прицел"], ["R", "Перезарядка"], ["B", "Магазин"]]
+	for col in 2:
+		var rows := left if col == 0 else right
+		var x := 130 + col * 135
+		for i in rows.size():
+			keycap(x, 73 + i * 16, rows[i][0])
+			caption(x + 24, 73 + i * 16, rows[i][1], 11)
+	panel_button(network_button, join, false, false, 12)
 	if not session.bot_mode:
-		draw_rect(bot_button, GOLD)
-		centered(int(bot_button.get_center().x), 146, "F3  /  С БОТОМ", DARK)
-	draw_rect(teams_button, Color("203440"))
-	bar(107, 166, 4, 24, TeamPanel.TEAM_COLORS[0])
-	bar(369, 166, 4, 24, TeamPanel.TEAM_COLORS[1])
-	centered(240, 175, "F4  /  КОМАНДНЫЙ БОЙ " + TeamPanel.TEAM_FORMAT, PAPER)
-	draw_rect(settings_button, Color("23484f"))
-	centered(240, 204, "F1  /  НАСТРОЙКИ", AQUA)
-	centered(240, 233, "ESC  ПРОДОЛЖИТЬ     /     Q  ГЛАВНОЕ МЕНЮ", MUTED)
+		panel_button(bot_button, "F3    С ботом", false, false, 12)
+	panel_button(teams_button, "F4    Командный бой    %d на %d" % [TeamPanel.Wire.TEAM_SIZE, TeamPanel.Wire.TEAM_SIZE], false, false, 12)
+	panel_button(settings_button, "F1    Настройки", false, false, 12)
+	caption(240, 237, "Esc   Продолжить           Q   Главное меню", 11, LIGHT, MID)
 
 func _location(p: Vector3) -> String:
 	# The bridge to A spans the lower passage through CT spawn.
@@ -555,7 +542,7 @@ func _site(p: Vector3, code: String) -> void:
 	var center := _project(p).round()
 	draw_rect(Rect2(center - Vector2(6, 7), Vector2(13, 15)), DARK)
 	draw_rect(Rect2(center - Vector2(5, 6), Vector2(11, 13)), GOLD)
-	centered(int(center.x), int(center.y) - 3, code, DARK)
+	caption(center.x, center.y, code, 11, COAL, MID, true)
 
 func _ally_points() -> PackedVector2Array:
 	_track_allies()
@@ -602,7 +589,7 @@ func _team_map() -> void:
 		draw_arc(point, 11, 0, TAU, 28, color, 1)
 		var marker := point + Vector2(22 if team == 0 else -23, 0)
 		draw_rect(Rect2(marker - Vector2(9, 6), Vector2(18, 12)), DARK)
-		centered(int(marker.x), int(marker.y) - 3, "T" if team == 0 else "CT", color)
+		caption(marker.x, marker.y, "T" if team == 0 else "CT", 10, color, MID, true)
 	for point in _ally_points():
 		draw_circle(point, 2.3, DARK)
 		draw_circle(point, 1.4, TeamPanel.TEAM_COLORS[session.local_team])
@@ -613,11 +600,6 @@ func _team_map() -> void:
 		diamond(roundi(point.x), roundi(point.y), 2, Color.WHITE)
 
 func _map(p: Player) -> void:
-	bar(0, 0, 480, 270, Color("08141df4"))
-	for i in 30:
-		bar(i * 16, 0, 1, 270, Color("13252e"))
-	for i in 17:
-		bar(0, i * 16, 480, 1, Color("13252e"))
 	draw_texture_rect(PLAN, Rect2(128, 26, 224, 220), false)
 	_site(Vector3(28.8, 2.4, -60.4), "A")
 	_site(Vector3(-40, 0, -67.2), "B")
@@ -625,44 +607,37 @@ func _map(p: Player) -> void:
 		_team_map()
 	elif not session.online:
 		var start := _project(session.spawn.position)
-		diamond(roundi(start.x), roundi(start.y), 4, PAPER)
+		diamond(roundi(start.x), roundi(start.y), 4, CHALK)
 	var pos := _project(p.position)
 	var look := Vector2.from_angle(p.yaw)
 	var side := look.orthogonal()
-	draw_circle(pos, 7.0, DARK)
-	for scale_px in [9.0, 7.0]:
-		var tip: Vector2 = pos + look * scale_px
-		var rear: Vector2 = pos - look * scale_px * 0.6
-		var span: Vector2 = side * scale_px * 0.65
-		draw_colored_polygon(PackedVector2Array([tip, rear - span, pos - look, rear + span]),
-			DARK if scale_px > 7.0 else AQUA)
-	bar(0, 0, 480, 22, DARK)
-	bar(0, 250, 480, 20, DARK)
+	draw_circle(pos, 7.0, COAL)
+	for span: float in [9.0, 7.0]:
+		var tip := pos + look * span
+		var rear := pos - look * span * 0.6
+		var half := side * span * 0.65
+		draw_colored_polygon(PackedVector2Array([tip, rear - half, pos - look, rear + half]),
+			COAL if span > 7.0 else CHALK)
+	caption(16, 22, "Dust II", 19, CHALK, LEFT, true)
+	caption(16, 42, area_name(_location(p.position)), 12, ORANGE)
 	if session.team_mode:
-		label(12, 8, "DUST II  /  TEAMS " + TeamPanel.TEAM_FORMAT)
-		label(391, 8, "БОЙ ПРОДОЛЖАЕТСЯ", GOLD)
-		label(22, 68, side_name(), TeamPanel.TEAM_COLORS[session.local_team], 2)
-		label(22, 91, "T", TeamPanel.TEAM_COLORS[0])
-		label(52, 91, "RED BASE", PAPER)
-		label(22, 108, "CT", TeamPanel.TEAM_COLORS[1])
-		label(52, 108, "YELLOW BASE", PAPER)
-		draw_circle(Vector2(27, 167), 2, TeamPanel.TEAM_COLORS[session.local_team])
-		label(52, 164, "ALLY BOT", PAPER)
-		draw_circle(Vector2(27, 186), 4, TeamPanel.TEAM_COLORS[session.local_team])
-		diamond(27, 186, 2, Color.WHITE)
-		label(52, 183, "ALLY PLAYER", PAPER)
-	elif session.online:
-		label(12, 8, "DUST II  /  VS BOT" if session.bot_mode else "DUST II  /  DEATHMATCH")
-		label(391, 8, "MATCH PAUSED" if session.bot_mode else "БОЙ ПРОДОЛЖАЕТСЯ", GOLD)
-		label(22, 107, side_name(), AQUA if session.local_slot == 0 else GOLD)
-	else:
-		label(12, 8, "DUST II  /  FREE ROAM")
-		label(367, 8, "SIMULATION PAUSED", GOLD)
-		diamond(26, 110, 4, PAPER)
-		label(39, 107, "SPAWN", PAPER)
-	label(22, 126, "A B", GOLD)
-	label(52, 126, "SITES", PAPER)
-	label(22, 145, ">>", AQUA)
-	label(52, 145, "ВЫ", PAPER)
-	label(12, 257, _location(p.position), AQUA)
-	label(379, 257, "TAP TO CLOSE" if session.mobile else "TAB   CLOSE MAP", MUTED)
+		var team := session.local_team
+		var color: Color = TeamPanel.TEAM_COLORS[team]
+		caption(16, 78, Run.TEAM_LABELS[team].capitalize(), 15, color, LEFT, true)
+		for i in 2:
+			var y := 100 + i * 18
+			team_mark(Vector2(24, y), i, TeamPanel.TEAM_COLORS[i], 0.86)
+			caption(42, y, "База T" if i == 0 else "База CT", 11)
+		draw_circle(Vector2(24, 162), 2.3, color)
+		draw_circle(Vector2(24, 181), 4.3, color)
+		diamond(24, 181, 2, CHALK)
+		caption(42, 162, "Союзный бот", 11)
+		caption(42, 181, "Напарник", 11)
+	elif not session.online:
+		diamond(24, 117, 4, CHALK)
+		caption(42, 117, "Старт", 11)
+	draw_colored_polygon(PackedVector2Array([Vector2(30, 141), Vector2(18, 136), Vector2(21, 141), Vector2(18, 146)]), CHALK)
+	caption(42, 141, "Вы", 11)
+	var live := session.online and not session.bot_mode
+	caption(464, 21, "Бой продолжается" if live else "Пауза", 11, ORANGE if live else LIGHT, RIGHT)
+	caption(464, 253, "Коснитесь экрана, чтобы закрыть" if session.mobile else "Tab   Закрыть карту", 11, LIGHT, RIGHT)

@@ -36,18 +36,26 @@ func _key(code: Key) -> void:
 	event.pressed = true
 	run._input(event)
 
-func _point(pos: Vector2, down: bool) -> void:
+func _point(pos: Vector2, down: bool, canceled := false, finger := 0) -> void:
 	if run.mobile:
 		var touch := InputEventScreenTouch.new()
+		touch.index = finger
 		touch.pressed = down
+		touch.canceled = canceled
 		touch.position = pos
 		run._input(touch)
 	else:
 		var mouse := InputEventMouseButton.new()
 		mouse.button_index = MOUSE_BUTTON_LEFT
+		mouse.canceled = canceled
 		mouse.position = pos
 		mouse.pressed = down
 		run._input(mouse)
+
+func _drag(pos: Vector2) -> void:
+	var event: InputEvent = InputEventScreenDrag.new() if run.mobile else InputEventMouseMotion.new()
+	event.position = pos
+	run._input(event)
 
 func _tap(pos: Vector2) -> void:
 	_point(pos, true)
@@ -58,6 +66,54 @@ func _choose(id: int, prev := false) -> void:
 	if prev:
 		pos.x = 288
 	_tap(menu._origin() + pos)
+
+func _graphics() -> void:
+	var prefs := run.options
+	var track := menu.rect(SettingsPanel.SLIDER)
+	var middle := menu._origin() + track.get_center()
+	var low := middle - Vector2(58, 0)
+	var high := middle + Vector2(58, 0)
+	var expected := Options.Quality.MEDIUM if run.mobile else Options.Quality.HIGH
+	_check(prefs.values.quality == expected and prefs.values.scale == Options.PRESET_SCALE[expected], "platform graphics default")
+	_tap(low)
+	_check(prefs.display("quality") == "LOW" and prefs.display("scale") == "60%", "lowest quality")
+	_point(low, true)
+	_drag(high)
+	_check(menu._thumb == 2.0 and prefs.values.quality == 0 and prefs.values.scale == 0, "drag only previews")
+	if run.mobile:
+		_point(middle, true, false, 1)
+		_point(middle, false, false, 1)
+		_check(menu._thumb == 2.0 and prefs.values.quality == 0, "ignore second finger")
+	_point(high, false, true)
+	_check(prefs.values.quality == 0 and menu._pressed == SettingsPanel.NONE, "system canceled drag")
+	_point(low, true)
+	_drag(high + Vector2(0, 40))
+	_drag(high)
+	_point(high, false)
+	_check(prefs.values.quality == 0, "drag out then back cancels")
+	_point(low, true)
+	_drag(middle)
+	_drag(high)
+	_point(high, false)
+	_check(prefs.display("quality") == "HIGH" and prefs.display("scale") == "100%", "release commits drag")
+	_choose(SettingsPanel.SCALE_DOWN)
+	_check(prefs.values.scale == 3 and prefs.values.quality == 2, "independent scale adjustment")
+	_key(KEY_RIGHT)
+	_check(prefs.values.scale == 3 and prefs.values.quality == 2, "no wrap at slider end")
+	_key(KEY_LEFT)
+	_check(prefs.display("quality") == "MEDIUM" and prefs.values.scale == 2, "keyboard preset")
+	_key(KEY_MINUS)
+	_check(prefs.values.scale == 1 and prefs.values.quality == 1, "keyboard sharpness")
+	_choose(SettingsPanel.SCALE_UP)
+	_check(prefs.values.scale == 2 and prefs.values.quality == 1, "increase sharpness")
+	_key(KEY_LEFT)
+	_key(KEY_LEFT)
+	_check(prefs.values.quality == 0, "no wrap at slider start")
+	_tap(middle)
+	_check(prefs.values.quality == 1 and prefs.values.scale == 2, "tap middle")
+	_choose(SettingsPanel.RESET)
+	_choose(SettingsPanel.RESET)
+	_check(prefs.values.quality == expected and prefs.values.scale == Options.PRESET_SCALE[expected], "reset graphics")
 
 func _persistence() -> void:
 	var file := "user://arena-settings-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -78,6 +134,17 @@ func _persistence() -> void:
 	copy.read(file, run.mobile)
 	_check(copy.values.gun == 5 and copy.values.step == 5 and copy.values.ads == 4 and copy.values.restore == 0, "bad choices reset independently")
 	_check(not copy.values.has("weapon"), "no local authority over gear")
+	for old in Options.SCALE.size():
+		cfg.set_value("arena", "scale", old)
+		_check(cfg.save(file) == OK, "legacy file")
+		copy.read(file, run.mobile)
+		_check(copy.values.scale == old and copy.values.quality == [0, 0, 1, 1, 2][old], "preserve legacy scale")
+	_check(copy.change(run, "quality", 0) and copy.change(run, "scale", 3), "write custom sharpness")
+	prefs.read(file, run.mobile)
+	_check(prefs.values.quality == 0 and prefs.values.scale == 3, "custom sharpness survives restart")
+	_check(prefs.change(run, "quality", 1), "write medium profile")
+	copy.read(file, run.mobile)
+	_check(copy.values.quality == 1 and copy.values.scale == 2, "profile replaces custom scale")
 	_check(DirAccess.remove_absolute(ProjectSettings.globalize_path(file)) == OK, "remove temporary file")
 
 func _start() -> void:
@@ -115,10 +182,11 @@ func _start() -> void:
 	_check(not run.show_damage and not run.show_direction and run.hud.stats_enabled and run.hud._dot_color == Options.TINT[1], "HUD options")
 	_choose(2)
 	await _capture("display")
+	_graphics()
 	var limit: int = prefs.values.fps
 	for i in 4:
 		_choose(SettingsPanel.ROW + i, true)
-	_check(prefs.values.fps == limit - 1 and prefs.values.scale == 3 and run.palette.visible, "display settings")
+	_check(prefs.values.fps == limit - 1 and prefs.values.quality == 0 and run.palette.visible, "display settings")
 	_check((prefs.values.opacity == 3 if run.mobile else prefs.values.fullscreen == 1), "platform preference")
 	_choose(SettingsPanel.ROW + 2)
 	_choose(3)

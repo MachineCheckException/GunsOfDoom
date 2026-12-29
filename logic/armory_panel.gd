@@ -1,4 +1,4 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/arena_canvas.gd"
 ## Match inventory is authoritative. A selection is an intent, never a local
 ## purchase. All hit rectangles use the same centered coordinates as the art.
 signal selected(id: int)
@@ -7,7 +7,12 @@ const Ballistics = preload("res://logic/ballistics.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const CARD := Rect2(-234, -126, 468, 252)
 const BACK := Rect2(190, -120, 38, 32)
-const TYPES := ["АВТОМАТ", "ДРОБОВИК", "ПП", "ВИНТОВКА", "ПИСТОЛЕТ"]
+const TYPES := ["Автомат", "Дробовик", "Пистолет-пулемёт", "Снайперская", "Пистолет"]
+const PROFILES := [
+	preload("res://art/ui/weapons/pulse.png"), preload("res://art/ui/weapons/scatter.png"),
+	preload("res://art/ui/weapons/viper.png"), preload("res://art/ui/weapons/pike.png"),
+	preload("res://art/ui/weapons/dart.png")
+]
 const ROW_WIDTH := 456
 const GAP := 4
 const SHIELD_COUNT := Ballistics.ITEM_COUNT - Ballistics.WEAPON_COUNT
@@ -51,7 +56,7 @@ var _previous_gun := NONE
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mobile = OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args()
 	visibility_changed.connect(_reset_pointer)
@@ -181,189 +186,86 @@ func _navigate(code: int) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("061422c4"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
 	draw_set_transform((size * 0.5).round())
-	draw_rect(CARD, DARK)
-	bar(-234, -126, 468, 2, AQUA)
-	label(-226, -117, "МАГАЗИН", PAPER, 2)
-	label(-226, -97, "%d ПАТРОНОВ В МАГАЗИНЕ" % Ballistics.MAG_SIZE, MUTED)
-	var maximum := Ballistics.shield_capacity(Ballistics.HEAVY_SHIELD)
-	label(-81, -114, "ЩИТ", MUTED)
-	_right(8, -114, "%d/%d" % [armor, maximum], AQUA)
-	bar(-81, -101, 89, 5, Color("2c4350"))
-	if armor > 0:
-		bar(-81, -101, roundi(89.0 * armor / maximum), 5, AQUA)
-	for i in range(1, 10):
-		bar(-81 + i * 9 - 1, -101, 1, 5, DARK)
-	var balance := "ТРЕНИРОВКА" if free_roam else "%d ОЧК." % credits
-	var zoom := 2 if balance.length() <= 11 else 1
-	_right(175, -102 - 4 * zoom, balance, AQUA if free_roam else GOLD, zoom)
-	draw_rect(BACK, Color("43606a") if _focus == CLOSE else INK)
-	for i in range(-5, 6):
-		bar(208 + i, -105 + i, 2, 2, PAPER)
-		bar(208 - i, -105 + i, 2, 2, PAPER)
+	draw_rect(CARD, Color("15191cfa"))
+	caption(-220, -106, "Магазин", 21, CHALK, LEFT, true)
+	shield_shape(Vector2(-48, -104), 7, BLUE)
+	caption(-36, -105, "Щит  %d / %d" % [armor, Ballistics.MAX_SHIELD], 12, BLUE, LEFT, true)
+	var balance := "Свободная игра" if free_roam else "%d очк." % credits
+	caption(177, -106, balance, 17, ORANGE, RIGHT, true)
+	if _focus == CLOSE:
+		draw_rect(BACK, PRESSED)
+	for sign_x: int in [-1, 1]:
+		var arm := Vector2(sign_x * 5, 5)
+		draw_line(BACK.get_center() - arm, BACK.get_center() + arm, CHALK, 1.8, true)
 	for which in range(1, Ballistics.ITEM_COUNT + 1):
 		_item(which)
 	if free_roam:
-		centered(0, 107, "ВСЁ БЕСПЛАТНО   /   БЕСКОНЕЧНЫЙ ЗАПАС   /   ЩИТЫ НЕ СКЛАДЫВАЮТСЯ", MUTED)
+		caption(0, 110, "Всё бесплатно.   Любое оружие можно испробовать сразу.", 11, LIGHT, MID)
 	else:
-		label(-225, 107, "1 ЗА УРОН   /   +%d ЗА ФРАГ" % Ballistics.KILL_REWARD, MUTED)
-		centered(24, 107, "ЩИТЫ НЕ СКЛАДЫВАЮТСЯ", MUTED)
-		_right(225, 107, "ПОКУПКИ ДО СМЕРТИ", GOLD)
-
-func _right(end: int, y: int, text: String, color: Color, zoom := 1) -> void:
-	label(end - (text.length() * 6 - 1) * zoom, y, text, color, zoom)
+		caption(-220, 110, "1 очко за единицу урона, ещё %d за убийство" % Ballistics.KILL_REWARD, 10, LIGHT)
+		caption(220, 110, "После смерти останутся очки и пистолет", 10, CHALK, RIGHT)
 
 func _item(which: int) -> void:
 	var box := weapon_button(which)
-	var x := int(box.position.x)
-	var y := int(box.position.y)
+	var x := box.position.x
+	var y := box.position.y
+	var center := box.get_center()
 	var gun := Ballistics.valid_weapon(which)
 	var active := which == current_weapon if gun else armor == Ballistics.shield_capacity(which)
-	var available := _available(which)
-	var color := AQUA if active else (PAPER if free_roam or _owned(which) else GOLD)
 	var hover := which == _focus
-	var fill := Color("15363e") if active else INK
+	var available := _available(which)
+	draw_rect(box, PRESSED if hover else (Color("343330") if active else Color("24292e")))
 	if hover:
-		fill = Color("30515b") if _pressed == which else Color("213443")
-	draw_rect(box, fill)
-	if active or hover:
-		draw_rect(box.grow(-0.5), color if active or available else MUTED, false, 1)
-	bar(x + 5, y + 5, 13, 12, color if active or available else MUTED)
-	centered(x + 11, y + 8, str(which), DARK)
+		draw_rect(box.grow(-0.5), ORANGE if available else LIGHT, false, 1.0)
+	if not _mobile:
+		keycap(x + 10, y + 11, str(which), LIGHT)
 	if gun:
-		_right(x + 82, y + 8, TYPES[which - 1], MUTED)
-		centered(x + 44, y + 21, Ballistics.weapon_name(which), AQUA if active else PAPER, 2)
-		_silhouette(which, x + 5, y + 41, color)
-		_stats(which, x + 7, y + 70)
-		_action(which, x + 4, y + 101, 80, active, available)
+		caption(center.x + (0 if _mobile else 4), y + 10, Ballistics.weapon_name(which), 14, CHALK, MID, true)
+		caption(center.x, y + 23, TYPES[which - 1], 10, LIGHT, MID)
+		var texture: Texture2D = PROFILES[which - 1]
+		var extent := texture.get_size()
+		var span := extent * minf(80 / extent.x, 33 / extent.y)
+		draw_texture_rect(texture, Rect2(Vector2(center.x, y + 46) - span * 0.5, span), false)
+		_stats(which, x + 7, y + 69)
+		_action(which, Rect2(x + 4, y + 100, 80, 24), active, available)
 	else:
-		_shield(x + 21, y + 8, which == Ballistics.HEAVY_SHIELD)
-		label(x + 57, y + 8, "ЛЁГКИЙ" if which == Ballistics.LIGHT_SHIELD else "ТЯЖЁЛЫЙ", PAPER, 2)
-		label(x + 57, y + 29, "ЗАЩИТА %d" % Ballistics.shield_capacity(which), AQUA)
-		_action(which, x + 145, y + 12, 74, active, available)
+		var heavy := which == Ballistics.HEAVY_SHIELD
+		var point := Vector2(x + 29, center.y)
+		shield_shape(point, 14, BLUE)
+		shield_shape(point, 11.6, COAL)
+		for j in (2 if heavy else 1):
+			stroke(point + Vector2(0, j * 5 - (2 if heavy else 0)), [Vector2(-6,-2), Vector2(0,1.5), Vector2(6,-2)], BLUE, 2.2)
+		caption(x + 49, y + 16, "Тяжёлый щит" if heavy else "Лёгкий щит", 13, CHALK, LEFT, true)
+		caption(x + 49, y + 32, "Защита   %d" % Ballistics.shield_capacity(which), 11, BLUE)
+		_action(which, Rect2(x + 142, y + 12, 80, 24), active, available)
 
-func _action(which: int, x: int, y: int, width: int, active: bool, available: bool) -> void:
+func _action(which: int, rect: Rect2, active: bool, available: bool) -> void:
 	var cost := Ballistics.price(which)
-	var middle := x + (width >> 1)
+	var mid := rect.get_center()
 	var free := free_roam or _owned(which)
-	if active or available:
-		bar(x, y, width, 23, AQUA if active else (PAPER if free else GOLD))
-		var action := "ВЗЯТО" if active else ("ВЗЯТЬ" if free else "КУПИТЬ %d" % cost)
-		centered(middle, y + 8, action, DARK)
+	if active:
+		stroke(mid - Vector2(24, 0), [Vector2(-3,0), Vector2(-1,2.4), Vector2(4,-3.3)], ORANGE, 1.8)
+		caption(mid.x + 5, mid.y, "Взято", 12, ORANGE, MID, true)
+	elif available:
+		var back := CHALK if free else ORANGE
+		draw_rect(rect, back.lightened(0.18) if _pressed == which else back)
+		caption(mid.x, mid.y - 0.3, "Взять" if free else "Купить   %d" % cost, 12, COAL, MID, true)
+	elif not Ballistics.valid_weapon(which) and armor > Ballistics.shield_capacity(which):
+		caption(mid.x, mid.y, "Ваш крепче", 11, LIGHT, MID)
 	else:
-		bar(x, y, width, 23, DARK)
-		if not Ballistics.valid_weapon(which) and armor > Ballistics.shield_capacity(which):
-			centered(middle, y + 8, "СЛАБЕЕ", MUTED)
-		elif credits == 0:
-			# With no earnings the price already states the full shortfall.
-			var price := "%d ОЧК." % cost
-			var lock := middle - 6 - price.length() * 3
-			bar(lock + 2, y + 6, 5, 5, MUTED)
-			bar(lock + 3, y + 7, 3, 3, DARK)
-			bar(lock, y + 10, 9, 7, MUTED)
-			bar(lock + 4, y + 12, 1, 3, DARK)
-			label(lock + 14, y + 8, price, GOLD)
-		else:
-			centered(middle, y + 3, "%d ОЧК." % cost, GOLD)
-			centered(middle, y + 13, "ЕЩЁ %d ОЧК." % [cost - credits], MUTED)
+		caption(mid.x, mid.y - 5, "%d очк." % cost, 11, CHALK, MID, true)
+		caption(mid.x, mid.y + 6, "Нужно ещё %d" % (cost - credits), 9, LIGHT, MID)
 
-func _stats(which: int, x: int, y: int) -> void:
+func _stats(which: int, x: float, y: float) -> void:
 	var damage := str(Ballistics.base_damage(which))
 	var pellets := Ballistics.projectile_count(which)
 	if pellets > 1:
-		damage += "X%d" % pellets
-	label(x, y, "УРОН", MUTED)
-	_right(x + 74, y, damage, PAPER)
-	label(x, y + 10, "ВЫСТ/М", MUTED)
-	_right(x + 74, y + 10, str(roundi(60.0 * Wire.HZ / Ballistics.cooldown_ticks(which))), PAPER)
-	label(x, y + 20, "ПЕРЕЗ.", MUTED)
-	_right(x + 74, y + 20, "%.1f С" % (float(Ballistics.reload_duration(which)) / Wire.HZ), PAPER)
-
-func _shield(x: int, y: int, heavy: bool) -> void:
-	# Two bevels and a split face keep the capacity badges distinct from guns.
-	var rim := GOLD if heavy else AQUA
-	var facet := Color("785232") if heavy else Color("225365")
-	var face := Color("4a3830") if heavy else Color("1b394b")
-	slant(x + 3, x + 26, y, x, x + 29, y + 4, rim)
-	slant(x, x + 29, y + 5, x + 2, x + 27, y + 19, rim)
-	slant(x + 2, x + 27, y + 20, x + 14, x + 15, y + 31, rim)
-	slant(x + 3, x + 26, y + 3, x + 5, x + 24, y + 18, face)
-	slant(x + 5, x + 24, y + 19, x + 14, x + 15, y + 27, face)
-	slant(x + 3, x + 14, y + 3, x + 5, x + 14, y + 18, facet)
-	slant(x + 5, x + 14, y + 19, x + 14, x + 14, y + 27, facet)
-	for i in (2 if heavy else 1):
-		var top := y + (7 + i * 7 if heavy else 11)
-		for j in 7:
-			bar(x + 8 + j, top + (j >> 1), 1, 3, PAPER)
-			bar(x + 21 - j, top + (j >> 1), 1, 3, PAPER)
-
-func _pistol(x: int, y: int) -> void:
-	var blue := Color("4864db")
-	var sight := Color("ceff59")
-	var steel := Color("8ba3bf")
-	var navy := Color("273963")
-	bar(x + 3, y + 1, 4, 3, steel)
-	bar(x + 30, y, 3, 3, sight)
-	bar(x + 1, y + 3, 34, 7, navy)
-	bar(x + 1, y + 3, 32, 2, steel)
-	bar(x + 1, y + 5, 21, 4, blue)
-	bar(x + 34, y + 5, 3, 4, steel)
-	for i in 3:
-		bar(x + 4 + i * 3, y + 5, 1, 3, INK)
-	bar(x + 4, y + 10, 27, 2, steel)
-	bar(x + 19, y + 11, 2, 6, steel)
-	bar(x + 12, y + 16, 8, 1, steel)
-	bar(x + 15, y + 12, 1, 3, steel)
-	slant(x + 5, x + 13, y + 10, x, x + 8, y + 23, steel)
-	slant(x + 6, x + 12, y + 11, x + 2, x + 8, y + 21, blue)
-	bar(x, y + 22, 10, 2, navy)
-	bar(x + 1, y + 23, 8, 1, sight)
-
-func _silhouette(which: int, x: int, y: int, color: Color) -> void:
-	# Pixel side profiles use the corresponding stock, barrel and magazine
-	# lengths so the cards stay recognizable before their names are read.
-	if which == Ballistics.PISTOL:
-		_pistol(x + 20, y)
-		return
-	var steel := Color("859fa5")
-	var edge := Color("d3e2d9")
-	var length: int = [71, 74, 57, 78][which - 1]
-	x += (78 - length) >> 1
-	var receiver := x + (11 if which == 3 else 18)
-	var guard := receiver + 20
-	var muzzle := x + length
-	bar(x, y + 6, receiver - x + 2, 5, steel)
-	bar(x, y + 6, 4, 10, edge)
-	bar(receiver, y + 5, 21, 8, edge)
-	bar(receiver, y + 5, 21, 2, steel)
-	bar(receiver + 3, y + 13, 5, 8, steel)
-	bar(receiver + 8, y + 14, 4, 2, steel)
-	bar(receiver + 2, y + 8, 8, 2, color)
-	bar(guard, y + 7, muzzle - guard, 3, edge)
-	bar(muzzle - 5, y + 6, 5, 5, steel)
-	match which:
-		1:
-			bar(receiver + 6, y + 1, 8, 4, color)
-			slant(guard - 7, guard - 2, y + 13, guard - 4, guard + 1, y + 22, steel)
-			bar(guard, y + 5, 18, 7, steel)
-			for i in 4:
-				bar(guard + 2 + i * 4, y + 6, 2, 3, INK)
-		2:
-			bar(guard, y + 11, 25, 2, edge)
-			bar(guard + 2, y + 9, 17, 6, color)
-			for i in 4:
-				bar(guard + 4 + i * 4, y + 10, 1, 4, DARK)
-			bar(muzzle - 6, y + 4, 3, 3, color)
-		3:
-			bar(receiver + 4, y + 2, 11, 3, steel)
-			bar(receiver + 14, y + 13, 5, 11, color)
-			bar(guard, y + 5, 8, 7, steel)
-			bar(guard + 8, y + 6, 12, 5, color)
-		4:
-			bar(receiver + 9, y + 1, 3, 5, steel)
-			bar(receiver - 1, y, 23, 3, color)
-			bar(receiver - 2, y - 1, 4, 5, steel)
-			bar(receiver + 19, y - 1, 6, 5, steel)
-			bar(receiver + 13, y + 13, 7, 5, steel)
-			bar(guard, y + 6, 16, 5, steel)
+		damage += " × %d" % pellets
+	var rate := str(roundi(60.0 * Wire.HZ / Ballistics.cooldown_ticks(which)))
+	var reload_time := ("%.1f с" % (float(Ballistics.reload_duration(which)) / Wire.HZ)).replace(".", ",")
+	var values := [damage, rate, reload_time]
+	for i in values.size():
+		caption(x, y + i * 11, ["Урон", "Выстр./мин", "Перезарядка"][i], 9, LIGHT)
+		caption(x + 74, y + i * 11, values[i], 10, CHALK, RIGHT, true)

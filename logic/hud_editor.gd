@@ -1,11 +1,10 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/arena_canvas.gd"
 ## The touch panel draws a live draft using the same icons and geometry as
 ## gameplay. This overlay only draws guides and owns input until Save/Cancel.
 signal closed
 const TouchLayout = preload("res://logic/touch_layout.gd")
 const NONE := -1
 const MOUSE := -2
-const IDLE := Color("233642")
 var _pad: Control
 var _layout: TouchLayout
 var _selected := ""
@@ -20,7 +19,7 @@ var _moved := false
 var _blocked := false
 
 func _ready() -> void:
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_forget_press)
@@ -49,7 +48,7 @@ func _finish(save: bool, notify := true) -> void:
 	if not _layout:
 		return
 	if not _pad.end_layout_edit(save):
-		_hint = "ОШИБКА ЗАПИСИ"
+		_hint = "Не удалось сохранить"
 		queue_redraw()
 		return
 	_layout = null
@@ -115,7 +114,7 @@ func _apply(action: String) -> void:
 			_layout.reset()
 			_selected = ""
 			_list = false
-			_hint = "СБРОШЕНО"
+			_hint = "Раскладка сброшена"
 			_pad.sync_controls()
 		_:
 			var key := _selected if action == "hide" else action
@@ -123,9 +122,9 @@ func _apply(action: String) -> void:
 				_selected = key if _layout.enabled(key) else ""
 				_pad.sync_controls()
 				if not _list:
-					_hint = "ВЕРНУТЬ В КНОПКАХ"
+					_hint = "Вернуть через «Кнопки»"
 			else:
-				_hint = "НЕТ МЕСТА"
+				_hint = "Нет места"
 
 func _begin(id: int, pos: Vector2) -> void:
 	if _owner != NONE:
@@ -136,7 +135,7 @@ func _begin(id: int, pos: Vector2) -> void:
 	if _pressed.is_empty() and not _list:
 		_selected = ""
 		if _layout.hit("pause", pos):
-			_hint = "ПАУЗА ЗАКРЕПЛЕНА"
+			_hint = "Пауза закреплена"
 		for key: String in TouchLayout.BUTTONS:
 			if _layout.hit(key, pos):
 				_selected = key
@@ -170,10 +169,10 @@ func _release(id: int, pos: Vector2, canceled := false) -> void:
 		if _blocked or canceled:
 			_layout.points[_drag] = _from
 			_pad.sync_controls()
-			_hint = "МЕСТО ЗАНЯТО" if _blocked else ""
+			_hint = "Место занято" if _blocked else ""
 		elif _moved:
 			_layout.move(_drag, _layout.points[_drag])
-			_hint = "НАЖМИТЕ СОХРАНИТЬ"
+			_hint = "Нажмите «Сохранить»"
 	elif not canceled and _pressed == _action_at(pos):
 		action = _pressed
 	_forget_press()
@@ -206,39 +205,31 @@ func handle(event: InputEvent) -> void:
 			queue_redraw()
 
 const LABELS := {
-	"buttons": "КНОПКИ", "reset": "СБРОС", "save": "СОХРАНИТЬ", "cancel": "ОТМЕНА",
-	"hide": "СКРЫТЬ", "done": "ГОТОВО", "fire": "ОГОНЬ", "move": "ДВИЖЕНИЕ",
-	"jump": "ПРЫЖОК", "crouch": "ПРИСЕСТЬ", "aim": "ПРИЦЕЛ", "reload": "ПЕРЕЗАРЯД.",
-	"armory": "МАГАЗИН", "map": "КАРТА", "health": "ЗДОРОВЬЕ", "weapon": "ОРУЖИЕ"
+	"buttons": "Кнопки", "reset": "Сброс", "save": "Сохранить", "cancel": "Отмена",
+	"hide": "Скрыть", "done": "Готово", "fire": "Огонь", "move": "Движение",
+	"jump": "Прыжок", "crouch": "Присесть", "aim": "Прицел", "reload": "Перезарядка",
+	"armory": "Магазин", "map": "Карта", "health": "Здоровье", "weapon": "Оружие"
 }
 
-func _button(key: String, ink: Color, fill: Color) -> void:
-	var box := button(key)
-	var mid := box.get_center().round()
-	draw_rect(box, fill.lightened(0.16) if key == _pressed else fill)
-	centered(int(mid.x), int(mid.y) - 3, LABELS[key], ink)
+func _button(key: String) -> void:
+	panel_button(button(key), LABELS[key], key in ["save", "done"], key == _pressed, 11)
 
 func _draw_list() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("03111ad9"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("101316bc"))
 	var box := _card()
-	var x := int(box.position.x)
-	var y := int(box.position.y)
-	draw_rect(box, DARK)
-	bar(x, y, int(box.size.x), 2, AQUA)
-	label(x + 12, y + 16, "КНОПКИ", PAPER, 2)
-	_button("reset", GOLD, IDLE)
-	_button("done", DARK, AQUA)
+	draw_rect(box, COAL)
+	caption(box.position.x + 12, box.position.y + 22, "Кнопки на экране", 16, CHALK, LEFT, true)
+	_button("reset")
+	_button("done")
 	for key: String in TouchLayout.BUTTONS:
 		var item := button(key)
-		var mid := roundi(item.get_center().y)
+		var y := item.get_center().y
 		var on := _layout.enabled(key)
-		var ink := AQUA if on else CORAL
-		draw_rect(item, Color("365360") if _pressed == key else (IDLE if on else INK))
-		label(int(item.position.x) + 10, mid - 3, LABELS[key], PAPER if on else MUTED)
-		bar(int(item.end.x) - 49, mid - 8, 41, 16, DARK)
-		centered(int(item.end.x) - 28, mid - 3, "ВКЛ" if on else "ВЫКЛ", ink)
-	var caption := _hint if not _hint.is_empty() else "КАСАНИЕ СКРЫВАЕТ ИЛИ ВОЗВРАЩАЕТ КНОПКУ"
-	centered(x + 167, int(box.end.y) - 12, caption, MUTED if _hint.is_empty() else GOLD)
+		draw_rect(item, PRESSED if _pressed == key else PLATE)
+		caption(item.position.x + 10, y, LABELS[key], 12, CHALK if on else LIGHT)
+		toggle_switch(Vector2(item.end.x - 23, y), on)
+	if not _hint.is_empty():
+		caption(box.get_center().x, box.end.y - 9, _hint, 10, ORANGE, MID)
 
 func _draw() -> void:
 	if not _layout:
@@ -249,24 +240,23 @@ func _draw() -> void:
 	var selected := not _selected.is_empty()
 	if selected:
 		var point := _layout.points[_selected]
-		var ink := CORAL if _blocked else AQUA
+		var ink := DANGER if _blocked else ORANGE
 		if TouchLayout.RADIUS.has(_selected):
-			draw_arc(point, TouchLayout.RADIUS[_selected], 0, TAU, 56, ink, 2, true)
+			draw_arc(point, TouchLayout.RADIUS[_selected], 0, TAU, 56, ink, 1.6, true)
 		else:
-			draw_rect(_layout.rect(_selected).grow(2), ink, false, 2)
+			draw_rect(_layout.rect(_selected), ink, false, 1.6)
 	var tools := _layout.tools
-	var cx := int(tools.get_center().x)
-	var y := int(tools.position.y)
-	draw_rect(tools, Color("0b121aee"))
-	bar(int(tools.position.x), y, int(tools.size.x), 2, CORAL if _blocked else AQUA)
-	centered(cx, y + 11, LABELS[_selected] if selected else "КНОПКИ HUD", PAPER, 2)
-	var help := "ПЕРЕТАЩИТЕ КНОПКУ" if selected else "ВЫБЕРИТЕ КНОПКУ"
+	var cx := tools.get_center().x
+	var y := tools.position.y
+	draw_rect(tools, Color("14181cf9"))
+	caption(cx, y + 15, LABELS[_selected] if selected else "Раскладка HUD", 15, CHALK, MID, true)
+	var help := "Перетащите кнопку" if selected else "Выберите кнопку"
 	if _moved:
-		help = "МЕСТО ЗАНЯТО" if _blocked else "ОТПУСТИТЕ КНОПКУ"
+		help = "Место занято" if _blocked else "Отпустите кнопку"
 	elif not _hint.is_empty():
 		help = _hint
-	centered(cx, y + 33, help, GOLD if _blocked or not _hint.is_empty() else MUTED)
-	_button("cancel", PAPER, IDLE)
-	_button("save", DARK, AQUA)
-	_button("buttons", AQUA, IDLE)
-	_button("hide" if selected else "reset", GOLD, IDLE)
+	caption(cx, y + 34, help, 10, ORANGE if _blocked or not _hint.is_empty() else LIGHT, MID)
+	_button("cancel")
+	_button("save")
+	_button("buttons")
+	_button("hide" if selected else "reset")

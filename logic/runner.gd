@@ -176,7 +176,6 @@ func select(which: int, sound: Sound) -> void:
 	if sound:
 		clear_aim()
 		swap = 1.0
-		ballistics.end_burst()
 		ballistics.profile = weapon
 		sound.play("switch")
 

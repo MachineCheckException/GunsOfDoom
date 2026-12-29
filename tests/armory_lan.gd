@@ -136,7 +136,7 @@ func _earn_pike() -> void:
 			_check(a.runner.credits == wallet and auth.credits == wallet, "actual damage and kill reward")
 			if n == 0 and remaining == 83:
 				await _capture("headshot")
-		_check(a.note.begins_with("HEADSHOT") and a.kills == n + 1, "DART head kill")
+		_check(a.note.begins_with("В голову") and a.kills == n + 1, "DART head kill")
 		await _step(181)
 	await _stage()
 	_check(a.runner.ammo() == 11 and auth.ammo() == 11, "no magazine reset on opponent respawn")
@@ -170,7 +170,7 @@ func _pike_and_shields() -> void:
 	await _capture("sight")
 	await _step(12, a)
 	_check(b.runner.hp == 0 and a.runner.credits == 250 and a.hit_damage == 100, "marksman headshot")
-	_check(b.defeat_detail == "PIKE  /  HEADSHOT  /  9 M", "replicated weapon, zone and distance")
+	_check(b.defeat_detail == "PIKE     В голову с 9 м", "replicated weapon, zone and distance")
 	_tap(a.touch.reload_button)
 	await _step(34)
 	_check(a.waiting_for_aim() and not a.scope_active() and not a.hud._optic.visible and auth.aim_blend == 0.0, "PIKE optic lowered while reloading")
@@ -220,7 +220,7 @@ func _shield_and_death() -> void:
 	await _step(20, b)
 	_check(a.runner.hp == 100 and a.runner.armor == 16 and b.runner.credits == 34, "shield absorbs second hit")
 	await _step(20, b)
-	_check(a.runner.hp == 99 and a.runner.armor == 0 and auth.armor == 0 and a.note == "ЩИТ ПРОБИТ", "break spills one point into HP")
+	_check(a.runner.hp == 99 and a.runner.armor == 0 and auth.armor == 0 and a.note == "Щит пробит", "break spills one point into HP")
 	_check(b.runner.credits == 51 and b.hit_shield == Host.Wire.SHIELD_BROKEN and b.hud._hit_shield == Host.Wire.SHIELD_BROKEN, "shield break marker and reward")
 	for i in 6:
 		await _step(20, b)

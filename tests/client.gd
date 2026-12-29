@@ -118,7 +118,7 @@ func _run() -> void:
 	var third := _client(_world())
 	third.begin_match(LOOPBACK, PORT)
 	await _advance(45)
-	_check(not third.online and not third.connecting and third.note.contains("FULL"), "room full")
+	_check(not third.online and not third.connecting and third.note == "Оба места в дуэли заняты", "room full")
 	third.queue_free()
 	# Reset keys and both map/menu overlays must not grant free movement or HP.
 	var start := a.runner.position

@@ -1,44 +1,38 @@
-extends "res://logic/pixel_canvas.gd"
+extends "res://logic/arena_canvas.gd"
 ## Four short pages fit the same 480 x 270 canvas as the rest of the game.
 ## Presses commit on release, so a drag across a row cannot change a choice.
 signal closed
 signal edit_hud
 const Options = preload("res://logic/arena_options.gd")
-const TABS := ["УПРАВЛЕНИЕ", "ИНТЕРФЕЙС", "ЭКРАН", "ЗВУК"]
+const TABS := ["Управление", "Интерфейс", "Графика", "Звук"]
 const LABELS := {
-	"restore": ["ВЕРНУТЬ ПРИЦЕЛ", "ПОСЛЕ ПЕРЕЗАРЯДКИ ПРИ СТРЕЛЬБЕ В ПРИЦЕЛ"],
-	"touch": ["ЧУВСТВИТЕЛЬНОСТЬ", "СКОРОСТЬ ПОВОРОТА ПРИ КАСАНИИ"],
-	"mouse": ["ЧУВСТВИТЕЛЬНОСТЬ", "СКОРОСТЬ МЫШИ БЕЗ ПРИЦЕЛА"],
-	"ads": ["ПРИЦЕЛИВАНИЕ", "ЧУВСТВИТЕЛЬНОСТЬ В ПРИЦЕЛЕ"],
-	"invert": ["ИНВЕРСИЯ ПО Y", "ИЗМЕНИТЬ НАПРАВЛЕНИЕ ПО ВЕРТИКАЛИ"],
-	"damage": ["ЦИФРЫ УРОНА", "УРОН И ЧАСТЬ ТЕЛА ПРИ ПОПАДАНИИ"],
-	"threat": ["УКАЗАТЕЛЬ УРОНА", "ОТКУДА ПО ВАМ СТРЕЛЯЮТ"],
-	"dot": ["ЦВЕТ ПРИЦЕЛА", "ЦЕНТРАЛЬНАЯ ТОЧКА И ОПТИКА"],
-	"stats": ["СТАТИСТИКА", "ЧАСТОТА КАДРОВ И КАЧЕСТВО СВЯЗИ"],
-	"fps": ["ЛИМИТ FPS", "МАКСИМУМ КАДРОВ В СЕКУНДУ"],
-	"scale": ["КАЧЕСТВО 3D", "МАСШТАБ 3D БЕЗ ПОТЕРИ ЧЁТКОСТИ HUD"],
-	"palette": ["РЕТРО-ПАЛИТРА", "ОГРАНИЧИТЬ ПАЛИТРУ ДО 256 ЦВЕТОВ"],
-	"opacity": ["ЯРКОСТЬ КНОПОК", "НЕПРОЗРАЧНОСТЬ КНОПОК В БОЮ"],
-	"fullscreen": ["ПОЛНЫЙ ЭКРАН", "ПЕРЕКЛЮЧИТЬ РЕЖИМ ОКНА"],
-	"sound": ["ЗВУК В ИГРЕ", "ВКЛЮЧИТЬ ВСЕ ЗВУКИ"],
-	"gun": ["ВЫСТРЕЛЫ", "ГРОМКОСТЬ СВОЕГО И ЧУЖОГО ОРУЖИЯ"],
-	"step": ["ШАГИ", "ХОДЬБА И ПРИЗЕМЛЕНИЯ"],
-	"effects": ["ЭФФЕКТЫ", "ПЕРЕЗАРЯДКИ И ЗВУКИ ПОПАДАНИЙ"]
+	"restore": "Вернуть прицел после перезарядки",
+	"touch": "Чувствительность касаний", "mouse": "Чувствительность мыши",
+	"ads": "Чувствительность в прицеле", "invert": "Инверсия по вертикали",
+	"damage": "Показывать урон и место попадания", "threat": "Направление входящего урона",
+	"dot": "Цвет прицела", "stats": "Частота кадров и сеть",
+	"fps": "Лимит FPS", "quality": "Качество 3D",
+	"palette": "Ретро-палитра из 256 цветов", "opacity": "Непрозрачность кнопок",
+	"fullscreen": "Полный экран", "sound": "Звук в игре", "gun": "Выстрелы",
+	"step": "Шаги и приземления", "effects": "Перезарядка и попадания"
 }
 const NONE := -1
 const POINTER := -2
+const SCALE_DOWN := 5
+const SCALE_UP := 6
+const SLIDER := 7
+const QUALITY_ROW := 1
 const DONE := 8
 const RESET := 9
 const EDIT := 10
 const ROW := 12
 const PANEL := Vector2(448, 250)
-const FILL := Color("172632")
-const SOFT := Color("28414c")
 var page := 0
 var _focus := 0
 var _id := NONE
 var _pressed := NONE
 var _start := Vector2.ZERO
+var _thumb := 0.0
 var _confirm := false
 var _save_failed := false
 var _game
@@ -46,7 +40,7 @@ var _prefs: Options
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_cancel_touch)
 	visibility_changed.connect(_cancel_touch)
@@ -67,6 +61,11 @@ func _origin() -> Vector2:
 	return ((size - PANEL) * 0.5).round()
 
 func rect(action: int) -> Rect2:
+	if action in [SCALE_DOWN, SCALE_UP, SLIDER]:
+		var row := rect(ROW + QUALITY_ROW)
+		if action == SLIDER:
+			return Rect2(row.end.x - 172, row.position.y, 172, row.size.y)
+		return Rect2(row.end.x - (305 if action == SCALE_DOWN else 214), row.position.y, 33, row.size.y)
 	if action == DONE:
 		return Rect2(329, 210, 108, 32)
 	if action == RESET:
@@ -86,6 +85,11 @@ func _target(pos: Vector2) -> int:
 			return tab
 	for row in 4:
 		if rect(ROW + row).has_point(pos):
+			if _key(row) == "quality":
+				for part: int in [SCALE_DOWN, SCALE_UP, SLIDER]:
+					if rect(part).has_point(pos):
+						return part
+				return NONE
 			return ROW + row
 	for action: int in [DONE, RESET, EDIT]:
 		if rect(action).has_point(pos):
@@ -96,9 +100,24 @@ func _adjust(row: int, step: int) -> void:
 	_focus = row
 	_confirm = false
 	var key := _key(row)
-	var index := wrapi(_prefs.values[key] + step, 0, Options.CHOICES[key].size())
+	var count: int = Options.CHOICES[key].size()
+	var next: int = _prefs.values[key] + step
+	var index := clampi(next, 0, count - 1) if key == "quality" else wrapi(next, 0, count)
+	if index == _prefs.values[key]:
+		return
 	_save_failed = not _prefs.change(_game, key, index)
 	queue_redraw()
+
+func _quality_at(x: float) -> float:
+	var track := rect(SLIDER)
+	return clampf((x - track.position.x - 28.0) / (track.size.x - 56.0), 0.0, 1.0) * 2.0
+
+func _scale_step(step: int) -> void:
+	_focus = QUALITY_ROW
+	_confirm = false
+	var next: int = _prefs.values.scale + step
+	if next >= 0 and next < Options.SCALE.size():
+		_save_failed = not _prefs.change(_game, "scale", next)
 
 func _activate(id: int, x := 400.0) -> void:
 	if id == NONE:
@@ -108,6 +127,11 @@ func _activate(id: int, x := 400.0) -> void:
 	if id < TABS.size():
 		page = id
 		_focus = 0
+	elif id == SLIDER:
+		_focus = QUALITY_ROW
+		_save_failed = not _prefs.change(_game, "quality", roundi(_quality_at(x)))
+	elif id == SCALE_DOWN or id == SCALE_UP:
+		_scale_step(-1 if id == SCALE_DOWN else 1)
 	elif id == DONE:
 		closed.emit()
 	elif id == EDIT:
@@ -126,12 +150,23 @@ func _point(id: int, pos: Vector2, down: bool) -> void:
 		_id = id
 		_start = local
 		_pressed = _target(local)
+		if _pressed == SLIDER:
+			_thumb = _quality_at(local.x)
 		queue_redraw()
 	elif not down and _id == id:
 		var action := _pressed
 		_cancel_touch()
-		if action == _target(local) and _start.distance_to(local) <= 24.0:
+		if action == _target(local) and (action == SLIDER or _start.distance_to(local) <= 24.0):
 			_activate(action, local.x)
+
+func _drag(local: Vector2) -> void:
+	if _pressed == SLIDER and rect(SLIDER).has_point(local):
+		# Preview only. Rebuilding distant actors while dragging would stall
+		# the input loop, and a canceled gesture must leave the file alone.
+		_thumb = _quality_at(local.x)
+		queue_redraw()
+	elif _pressed == SLIDER or _start.distance_to(local) > 24.0:
+		_cancel_touch()
 
 func handle(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -141,13 +176,15 @@ func handle(event: InputEvent) -> void:
 		else:
 			_point(event.index, event.position, event.pressed)
 	elif event is InputEventScreenDrag and event.index == _id:
-		if _start.distance_to(event.position - _origin()) > 24.0:
-			_cancel_touch()
+		_drag(event.position - _origin())
 	elif event is InputEventMouseMotion and _id == POINTER:
-		if _start.distance_to(event.position - _origin()) > 24.0:
-			_cancel_touch()
+		_drag(event.position - _origin())
 	elif event is InputEventMouseButton and not _game.mobile and event.button_index == MOUSE_BUTTON_LEFT:
-		_point(POINTER, event.position, event.pressed)
+		if event.canceled:
+			if _id == POINTER:
+				_cancel_touch()
+		else:
+			_point(POINTER, event.position, event.pressed)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var key: int = event.physical_keycode if event.physical_keycode else event.keycode
 		_cancel_touch()
@@ -159,68 +196,96 @@ func handle(event: InputEvent) -> void:
 			KEY_DOWN, KEY_S: _focus = wrapi(_focus + 1, 0, 4)
 			KEY_LEFT, KEY_A: _adjust(_focus, -1)
 			KEY_RIGHT, KEY_D, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _adjust(_focus, 1)
+			KEY_MINUS, KEY_KP_SUBTRACT:
+				if _key(_focus) == "quality":
+					_scale_step(-1)
+			KEY_PLUS, KEY_EQUAL, KEY_KP_ADD:
+				if _key(_focus) == "quality":
+					_scale_step(1)
 			KEY_H: _activate(EDIT)
 			KEY_R: _activate(RESET)
 		queue_redraw()
 
-func _chevron(x: int, y: int, side: int) -> void:
-	for i in 5:
-		bar(x + side * i, y - 4 + i, 2, 2, PAPER)
-		bar(x + side * i, y + 4 - i, 2, 2, PAPER)
+func _quality_slider(box: Rect2) -> void:
+	var moving := _pressed == SLIDER
+	var value: float = _thumb if moving else float(_prefs.values.quality)
+	var preset := roundi(value)
+	var scale_index: int = Options.PRESET_SCALE[preset] if moving else _prefs.values.scale
+	var mid := box.get_center().y
+	for id: int in [SCALE_DOWN, SCALE_UP]:
+		var button := rect(id)
+		var c := button.get_center()
+		var enabled := scale_index > 0 if id == SCALE_DOWN else scale_index < Options.SCALE.size() - 1
+		var ink := CHALK if enabled else Color(LIGHT, 0.32)
+		draw_rect(button.grow(-3), PRESSED if _pressed == id else PLATE)
+		draw_rect(Rect2(c - Vector2(4.5, 0.8), Vector2(9, 1.6)), ink)
+		if id == SCALE_UP:
+			draw_rect(Rect2(c - Vector2(0.8, 4.5), Vector2(1.6, 9)), ink)
+	var percent := roundi(Options.SCALE[scale_index] * 100.0)
+	caption(box.end.x - 243, mid - 5, "Масштаб", 9, LIGHT, MID)
+	caption(box.end.x - 243, mid + 6, "%d%%" % percent, 12, CHALK, MID, true)
+	var track := rect(SLIDER)
+	var first := Vector2(track.position.x + 28, mid + 6)
+	var step := Vector2((track.size.x - 56) * 0.5, 0)
+	draw_line(first, first + step * 2, PRESSED, 2.2, true)
+	if value > 0:
+		draw_line(first, first + step * value, ORANGE, 2.2, true)
+	for i in Options.QUALITY.size():
+		var point := first + step * i
+		draw_circle(point, 2.6, ORANGE if i <= value else LIGHT, true, -1.0, true)
+		caption(point.x, mid - 7.0, Options.QUALITY[i].capitalize(), 11, ORANGE if preset == i else LIGHT, MID, true)
+	var handle := first + step * value
+	draw_circle(handle, 6, COAL, true, -1, true)
+	draw_circle(handle, 5, CHALK if moving else ORANGE, true, -1, true)
 
 func _choice(index: int) -> void:
 	var key := _key(index)
 	var box := rect(ROW + index)
-	var y := int(box.position.y)
-	var active: bool = _pressed == ROW + index or (not _game.mobile and _focus == index)
-	draw_rect(box, SOFT if active else FILL)
-	if active:
-		bar(11, y, 3, 33, AQUA)
-	label(23, y + 4, LABELS[key][0], PAPER, 2)
-	label(23, y + 21, LABELS[key][1], MUTED)
+	var y := box.get_center().y
+	if _pressed == ROW + index or (not _game.mobile and _focus == index):
+		draw_rect(box, Color(CHALK, 0.08))
+	if index != 3:
+		draw_line(box.end - Vector2(box.size.x, -1), box.end + Vector2(0, 1), DIVIDER, 0.5)
+	caption(18, y - 0.5, LABELS[key], 13)
 	var value: int = _prefs.values[key]
-	if Options.CHOICES[key] == Options.TOGGLE:
-		var ink := AQUA if value else MUTED
-		label(342, y + 10, "ВКЛ" if value else "ВЫКЛ", ink, 2)
-		bar(398, y + 9, 29, 15, Color(ink, 0.38))
-		bar(414 if value else 400, y + 11, 11, 11, ink)
+	if key == "quality":
+		_quality_slider(box)
+	elif Options.CHOICES[key] == Options.TOGGLE:
+		toggle_switch(Vector2(415, y), bool(value))
 	else:
-		bar(272, y + 2, 34, 29, Color(DARK, 0.64))
-		bar(400, y + 2, 34, 29, Color(DARK, 0.64))
-		_chevron(290, y + 16, -1)
-		_chevron(414, y + 16, 1)
-		var ink: Color = Options.TINT[value] if key == "dot" else GOLD
-		centered(353, y + 10, _prefs.display(key), ink, 2)
+		for side: int in [-1, 1]:
+			var a := Vector2(353 + side * 62, y)
+			stroke(a, [Vector2(-2.2 * side, -4.4), Vector2(2.2 * side, 0), Vector2(-2.2 * side, 4.4)], LIGHT, 1.6)
+		var ink: Color = Options.TINT[value] if key == "dot" else CHALK
+		var choice := _prefs.display(key)
+		if key in ["mouse", "touch", "dot"]:
+			choice = choice.capitalize()
+		caption(353, y, choice, 13, ink, MID, true)
 
 func _draw() -> void:
 	if not _prefs:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color("050b12b8"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
 	draw_set_transform(_origin())
-	draw_rect(Rect2(Vector2.ZERO, PANEL), DARK)
-	bar(0, 0, 448, 2, AQUA)
-	for i in 3:
-		bar(13, 10 + i * 6, 18, 2, AQUA)
-		bar(16 if i != 1 else 24, 9 + i * 6, 4, 4, AQUA)
-	label(41, 10, "НАСТРОЙКИ", PAPER, 2)
+	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfa"))
+	caption(16, 17, "Настройки", 20, CHALK, LEFT, true)
 	var live: bool = _game.online and not _game.bot_mode
-	var status := "БОЙ ПРОДОЛЖАЕТСЯ" if live else ("ПАУЗА" if _game.mobile else "TAB   /   СТРЕЛКИ   /   ESC")
-	if _game._settings_from == _game.Mode.TITLE:
-		status = "DUSK RELAY"
 	if _save_failed:
-		status = "НЕ УДАЛОСЬ СОХРАНИТЬ"
-	label(435 - status.length() * 6, 14, status, CORAL if _save_failed else (GOLD if live else MUTED))
+		caption(431, 17, "Не удалось сохранить", 11, DANGER, RIGHT)
+	elif live:
+		caption(431, 17, "Бой продолжается", 11, ORANGE, RIGHT)
+	elif not _game.mobile:
+		caption(431, 17, "Tab   Вкладки        Esc   Назад", 10, LIGHT, RIGHT)
 	for tab in TABS.size():
 		var box := rect(tab)
 		var selected := page == tab
-		draw_rect(box, AQUA if selected else (SOFT if _pressed == tab else FILL))
-		centered(int(box.get_center().x), 46, TABS[tab], DARK if selected else PAPER)
+		draw_rect(box, PRESSED if _pressed == tab else PLATE)
+		var ink := ORANGE if selected else LIGHT
+		caption(box.get_center().x, box.get_center().y - 0.5, TABS[tab], 13, ink, MID, true)
+		if selected:
+			draw_rect(Rect2(box.position.x, box.end.y - 2, box.size.x, 2), ORANGE)
 	for row in 4:
 		_choice(row)
-	for action: int in [EDIT, RESET, DONE]:
-		var box := rect(action)
-		var fill := AQUA if action == DONE else (SOFT if action == EDIT else FILL)
-		draw_rect(box, fill.lightened(0.18) if _pressed == action else fill)
-		var title := "НАСТРОИТЬ HUD" if action == EDIT else ("ГОТОВО" if action == DONE else ("ПОДТВЕРДИТЬ" if _confirm else "СБРОС ВКЛАДКИ"))
-		var ink := DARK if action == DONE else (CORAL if _confirm and action == RESET else PAPER)
-		centered(int(box.get_center().x), 220 if action != RESET else 223, title, ink, 1 if action == RESET else 2)
+	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 13)
+	panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)
+	panel_button(rect(DONE), "Готово", true, _pressed == DONE)

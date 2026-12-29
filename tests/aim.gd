@@ -70,6 +70,8 @@ func _profiles() -> void:
 		_step(24)
 		_check(p.weapon == gun and p.aim_blend == 0.0 and p.can_aim(), "weapon ready")
 		var hip := p.camera.fov
+		if gun == Guns.PIKE:
+			_check(p.ballistics.deviation() >= deg_to_rad(10.0), "PIKE hip fire is inaccurate even at rest")
 		_focus(true)
 		var prev := hip
 		for i in Guns.AIM_TICKS[gun - 1]:
@@ -77,6 +79,11 @@ func _profiles() -> void:
 			_check(cmd.aim and cmd.switch_to == 0 and not cmd.shoot, "right button or tap must not cycle or fire")
 			run.step(cmd, DT)
 			_check(p.camera.fov < prev, "smooth field of view")
+			if gun == Guns.PIKE:
+				if i + 1 < Guns.AIM_TICKS[gun - 1]:
+					_check(p.ballistics.deviation() > deg_to_rad(3.0), "no precision during scope animation")
+				else:
+					_check(p.ballistics.deviation() == 0.0, "precision at full scope only")
 			prev = p.camera.fov
 		_check(is_equal_approx(p.aim_blend, 1.0), "reaches full aim on time")
 		var zoom := tan(deg_to_rad(hip * 0.5)) / tan(deg_to_rad(p.camera.fov * 0.5))
@@ -94,6 +101,14 @@ func _profiles() -> void:
 				_step(1)
 				await process_frame
 			_check(draws == 0, "fixed scope should reuse the draw list")
+			_focus(false)
+			_step(1)
+			_focus(true)
+			_step(2)
+			_check(p.aim_blend > 0.996 and p.aim_blend < 1.0, "near-full PIKE reversal")
+			_check(p.ballistics.deviation() >= deg_to_rad(3.0), "reversing aim cannot bypass settling")
+			_step(1)
+			_check(p.ballistics.deviation() == 0.0, "reversal reaches full precision on time")
 		await _capture(Guns.weapon_name(gun).to_lower())
 		var before := run.combat.shots
 		run._pending.shoot = true
@@ -102,6 +117,8 @@ func _profiles() -> void:
 		_focus(false)
 		_step(p.LOWER_TICKS)
 		_check(is_equal_approx(p.camera.fov, hip) and p.aim_blend == 0.0, "release restores camera")
+		if gun == Guns.PIKE:
+			_check(p.ballistics.deviation() > deg_to_rad(10.0), "lowering scope restores hip penalty")
 		_focus(true)
 		_step(21)
 		run.request_reload()

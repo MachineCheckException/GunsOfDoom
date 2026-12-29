@@ -9,8 +9,9 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
-# Version 7 adds a fifth gun, shields and purchases that expire on death.
-const REVISION := 7
+# Shot timing and aim are predicted locally. Keep clients with the old
+# Pike cooldown and dispersion out even though the packet sizes match.
+const REVISION := 8
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
