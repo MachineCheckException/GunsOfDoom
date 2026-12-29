@@ -1,0 +1,413 @@
+extends "res://logic/team_match.gd"
+## One private lobby. Peer IDs only address connections, member IDs survive
+## seat changes, and only the seat number appears in combat snapshots.
+signal changed
+const Rules = preload("res://logic/party_rules.gd")
+const COUNTDOWN_TICKS := 3 * int(Wire.HZ)
+
+var members: Dictionary[int, Dictionary] = {}
+var rules := Rules.defaults()
+var phase := Rules.LOBBY
+var host := 0
+var round_id := 0
+var start_tick := 0
+var _seconds := 0
+var _winner := -1
+var _reason := Rules.NONE
+var _results: Array[Dictionary] = []
+var _damage := PackedInt32Array()
+var _assists := PackedInt32Array()
+# A bit per contributor for each victim's current life, including slot 59.
+var _contributors := PackedInt64Array()
+
+func _ready() -> void:
+	super._ready()
+	_damage.resize(Wire.TEAM_SLOTS)
+	_assists.resize(Wire.TEAM_SLOTS)
+	_contributors.resize(Wire.TEAM_SLOTS)
+
+func admit(peer: int, nickname: String) -> int:
+	if phase != Rules.LOBBY or peer <= 0 or members.has(peer) or members.size() >= Rules.capacity(rules):
+		return 0
+	var base := Rules.clean(nickname)
+	if base.is_empty():
+		return 0
+	var used := 0
+	var names := {}
+	for member: Dictionary in members.values():
+		used |= 1 << member.id
+		names[member.name.to_lower()] = true
+	var id := 1
+	while used & (1 << id):
+		id += 1
+	var nick := base
+	var number := 1
+	while names.has(nick.to_lower()):
+		number += 1
+		var ending := "-%d" % number
+		nick = base.left(Rules.MAX_NAME - ending.length()).strip_edges() + ending
+	if members.is_empty():
+		host = id
+	members[peer] = {"id": id, "name": nick, "slot": _free_slot(), "ready": id == host}
+	humans = members.size()
+	changed.emit()
+	return id
+
+func _free_slot(side := -1) -> int:
+	var taken := 0
+	var counts := [0, 0]
+	for member: Dictionary in members.values():
+		if member.slot >= 0:
+			taken |= 1 << member.slot
+			counts[Wire.side(member.slot)] += 1
+	if side < 0:
+		side = 1 if rules.mode == Rules.TEAMS and counts[0] > counts[1] else 0
+	var first := side * Wire.TEAM_SIZE
+	for slot in range(first, first + rules.size):
+		if not (taken & (1 << slot)):
+			return slot
+	return -1
+
+func _configure(next: Dictionary) -> void:
+	var moved: Array[Dictionary] = []
+	for member: Dictionary in members.values():
+		member.ready = member.id == host
+		if rules.mode != next.mode or member.slot % Wire.TEAM_SIZE >= next.size:
+			moved.append(member)
+	# Reserve valid seats before reassigning overflow. A capacity change
+	# should never move a player whose old seat is still legal.
+	var rebalanced: bool = rules.mode != next.mode or next.mode == Rules.FFA
+	rules = next.duplicate()
+	for member in moved:
+		var side := -1 if rebalanced else Wire.side(member.slot)
+		member.slot = -1
+		if side >= 0:
+			member.slot = _free_slot(side)
+	for member in moved:
+		if member.slot < 0:
+			member.slot = _free_slot()
+
+func _has_opponents() -> bool:
+	if rules.mode == Rules.FFA:
+		return members.size() >= 2
+	if rules.bots:
+		return true
+	var present := 0
+	for member: Dictionary in members.values():
+		present |= 1 << Wire.side(member.slot)
+	return present == 3
+
+func _start_hint() -> String:
+	if members.is_empty():
+		return "Нет игроков"
+	if not _has_opponents():
+		return "Нужны два игрока" if rules.mode == Rules.FFA else "Нужен игрок в каждой команде"
+	for member: Dictionary in members.values():
+		if not member.ready:
+			return "Ждём готовности игроков"
+	return ""
+
+func act(peer: int, what: String, args: Dictionary) -> String:
+	if not members.has(peer):
+		return "Вы не в комнате"
+	var member := members[peer]
+	var owner: bool = member.id == host
+	if what in ["config", "start", "lobby"] and not owner:
+		return "Только для ведущего"
+	if what != "leave":
+		var required := Rules.RESULTS if what in ["again", "lobby"] else Rules.LOBBY
+		if phase != required:
+			return "Действие недоступно"
+	if what not in ["config", "team", "ready"] and not args.is_empty():
+		return "Неверная команда"
+	match what:
+		"config":
+			if not Rules.valid(args):
+				return "Неверные правила"
+			if Rules.capacity(args) < members.size():
+				return "Не хватает мест"
+			if args == rules:
+				return ""
+			_configure(args)
+		"team":
+			if rules.mode != Rules.TEAMS or args.size() != 1 or not (args.get("team") is int) or args.team not in [0, 1]:
+				return "Неверная команда"
+			if Wire.side(member.slot) == args.team:
+				return ""
+			var seat := _free_slot(args.team)
+			if seat < 0:
+				return "Команда заполнена"
+			member.slot = seat
+			member.ready = owner
+		"ready":
+			if owner or args.size() != 1 or not (args.get("ready") is bool):
+				return "Не удалось изменить готовность"
+			if member.ready == args.ready:
+				return ""
+			member.ready = args.ready
+		"start", "again":
+			if owner:
+				var hint := _start_hint()
+				if not hint.is_empty():
+					return hint
+				_begin()
+			elif member.ready:
+				return ""
+			else:
+				member.ready = true
+		"lobby":
+			_lobby()
+		"leave":
+			depart(peer)
+			return ""
+		_:
+			return "Неверная команда"
+	changed.emit()
+	return ""
+
+func depart(peer: int) -> void:
+	if not members.has(peer):
+		return
+	var member := members[peer]
+	members.erase(peer)
+	humans = members.size()
+	if members.is_empty():
+		host = 0
+		round_id = 0
+		rules = Rules.defaults()
+		_lobby()
+	else:
+		if member.id == host:
+			var successor: Dictionary = members.values()[0]
+			host = successor.id
+			successor.ready = true
+		if phase == Rules.COUNTDOWN and not _start_hint().is_empty():
+			_lobby()
+		elif phase == Rules.LIVE:
+			_depart_live(peer, member)
+	changed.emit()
+
+func _depart_live(peer: int, member: Dictionary) -> void:
+	var f := fighters[peer]
+	if not _has_opponents():
+		var survivor: Dictionary = members.values()[0]
+		var victor: int = survivor.slot if rules.mode == Rules.FFA else Wire.side(survivor.slot)
+		var departed := _row(member, f)
+		_finish(Rules.LEFT, victor)
+		_results.append(departed)
+		return
+	# A replacement bot must neither inherit the old owner's contributions
+	# nor earn assists for damage dealt to the old owner before it spawned.
+	_damage[f.slot] = 0
+	_assists[f.slot] = 0
+	var keep := ~(1 << f.slot)
+	for i in _contributors.size():
+		_contributors[i] &= keep
+	if rules.bots:
+		_replace(f, -1 - f.slot)
+	else:
+		fighters.erase(peer)
+		f.body.queue_free()
+		_invalidate_contacts()
+
+func _clear_fighters() -> void:
+	for f: Fighter in fighters.values():
+		f.body.queue_free()
+	fighters.clear()
+	_invalidate_contacts()
+
+func _reset_round() -> void:
+	_clear_fighters()
+	_results.clear()
+	_damage.fill(0)
+	_assists.fill(0)
+	_contributors.fill(0)
+	scores.fill(0)
+	_winner = -1
+	_reason = Rules.NONE
+
+func _reset_votes() -> void:
+	for member: Dictionary in members.values():
+		member.ready = member.id == host
+
+func _lobby() -> void:
+	_reset_round()
+	_reset_votes()
+	phase = Rules.LOBBY
+	start_tick = 0
+	_seconds = 0
+
+func _begin() -> void:
+	_reset_round()
+	phase = Rules.COUNTDOWN
+	round_id = (round_id + 1) & 0xffffffff
+	start_tick = tick + COUNTDOWN_TICKS
+	_seconds = ceili(COUNTDOWN_TICKS / Wire.HZ)
+
+func _launch() -> void:
+	phase = Rules.LIVE
+	var occupied := 0
+	for peer in members:
+		var slot: int = members[peer].slot
+		occupied |= 1 << slot
+		var f := _create_fighter(peer, slot)
+		f.aim_enabled = true
+		f.body.credits = rules.cash
+	if rules.bots:
+		for side in 2:
+			for i in rules.size:
+				var slot: int = side * Wire.TEAM_SIZE + i
+				if not (occupied & (1 << slot)):
+					_create_fighter(-1 - slot, slot).body.credits = rules.cash
+	_seconds = rules.minutes * 60
+
+func _finish(reason: int, winner: int) -> void:
+	_results = _rows()
+	_reset_votes()
+	_clear_fighters()
+	phase = Rules.RESULTS
+	_reason = reason
+	_winner = winner
+	_seconds = 0
+
+func step(delta: float) -> void:
+	if phase != Rules.LIVE and phase != Rules.COUNTDOWN:
+		return
+	var previous := _seconds
+	if phase == Rules.COUNTDOWN:
+		if tick < start_tick:
+			_seconds = ceili((start_tick - tick) / Wire.HZ)
+			if _seconds != previous:
+				changed.emit()
+			return
+		_launch()
+		previous = -1
+	if rules.minutes > 0:
+		var left: int = start_tick + rules.minutes * 60 * int(Wire.HZ) - tick
+		if left <= 0:
+			_finish(Rules.TIME, _leader())
+			changed.emit()
+			return
+		_seconds = ceili(left / Wire.HZ)
+	_advance(delta)
+	if rules.limit > 0 and _at_limit():
+		_finish(Rules.LIMIT, _leader())
+		changed.emit()
+	elif _seconds != previous or (rules.minutes == 0 and (tick - start_tick) % int(Wire.HZ) == 0):
+		changed.emit()
+
+func _at_limit() -> bool:
+	if rules.mode == Rules.TEAMS:
+		return scores[0] >= rules.limit or scores[1] >= rules.limit
+	for f: Fighter in fighters.values():
+		if f.kills >= rules.limit:
+			return true
+	return false
+
+func _leader() -> int:
+	if rules.mode == Rules.TEAMS:
+		if scores[0] == scores[1]:
+			return -1
+		return 0 if scores[0] > scores[1] else 1
+	var best := -1
+	var leader := -1
+	for f: Fighter in fighters.values():
+		if f.kills > best:
+			best = f.kills
+			leader = f.slot
+		elif f.kills == best:
+			leader = -1
+	return leader
+
+func _spawn(f: Fighter) -> void:
+	_contributors[f.slot] = 0
+	if rules.mode == Rules.TEAMS:
+		super._spawn(f)
+		return
+	f.team = -1
+	var index := _ffa_spawn(f)
+	_start_life(f, index, Spawns.feet(index), Spawns.POINTS[index].w)
+
+func _ffa_spawn(f: Fighter) -> int:
+	var enemies: Array[Runner] = []
+	for other: Fighter in fighters.values():
+		if other != f and other.body.hp > 0:
+			enemies.append(other.body)
+	if enemies.size() < 2:
+		return _spawn_index(f, null if enemies.is_empty() else enemies[0])
+	# Maximize distance to the closest threat, penalizing visible spawn
+	# points. Only test sight lines for plausible, unoccupied candidates.
+	var best := -INF
+	var choice := 0
+	for i in Spawns.POINTS.size():
+		if i == f.last_spawn:
+			continue
+		var point := Spawns.feet(i)
+		var clearance := INF
+		for enemy in enemies:
+			clearance = minf(clearance, point.distance_to(enemy.position))
+		if clearance < 3.0:
+			continue
+		var weight := clearance + _rng.randf_range(0.0, 4.0)
+		if f.last_spawn >= 0 and point.distance_to(f.body.position) < 10:
+			weight -= 12.0
+		if weight <= best:
+			continue
+		for enemy in enemies:
+			if Spawns.exposed(_space, enemy.eye(), point):
+				weight -= 12.0
+				break
+		if weight > best:
+			best = weight
+			choice = i
+	return choice
+
+func _record_damage(attacker: Fighter, victim: Fighter, amount: int) -> void:
+	_damage[attacker.slot] += amount
+	_contributors[victim.slot] |= 1 << attacker.slot
+
+func _die(victim: Fighter, attacker: Fighter) -> void:
+	super._die(victim, attacker)
+	var helpers := _contributors[victim.slot]
+	_contributors[victim.slot] = 0
+	if attacker:
+		helpers &= ~(1 << attacker.slot)
+		for slot in Wire.TEAM_SLOTS:
+			if helpers & (1 << slot):
+				_assists[slot] += 1
+
+func _row(member: Dictionary, f: Fighter) -> Dictionary:
+	var slot: int = member.slot
+	return {"id": member.id, "name": member.name, "slot": slot, "ready": member.ready,
+			"left": false, "kills": f.kills if f else 0, "deaths": f.deaths if f else 0,
+			"damage": _damage[slot], "assists": _assists[slot]}
+
+func _rows() -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	if phase == Rules.RESULTS:
+		# Match data is final. Only votes and presence can change now.
+		rows = _results.duplicate(true)
+		var votes := {}
+		for member: Dictionary in members.values():
+			votes[member.id] = member.ready
+		for row in rows:
+			if row.id > 0:
+				row.left = not votes.has(row.id)
+				row.ready = votes.get(row.id, false)
+		return rows
+	for peer in members:
+		rows.append(_row(members[peer], fighters.get(peer)))
+	if phase == Rules.LIVE and rules.bots:
+		for f: Fighter in fighters.values():
+			if f.bot:
+				var nick := Rules.clean("БОТ-%02d" % (f.slot + 1))
+				rows.append(_row({"id": 0, "name": nick, "slot": f.slot, "ready": false}, f))
+	return rows
+
+func state() -> Dictionary:
+	var waiting := phase == Rules.LOBBY or phase == Rules.RESULTS
+	var hint := _start_hint() if waiting else ""
+	return {"phase": phase, "round_id": round_id, "tick": tick, "host": host,
+			"rules": rules.duplicate(), "seconds": _seconds, "red": scores[0], "yellow": scores[1],
+			"winner": _winner, "reason": _reason, "players": _rows(), "can_start": waiting and hint.is_empty(),
+			"hint": hint, "start_tick": start_tick}

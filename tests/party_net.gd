@@ -1,0 +1,188 @@
+extends SceneTree
+## Three independent sockets share one friends room. The quick rooms run at
+## the same time and must never receive this room's events or results.
+const Server = preload("res://logic/arena_server.gd")
+const Link = preload("res://logic/arena_link.gd")
+const Rules = preload("res://logic/party_rules.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const Frame = preload("res://logic/net_frame.gd")
+const Command = preload("res://logic/controls.gd")
+const PORT := 31970
+const HOST := "127.0.0.1"
+var server := Server.new()
+var room := server.party
+var failures := 0
+
+class Phone extends Link:
+	var roster := []
+	var problem := ""
+	var warning := ""
+	var shots := 0
+	var hits := 0
+	var frames := 0
+	var paid := false
+	var last_round := 0
+	var early := false
+
+	func _ready() -> void:
+		super._ready()
+		lost.connect(func(error): problem = error)
+		room_notice.connect(func(text): warning = text)
+		volley.connect(func(_who, _start, _ends, _weapon): shots += 1)
+		hurt.connect(func(_vic, _att, _value, _pos): hits += 1)
+		receipt.connect(func(_item, ok): paid = ok)
+		snapshot.connect(func(states):
+			roster = states
+			frames += 1
+			if not room_state.is_empty():
+				last_round = room_state.round_id
+				early = early or room_state.phase != Rules.LIVE or states.front().tick < room_state.start_tick)
+	func phase() -> int:
+		return room_state.get("phase", -1)
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _check(ok: bool, why: String) -> void:
+	if not ok:
+		printerr("FAIL friends ENet ", why, " tick ", server.tick)
+		failures += 1
+		quit(1)
+
+func _wait(n: int = 18) -> void:
+	for i in n:
+		await physics_frame
+
+func _phone(nick: String) -> Phone:
+	var client := Phone.new()
+	root.add_child(client)
+	_check(client.join_friends(HOST, PORT, nick) == OK, "connect")
+	return client
+
+func _stage(client: Phone, z: float, yaw: float) -> Server.Fighter:
+	var f := room.fighters[client._peer.get_unique_id()]
+	f.body.reset(Vector3(36.5, 0.005, z))
+	f.body.yaw = yaw
+	f.body.pitch = -0.06
+	return f
+
+func _run() -> void:
+	root.add_child(server)
+	_check(server.listen(HOST, PORT) == OK, "listen")
+	var a := _phone("Шторм")
+	var duel := Phone.new()
+	root.add_child(duel)
+	duel.join_server(HOST, PORT)
+	await _wait(28)
+	_check(a.phase() == Rules.LOBBY and a.room_state.host == a._member, "host auto assignment")
+	var b := _phone("Шторм")
+	await _wait()
+	var c := _phone("Frost")
+	await _wait()
+	_check(room.members.size() == 3 and c.room_state.players.size() == 3, "full roster")
+	_check(Rules.player(a.room_state, b._member).name == "Шторм-2", "unique names")
+	var changes := Rules.defaults()
+	changes.bots = false
+	changes.mode = Rules.FFA
+	changes.limit = 10
+	changes.cash = 400
+	b.room_action("config", changes)
+	a.room_action("start")
+	await _wait()
+	_check(not a.warning.is_empty() and not b.warning.is_empty() and room.phase == Rules.LOBBY and room.rules == Rules.defaults(), "authority and ready checks")
+	b.room_action("ready", {"ready": true})
+	await _wait()
+	a.room_action("config", changes)
+	await _wait()
+	_check(c.room_state.rules == changes and not Rules.player(a.room_state, b._member).ready, "changes reset votes")
+	var full := _phone("Лишний")
+	await _wait()
+	_check(full.problem == "LOBBY FULL", "capacity refusal")
+	for p: Phone in [b, c]:
+		p.room_action("ready", {"ready": true})
+	await _wait()
+	_check(a.room_state.can_start, "ready")
+	a.room_action("start")
+	await _wait()
+	_check(c.phase() == Rules.COUNTDOWN and not a.buy_weapon(1) and not a.frames, "pre-start freeze")
+	var late := _phone("Поздно")
+	await _wait(220)
+	_check(late.problem == "MATCH IN PROGRESS", "late join")
+	for p: Phone in [a, b, c]:
+		_check(p.phase() == Rules.LIVE and p.roster.size() == 3 and p._team == -1 and p.frames > 0, "FFA started " + p.problem)
+		for state: Dictionary in p.roster:
+			_check(not state.bot and state.team == -1 and state.credits == 400, "no allies or bots")
+	if failures:
+		return
+	var small := Wire.state(server.tick, room.fighters.values(), room.scores)
+	var frame := Frame.encode(server.tick, room.fighters.values(), room.scores)
+	_check(Wire.players(small).is_empty() and Wire.players(small, true).size() == 3, "full small room")
+	_check(Frame.players(frame).is_empty() and Frame.players(frame, true).size() == 3, "compact small room")
+	var last := a._life
+	_check(c.buy_weapon(Wire.Ballistics.RIVET), "buy request")
+	await _wait()
+	_check(c.paid and room.fighters[c._peer.get_unique_id()].body.credits == 0, "purchase")
+	var shooter := _stage(a, -25, -PI * 0.5)
+	var victim := _stage(b, -33, PI * 0.5)
+	_stage(c, -37, PI * 0.5)
+	# Stage a 9-0 lead, then use real commands for the decisive kill.
+	shooter.kills = 9
+	var fire := Command.new()
+	fire.shoot = true
+	await _wait()
+	for tick in 220:
+		await physics_frame
+		if room.phase != Rules.LIVE:
+			break
+		a.submit(fire, shooter.body)
+	await _wait()
+	_check(duel.hits == 0 and duel.shots == 0 and duel.roster.size() == 1, "isolated duel")
+	for p: Phone in [a, b, c]:
+		_check(p.phase() == Rules.RESULTS and p.room_state.reason == Rules.LIMIT and p.room_state.winner == shooter.slot, "winner by limit")
+		_check(p.shots == 12 and p.hits == 12, "last shot before results %d/%d" % [p.shots, p.hits])
+		var line := Rules.player(p.room_state, a._member)
+		_check(line.kills == 10 and line.damage == 100 and Rules.by_slot(p.room_state, victim.slot).deaths == 1, "real damage and final scoreboard")
+	_check(not b.buy_weapon(1) and not a.room_state.can_start and room.fighters.is_empty(), "frozen results")
+	b.room_action("again")
+	c.room_action("again")
+	await _wait()
+	_check(a.room_state.can_start, "unanimous rematch")
+	a.room_action("again")
+	await _wait(240)
+	_check(c.last_round == 2 and a._life > last and a.roster[0].kills == 0 and not a.early, "clean second match")
+	a.leave()
+	await _wait()
+	_check(b.room_state.host == b._member and c.roster.size() == 2 and b.phase() == Rules.LIVE, "host migrated")
+	b.leave()
+	await _wait()
+	_check(c.phase() == Rules.RESULTS and c.room_state.reason == Rules.LEFT and c.room_state.winner == 2, "won by last opponent leaving")
+	c.room_action("lobby")
+	await _wait()
+	_check(c.phase() == Rules.LOBBY and c.room_state.players.size() == 1, "reopen")
+	changes = Rules.defaults()
+	changes.size = 30
+	changes.limit = 0
+	c.room_action("config", changes)
+	await _wait()
+	_check(c.room_state.can_start and c.room_state.rules.size == 30, "bot fill allowed")
+	c.room_action("start")
+	await _wait(265)
+	_check(c.phase() == Rules.LIVE and c.roster.size() == 60 and c.room_state.players.size() == 60, "two 60-person streams")
+	var classic := Phone.new()
+	root.add_child(classic)
+	classic.join_server(HOST, PORT, 1)
+	await _wait(30)
+	_check(classic.roster.size() == 60 and classic.room_state.is_empty() and c._team == 0 \
+			and duel.roster.size() == 1 and server.teams.humans == 1, "three rooms on one socket")
+	var peer := c._peer.get_unique_id()
+	room._last_seen[peer] -= Server.IDLE_TIMEOUT + 10
+	await _wait()
+	_check(room.members.is_empty() and room.fighters.is_empty() and room.rules == Rules.defaults(), "timeout cleanup")
+	_check(duel._life > 0 and classic._life > 0, "quick rooms survive")
+	duel.leave()
+	classic.leave()
+	await _wait()
+	_check(server._packed.is_empty() and server.fighters.is_empty() and server.teams.fighters.is_empty(), "peer cleanup")
+	if not failures:
+		print("PASS: ENet three-way FFA, room isolation, rejection, winning shot, rematch, host migration, bot fill, timeout")
+	quit(int(failures > 0))

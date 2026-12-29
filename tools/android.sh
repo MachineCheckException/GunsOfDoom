@@ -105,6 +105,8 @@ for resource in logic/touch_panel.gdc logic/runner.gdc logic/arena_link.gdc logi
     logic/bot_match.gdc logic/arena_match.gdc logic/net_spawns.gdc logic/arena_bot.gdc logic/footsteps.gdc \
     logic/front_menu.gdc logic/lan_room.gdc logic/arena_options.gdc logic/settings_panel.gdc \
     logic/hud_editor.gdc logic/touch_layout.gdc \
+    logic/party_rules.gdc logic/party_wire.gdc logic/party_gate.gdc \
+    logic/party_screen.gdc logic/party_lobby.gdc logic/party_board.gdc \
     logic/duel_panel.gdc logic/dust_run.gdc logic/dust_hud.gdc logic/team_spawns.gdc \
     art/dust_ii/courtyards.res art/dust_ii/collision.res; do
     grep -Fxq "assets/$resource" "$stage/files" || fail "Missing $resource"
@@ -123,5 +125,5 @@ if [ -f "$apk.idsig" ]; then
 elif [ -f "$dest.idsig" ]; then
     rm -f "$dest.idsig"
 fi
-echo "PASS: Android arm64 APK signed for local testing, aligned, sights, weapons, audio, bot and 30v30 LAN client included."
+echo "PASS: Android arm64 APK signed for local testing, aligned, sights, weapons, audio, bot and 30v30 LAN client and friends lobby included."
 echo "$dest"

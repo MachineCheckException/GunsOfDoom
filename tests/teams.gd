@@ -93,8 +93,14 @@ func _run() -> void:
 	var full := _connect(0)
 	for i in SIZE - 1:
 		peers.append(_connect(1))
-	await _wait_ticks(35)
 	clients.append_array(peers)
+	# ENet may deliver the final roster to one peer a few snapshots later.
+	# Require all 60 actual peers to converge, with a bounded 10-frame margin.
+	for i in 35 + 10 * Wire.STATE_TICKS:
+		await physics_frame
+		if host.teams.humans == TOTAL and full.reason == "TEAM FULL" \
+				and clients.all(func(p): return p.roster.size() == TOTAL and p.bots() == 0):
+			break
 	_check(full.reason == "TEAM FULL" and host.teams.humans == TOTAL, "full side message and other side available")
 	_check(host.fighters.size() == 2 and host.teams.fighters.size() == TOTAL and red.bots() == 0, "room capacity")
 	var slots := {}

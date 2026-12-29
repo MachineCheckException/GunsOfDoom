@@ -1,16 +1,20 @@
 extends "res://logic/arena_match.gd"
-## One ENet endpoint serves two independent rooms. Both use the same static map.
+## Duel, quick teams and friends share one static map and one endpoint.
 ## Actors have no mutual physics collision. Hit volumes stay inside their room.
 const Teams = preload("res://logic/team_match.gd")
+const Friends = preload("res://logic/party_server.gd")
+const Packet = preload("res://logic/party_wire.gd")
 const Frame = preload("res://logic/net_frame.gd")
 const CONNECT_TIMEOUT := 4000
 const IDLE_TIMEOUT := 8000
 var teams := Teams.new()
+var party := Friends.new()
 var _peer: ENetMultiplayerPeer
 var _pending: Dictionary[int, int] = {}
 var _packed: Dictionary[int, bool] = {}
 var _expired: Array[int] = []
 var _team_events := PackedByteArray()
+var _party_events := PackedByteArray()
 
 func _ready() -> void:
 	super._ready()
@@ -21,10 +25,14 @@ func _ready() -> void:
 	add_child(map)
 	teams.name = "Teams"
 	add_child(teams)
+	party.name = "Friends"
+	add_child(party)
 	outgoing.connect(_broadcast_to.bind(fighters))
-	teams.outgoing.connect(_team_event)
+	teams.outgoing.connect(_bundle.bind(_team_events, teams.fighters))
+	party.outgoing.connect(_bundle.bind(_party_events, party.members))
 	snapshot_ready.connect(_send_snapshot)
-	teams.snapshot_ready.connect(_send_snapshot)
+	teams.snapshot_ready.connect(_send_snapshot.bind(_team_events, teams.fighters))
+	party.snapshot_ready.connect(_send_snapshot.bind(_party_events, party.members))
 
 func listen(address: String, port: int) -> Error:
 	if not address.is_valid_ip_address() or port < 1 or port > 65535:
@@ -32,13 +40,14 @@ func listen(address: String, port: int) -> Error:
 	_peer = ENetMultiplayerPeer.new()
 	_peer.set_bind_ip(address)
 	# Two extra pending handshakes allow an explicit ROOM FULL response.
-	var error := _peer.create_server(port, 2 + Wire.TEAM_SLOTS + 2)
+	var error := _peer.create_server(port, 2 + 2 * Wire.TEAM_SLOTS + 2)
 	if error != OK:
 		_peer = null
 		return error
+	party.bind_transport(_peer)
 	_peer.peer_connected.connect(_on_connected)
 	_peer.peer_disconnected.connect(_remove)
-	print("DUST SERVER READY ", address, ":", port, " UDP 1v1 + TEAMS ", Wire.TEAM_SIZE, "v", Wire.TEAM_SIZE)
+	print("DUST SERVER READY ", address, ":", port, " UDP 1v1 + TEAMS ", Wire.TEAM_SIZE, "v", Wire.TEAM_SIZE, " + FRIENDS")
 	return OK
 
 func _exit_tree() -> void:
@@ -51,7 +60,9 @@ func _on_connected(id: int) -> void:
 func _remove(id: int) -> void:
 	_pending.erase(id)
 	_packed.erase(id)
-	if teams.fighters.has(id):
+	if party.members.has(id):
+		party.disconnect_member(id)
+	elif teams.fighters.has(id):
 		teams.release(id)
 	elif fighters.has(id):
 		var f := fighters[id]
@@ -91,7 +102,20 @@ func _poll() -> void:
 		var data := _peer.get_packet()
 		if data.is_empty():
 			continue
+		if party.members.has(id):
+			if data[0] == Wire.Kind.LEAVE:
+				_drop(id)
+			else:
+				party.receive(id, data)
+			continue
 		match data[0]:
+			Packet.Kind.JOIN:
+				if _pending.has(id):
+					if party.connect_member(id, data):
+						_pending.erase(id)
+						_packed[id] = true
+					else:
+						_pending[id] = Time.get_ticks_msec() + 500
 			Wire.Kind.HELLO:
 				_join(id, data)
 			Wire.Kind.OPTIONS:
@@ -126,6 +150,7 @@ func _poll() -> void:
 			_expired.append(id)
 	_check_idle(fighters, now)
 	_check_idle(teams.fighters, now)
+	party.check_timeouts(now - IDLE_TIMEOUT, _expired)
 	# Removing a peer can replace a team member or empty a room.
 	for id in _expired:
 		_drop(id)
@@ -141,12 +166,17 @@ func _physics_process(delta: float) -> void:
 		return
 	tick += 1
 	teams.tick = tick
+	party.tick = tick
 	_poll()
 	_advance(delta)
 	teams._advance(delta)
-	_flush_team_events()
+	_flush(_team_events, teams.fighters)
+	if not party.members.is_empty():
+		party.step(delta)
+		_flush(_party_events, party.members)
+		party.publish()
 	# Coalesce this tick's events and snapshots, then send them together.
-	if not fighters.is_empty() or not teams.fighters.is_empty():
+	if not fighters.is_empty() or not teams.fighters.is_empty() or not party.members.is_empty():
 		_peer.host.flush()
 
 func _broadcast_to(data: PackedByteArray, reliable: bool, room: Dictionary) -> void:
@@ -154,29 +184,27 @@ func _broadcast_to(data: PackedByteArray, reliable: bool, room: Dictionary) -> v
 		if id > 0:
 			Wire.send(_peer, id, data, reliable)
 
-func _team_event(data: PackedByteArray, reliable: bool) -> void:
-	# A simultaneous volley from 60 players should not require 3,600
-	# individual ENet sends. Flush on the same tick, in simulation order.
+func _bundle(data: PackedByteArray, reliable: bool, batch: PackedByteArray, room: Dictionary) -> void:
+	# Flush each room independently so a volley never crosses matches.
 	if not reliable or data[0] not in [Wire.Kind.SHOT, Wire.Kind.HURT]:
-		_flush_team_events()
-		_broadcast_to(data, reliable, teams.fighters)
+		_flush(batch, room)
+		_broadcast_to(data, reliable, room)
 		return
-	if _team_events.size() + data.size() + 1 > Wire.PACKET_LIMIT:
-		_flush_team_events()
-	if _team_events.is_empty():
-		_team_events.append(Wire.Kind.EVENTS)
-	_team_events.append(data.size())
-	_team_events.append_array(data)
+	if batch.size() + data.size() + 1 > Wire.PACKET_LIMIT:
+		_flush(batch, room)
+	if batch.is_empty():
+		batch.append(Wire.Kind.EVENTS)
+	batch.append(data.size())
+	batch.append_array(data)
 
-func _flush_team_events() -> void:
-	if not _team_events.is_empty():
-		_broadcast_to(_team_events, true, teams.fighters)
-		_team_events = PackedByteArray()
+func _flush(batch: PackedByteArray, room: Dictionary) -> void:
+	if not batch.is_empty():
+		_broadcast_to(batch, true, room)
+		batch.clear()
 
-func _send_snapshot(at: int, members: Array, points: Array[int]) -> void:
+func _send_snapshot(at: int, members: Array, points: Array[int], batch := PackedByteArray(), room := {}) -> void:
 	# Encode once per format in this room, never once per player.
-	if not points.is_empty():
-		_flush_team_events()
+	_flush(batch, room)
 	var modern: Array[PackedByteArray] = []
 	var classic: Array[PackedByteArray] = []
 	for f: Fighter in members:

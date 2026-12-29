@@ -197,6 +197,9 @@ func _begin(id: int, pos: Vector2) -> void:
 	if dust and dust.online and touch_layout.hit("health", pos):
 		dust.options.change(dust, "stats", int(not dust.hud.stats_enabled))
 		return
+	if dust and dust.friends and dust.online and touch_layout.toolbar.has_point(pos):
+		dust.standings()
+		return
 	if dust and dust.runner.hp <= 0:
 		return
 	if touch_layout.hit("map", pos):
@@ -339,10 +342,13 @@ func _menu_touch(pos: Vector2) -> void:
 				game.return_to_title()
 			elif _can_join() and _area(3).has_point(pos):
 				dust.open_match_panel()
-			elif dust and not dust.bot_mode and _area(4).has_point(pos):
+			elif dust and not dust.bot_mode and not dust.friends and _area(4).has_point(pos):
 				dust.begin_bot()
 			elif dust and _area(5).has_point(pos):
-				dust.open_team_panel()
+				if dust.friends:
+					dust.standings()
+				else:
+					dust.open_team_panel()
 			elif dust and settings_button().has_point(pos):
 				dust.open_settings()
 			elif not dust and _option(0).has_point(pos):
@@ -366,7 +372,7 @@ func _area(i: int) -> Rect2:
 	# Resume, match modes, leave / respawn, main menu. Keep the same rows
 	# when a connection completes or times out with this panel open.
 	var row: int = [0, 2, 3, 2, 1, 1][i]
-	var split := (row == 1 and not dust.bot_mode) or (row == 2 and _can_join())
+	var split := (row == 1 and not dust.bot_mode and not dust.friends) or (row == 2 and _can_join())
 	var box := Rect2(center + Vector2(-123, -60 + 34 * row), Vector2(246, 30))
 	if split:
 		var width := 148 if row == 1 else 120
@@ -407,6 +413,8 @@ func _menu() -> void:
 	var hint := "Dust II" if dust else "The Spillway"
 	if playing:
 		var team: String = Run.TEAM_LABELS[dust.local_team].capitalize() if dust.team_mode else ("С ботом" if dust.bot_mode else "Дуэль")
+		if dust.friends and not dust.team_mode:
+			team = "Каждый за себя"
 		hint = "%s        Убийства   %d       Смерти   %d" % [team, dust.kills, dust.deaths]
 	elif dust and dust.connecting:
 		hint = "Подключаемся к серверу…"
@@ -421,10 +429,10 @@ func _menu() -> void:
 		panel_button(_area(0), "Продолжить", true)
 		var action := "Начать заново"
 		if dust:
-			panel_button(_area(5), "Командный бой", false, false, 13)
+			panel_button(_area(5), "Таблица матча" if dust.friends else "Командный бой", false, false, 13)
 			if _can_join():
 				panel_button(_area(3), "Дуэль")
-			if not dust.bot_mode:
+			if not dust.bot_mode and not dust.friends:
 				panel_button(_area(4), "С ботом")
 			action = "Покинуть матч" if playing else ("Отменить вход" if dust.connecting else "Возродиться")
 			panel_button(settings_button(), "Настройки")

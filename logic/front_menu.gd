@@ -4,17 +4,19 @@ signal chosen(action: String)
 const LOGO := preload("res://art/ui/title.png")
 const Wire = preload("res://logic/net_wire.gd")
 const HOME := ["play", "settings", "exit"]
-const MODES := ["teams", "bot", "roam", "campaign", "back"]
+const MODES := ["friends", "bot", "teams", "roam", "duel", "campaign", "back"]
+# Preserve the familiar 1..4 shortcuts for the quick modes.
+const SHORTCUTS := ["teams", "bot", "roam", "campaign", "friends", "duel", "back"]
 const TITLES := ["Играть", "Настройки", "Выход"]
-const MODE_TITLES := ["Командный бой", "Бой с ботом", "Свободная игра", "Кампания", "Назад"]
-const SUBTITLES := ["%d на %d по локальной сети" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE],
-	"Дуэль на Dust II", "Dust II без противников", "The Spillway"]
+const MODE_TITLES := ["С друзьями", "Бой с ботом", "Командный бой", "Свободная игра", "Дуэль", "Кампания", "Назад"]
+const SUBTITLES := ["Свои правила и команды", "Тренировка один на один",
+	"%d на %d с ботами" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], "Dust II без противников", "Один на один по сети", "The Spillway"]
 const HOME_RECTS := [Rect2(0, 122, 200, 41), Rect2(0, 169, 200, 34), Rect2(0, 208, 200, 34)]
-const MODE_RECTS := [Rect2(0, 45, 228, 44), Rect2(0, 94, 228, 39),
-	Rect2(0, 138, 228, 39), Rect2(0, 182, 228, 39), Rect2(0, 226, 228, 32)]
+const MODE_RECTS := [Rect2(0, 46, 209, 48), Rect2(216, 46, 209, 48),
+	Rect2(0, 100, 209, 48), Rect2(216, 100, 209, 48),
+	Rect2(0, 154, 209, 48), Rect2(216, 154, 209, 48), Rect2(0, 218, 126, 35)]
 
-# Both the front page and the team picker use this input state. A finger that
-# has left its original button cannot arm it again by dragging back onto it.
+# Only accept a pointer release inside the button where that press began.
 class Buttons:
 	const NONE := -1
 	const BACK := -2
@@ -121,6 +123,8 @@ func _reset() -> void:
 	queue_redraw()
 
 func _origin() -> Vector2:
+	if modes:
+		return Vector2((size.x - 425) * 0.5, (size.y - 270) * 0.5).round()
 	return Vector2(24 + (size.x - 480) * 0.12, (size.y - 270) * 0.5).round()
 
 func button(action: String) -> Rect2:
@@ -145,6 +149,21 @@ func handle(event: InputEvent) -> void:
 	if event is InputEventKey and _buttons.focus == Buttons.NONE:
 		_buttons.focus = 0
 	var actions := MODES if modes else HOME
+	if modes and event is InputEventKey and event.pressed and not event.echo:
+		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		var number := code - (KEY_KP_1 if code >= KEY_KP_1 else KEY_1)
+		if code in [KEY_UP, KEY_DOWN]:
+			var col := _buttons.focus % 2
+			var row := posmod(_buttons.focus / 2 + (1 if code == KEY_DOWN else -1), 4 if col == 0 else 3)
+			_buttons.reset(row * 2 + col)
+			queue_redraw()
+			return
+		if number >= 0 and number < SHORTCUTS.size():
+			if SHORTCUTS[number] == "back":
+				begin()
+			else:
+				chosen.emit(SHORTCUTS[number])
+			return
 	var index := _buttons.handle(event, self, _target, actions.size())
 	if index == Buttons.BACK:
 		begin()
@@ -156,7 +175,10 @@ func handle(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var at := _origin()
-	draw_texture_rect(_shade, Rect2(0, 0, at.x + 332, size.y), false)
+	if modes:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("0d131b95"))
+	else:
+		draw_texture_rect(_shade, Rect2(0, 0, at.x + 332, size.y), false)
 	draw_set_transform(at)
 	if modes:
 		_sunset(15, 21)
@@ -198,12 +220,13 @@ func _row(i: int, box: Rect2, action: String, title: String) -> void:
 		bg = CHALK
 	cut(box, bg, 6)
 	var y := box.get_center().y
-	_icon(24, roundi(y), action, COAL if selected else LIGHT)
+	var x := roundi(box.position.x)
+	_icon(x + 24, roundi(y), action, COAL if selected else LIGHT)
 	if modes and i < SUBTITLES.size():
-		caption(43, y - 7, title, 16, fg, LEFT, true)
-		caption(43, y + 8, SUBTITLES[i], 11, COAL if selected else LIGHT)
+		caption(x + 43, y - 7, title, 16, fg, LEFT, true)
+		caption(x + 43, y + 8, SUBTITLES[i], 11, COAL if selected else LIGHT)
 	else:
-		caption(43, y - 0.5, title, 21 if action == "play" else 16, fg, LEFT, true)
+		caption(x + 43, y - 0.5, title, 21 if action == "play" else 16, fg, LEFT, true)
 
 func _icon(x: int, y: int, action: String, color: Color) -> void:
 	match action:
@@ -222,6 +245,14 @@ func _icon(x: int, y: int, action: String, color: Color) -> void:
 			for j in 5:
 				bar(x+7-j, y-1-j, 2, 2, color)
 				bar(x+7-j, y+j, 2, 2, color)
+		"friends":
+			for j in 2:
+				var pos := Vector2(x - 5 + j * 10, y - 4 + j * 3)
+				draw_circle(pos, 3.2, color)
+				draw_arc(pos + Vector2(0, 10), 4.7, PI, TAU, 10, color, 2.4, true)
+		"duel":
+			for s in [-1, 1]:
+				stroke(Vector2(x, y), PackedVector2Array([Vector2(9*s, -6), Vector2(3*s, 0), Vector2(9*s, 6)]), color, 2.3)
 		"teams":
 			for s in [-1, 1]:
 				bar(x+7*s-2, y-5, 4, 5, color)

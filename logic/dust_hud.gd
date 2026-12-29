@@ -13,10 +13,10 @@ const RAMP_STEPS := Ballistics.RAMP_MAX / Ballistics.RAMP_STEP
 
 var network_button: Rect2:
 	get:
-		return Rect2(107, 137, 266 if session.bot_mode else 154, 24)
+		return Rect2(107, 137, 266 if session.bot_mode or session.friends else 154, 24)
 var bot_button: Rect2:
 	get:
-		return Rect2() if session.bot_mode else Rect2(267, 137, 106, 24)
+		return Rect2() if session.bot_mode or session.friends else Rect2(267, 137, 106, 24)
 var settings_button := Rect2(107, 195, 266, 24)
 var _dot_color := GOLD
 var _hit_shield := 0
@@ -43,6 +43,7 @@ var _threat_time := 0
 var _optic := Optic.new()
 var _score_left := 0
 var _score_right := 0
+var _place_in_match := 1
 var _opponent := false
 var _notice := ""
 var _retry := false
@@ -170,7 +171,14 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 	if session.online:
 		var left := session.team_scores[0] if session.team_mode else session.kills
 		var right := session.team_scores[1] if session.team_mode else session.rival_kills
-		var opponent := session.team_mode or session.bot_mode or session.peers.size() == 2
+		var opponent := session.friends or session.team_mode or session.bot_mode or session.peers.size() == 2
+		if session.friends and not session.team_mode:
+			var place_in_match := 1
+			for member: Dictionary in session.peers:
+				place_in_match += int(member.kills > left)
+			if place_in_match != _place_in_match:
+				_place_in_match = place_in_match
+				dirty = true
 		if _score_left != left or _score_right != right or _opponent != opponent:
 			_score_left = left
 			_score_right = right
@@ -251,7 +259,8 @@ func _draw() -> void:
 	if _mode != session.mode:
 		_sync_state(false)
 	var runner := session.runner
-	if session.mode in [Run.Mode.TITLE, Run.Mode.NETWORK, Run.Mode.ARMORY, Run.Mode.SETTINGS, Run.Mode.HUD_EDIT]:
+	if session.mode in [Run.Mode.TITLE, Run.Mode.NETWORK, Run.Mode.ARMORY, Run.Mode.SETTINGS, Run.Mode.HUD_EDIT,
+			Run.Mode.FRIENDS, Run.Mode.STANDINGS]:
 		return
 	if session.mode == Run.Mode.PAUSE:
 		if not session.mobile:
@@ -422,7 +431,33 @@ func roster_summary() -> String:
 	var bots := _bot_count()
 	return "ИГРОКОВ %d   БОТОВ %d" % [session.peers.size() - bots, bots]
 
+func _friends_score() -> void:
+	var state := session.arena.room_state
+	if state.is_empty():
+		return
+	var clock := Run.PartyRules.clock(state.seconds) if state.rules.minutes else "до %d" % state.rules.limit
+	cut(Rect2(168, 10, 144, 26), Color(COAL, 0.9))
+	caption(240, 22, clock, 13, CHALK, MID, true)
+	if session.team_mode:
+		for side in 2:
+			var points := _score_left if side == 0 else _score_right
+			var x := 202 if side == 0 else 278
+			var tint: Color = TeamPanel.TEAM_COLORS[side]
+			if points < 1000:
+				team_mark(Vector2(182 if side == 0 else 298, 23), side, tint, 0.95)
+			caption(x if points < 1000 else (196 if side == 0 else 284), 22, str(points),
+					17 if points < 100 else 13, tint, MID, true)
+			if side == session.local_team:
+				draw_rect(Rect2(x - 9, 33, 18, 2), CHALK)
+	else:
+		caption(177, 22, "Вы", 10, BLUE, LEFT, true)
+		caption(201, 22, str(_score_left), 16 if _score_left < 100 else 12, BLUE, MID, true)
+		caption(286, 22, "%d/%d" % [_place_in_match, session.peers.size()], 14, ORANGE, MID, true)
+
 func _scoreboard() -> void:
+	if session.friends:
+		_friends_score()
+		return
 	var teams := session.team_mode
 	var high := maxi(_score_left, _score_right)
 	var px := 20 if high < 1000 else (16 if high < 10000 else (12 if high < 1000000 else 10))
@@ -493,6 +528,8 @@ func _pause() -> void:
 	var join := "F2    Дуэль"
 	if session.online:
 		var team: String = Run.TEAM_LABELS[session.local_team].capitalize() if session.team_mode else ("С ботом" if session.bot_mode else "Дуэль")
+		if session.friends and not session.team_mode:
+			team = "Каждый за себя"
 		summary = "%s        Убийства   %d        Смерти   %d" % [team, session.kills, session.deaths]
 		match_title = "Бой продолжается" if live else "Пауза"
 		join = "L    Покинуть матч"
@@ -515,9 +552,12 @@ func _pause() -> void:
 			keycap(x, 73 + i * 16, rows[i][0])
 			caption(x + 24, 73 + i * 16, rows[i][1], 11)
 	panel_button(network_button, join, false, false, 12)
-	if not session.bot_mode:
+	if not session.bot_mode and not session.friends:
 		panel_button(bot_button, "F3    С ботом", false, false, 12)
-	panel_button(teams_button, "F4    Командный бой    %d на %d" % [TeamPanel.Wire.TEAM_SIZE, TeamPanel.Wire.TEAM_SIZE], false, false, 12)
+	if session.friends:
+		panel_button(teams_button, "Tab    Таблица матча", false, false, 12)
+	else:
+		panel_button(teams_button, "F4    Командный бой    %d на %d" % [TeamPanel.Wire.TEAM_SIZE, TeamPanel.Wire.TEAM_SIZE], false, false, 12)
 	panel_button(settings_button, "F1    Настройки", false, false, 12)
 	caption(240, 237, "Esc   Продолжить           Q   Главное меню", 11, LIGHT, MID)
 

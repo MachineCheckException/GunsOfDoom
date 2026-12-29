@@ -1,7 +1,7 @@
 extends SceneTree
-## Sixty-two independent ENet peers. Both rooms move and fire simultaneously.
-## Compare the number of volleys the server produced with what each client
-## received, including the last slot of the yellow team.
+## Exercise the 62 quick-play peers, optionally alongside a full friends lobby.
+## Check each client's shot count against its own room, including slot 59.
+const Rules = preload("res://logic/party_rules.gd")
 const Server = preload("res://logic/arena_server.gd")
 const Link = preload("res://logic/arena_link.gd")
 const Command = preload("res://logic/controls.gd")
@@ -21,6 +21,7 @@ class TimedHost extends Server:
 			samples.append(Time.get_ticks_usec() - before)
 
 class Player extends Link:
+	var room := 0
 	var body: Runner
 	var generation := 0
 	var updates := 0
@@ -76,6 +77,48 @@ func _count(data: PackedByteArray, _reliable: bool, room: int) -> void:
 	if data[0] == Server.Wire.Kind.SHOT:
 		volleys[room] += 1
 
+func _friends() -> void:
+	var group: Array[Player] = []
+	var rules := Rules.defaults()
+	rules.size = SIZE
+	rules.bots = false
+	for i in TOTAL:
+		var player := Player.new()
+		root.add_child(player)
+		player.room = 2
+		group.append(player)
+		clients.append(player)
+		_check(player.join_friends("127.0.0.1", PORT, "Игрок_%02d" % i) == OK, "join friends")
+		if i == 0:
+			# Wait for the host to open all seats before the rest connect.
+			await _until(func(): return not player.room_state.is_empty(), 110, "admit leader")
+			if failed:
+				return
+			player.room_action("config", rules)
+			await _until(func(): return player.room_state.rules == rules, 110, "resize lobby")
+			if failed:
+				return
+	await _until(func(): return group.all(func(p): return p.room_state.get("players", []).size() == TOTAL),
+			180, "friends roster")
+	if failed:
+		return
+	var leader := group[0]
+	for player in group.slice(1):
+		player.room_action("ready", {"ready": true})
+	await _until(func(): return leader.room_state.can_start, 110, "ready votes")
+	if failed:
+		return
+	leader.room_action("start")
+	await _until(func(): return host.party.fighters.size() == TOTAL and group.all(func(p): return p.generation > 0),
+			320, "friends countdown and first snapshot")
+
+func _until(test: Callable, ticks: int, why: String) -> void:
+	for i in ticks:
+		await physics_frame
+		if test.call():
+			return
+	_check(false, why)
+
 func _run() -> void:
 	host._rng.seed = 83
 	host.teams._rng.seed = 3356
@@ -87,6 +130,7 @@ func _run() -> void:
 		var client := Player.new()
 		clients.append(client)
 		root.add_child(client)
+		client.room = int(i >= TOTAL)
 		var team := 0 if i < SIZE else 1 if i < TOTAL else -1
 		_check(client.join_server("127.0.0.1", PORT, team) == OK, "join")
 	# All 62 handshakes start together. Let ENet retry the burst before
@@ -97,10 +141,17 @@ func _run() -> void:
 				and clients.all(func(client): return client.generation > 0):
 			break
 	_check(host.teams.humans == TOTAL and host.fighters.size() == 2, "capacity")
-	# Grant only the cost on the host. Exercise 62 purchases over ENet.
+	if "--friends" in OS.get_cmdline_user_args():
+		volleys.append(0)
+		await _friends()
+		if failed:
+			quit(1)
+			return
+		host.party.outgoing.connect(_count.bind(2))
+	# Grant only the cost on the host. Every purchase travels over ENet.
 	var rivet := "--rivet" in OS.get_cmdline_user_args()
 	var weapon := Server.Ballistics.RIVET if rivet else 1
-	for fighter in host.fighters.values() + host.teams.fighters.values():
+	for fighter in host.fighters.values() + host.teams.fighters.values() + host.party.fighters.values():
 		fighter.body.credits = Server.Ballistics.price(weapon)
 	for client in clients:
 		_check(client.generation != 0 and client.reason.is_empty(), "first snapshot")
@@ -136,7 +187,7 @@ func _run() -> void:
 				continue
 			var cmd := Command.new()
 			cmd.move.y = sin((tick + i) * 0.15)
-			# Stagger changes of stance across both rooms and both magazines.
+			# Stagger changes of stance across rooms and magazines.
 			cmd.aim = (tick + i * 3) % 140 < 70 and body.can_aim()
 			# Aim up so everyone can keep firing for the full ten seconds.
 			cmd.look = Vector2(0.003 * cos(tick * 0.07), 1.36 - body.pitch)
@@ -155,7 +206,7 @@ func _run() -> void:
 		var client := clients[i]
 		_check(client.aim_enabled, "missing aim handshake at %d" % i)
 		_check(client.reason.is_empty(), client.reason)
-		_check(client.shots == volleys[int(i >= TOTAL)], "missing or cross-room shot at %d" % i)
+		_check(client.shots == volleys[client.room], "missing or cross-room shot at %d" % i)
 		_check(client._ack >= DURATION - 20, "stalled commands at %d" % i)
 		_check(client.updates > 300, "client %d received only %d updates" % [i, client.updates])
 		if rivet:
@@ -166,8 +217,8 @@ func _run() -> void:
 		client.leave()
 	# 30 rounds at ticks 0..290, then 126 ticks reloading and 25 more
 	# shots at 416..656. Allow two late inputs in each 665-tick burst.
-	for room in 2:
-		var count := TOTAL if room == 0 else 2
+	for room in volleys.size():
+		var count := 2 if room == 1 else TOTAL
 		if rivet:
 			# Shot 100 falls on tick 507. Reload lasts past the timed window.
 			_check(volleys[room] == 100 * count, "one full box per player")
@@ -175,12 +226,13 @@ func _run() -> void:
 			_check(volleys[room] >= 53 * count and volleys[room] <= 55 * count, "sustained fire with reloads")
 	for i in 20:
 		await physics_frame
-	_check(host.teams.fighters.is_empty() and host.fighters.is_empty(), "room cleanup")
+	_check(host.teams.fighters.is_empty() and host.fighters.is_empty() \
+			and host.party.members.is_empty() and host.party.fighters.is_empty(), "room cleanup")
 	print("LOAD_RESULT ", JSON.stringify({
 		"weapon": Server.Ballistics.weapon_name(weapon), "ticks": samples.size(), "min_frames": smallest, "server_shots": volleys, "payload": payload,
 		"server_p50_us": samples[samples.size() >> 1],
 		"server_p99_us": samples[floori(samples.size() * 0.99)], "server_max_us": samples[-1],
 	}))
 	if not failed:
-		print("PASS: 62 simultaneous moving and firing clients, isolated rooms, shot delivery and cleanup, ", Server.Ballistics.weapon_name(weapon))
+		print("PASS: ", clients.size(), " simultaneous moving and firing clients, isolated rooms, shot delivery and cleanup, ", Server.Ballistics.weapon_name(weapon))
 	quit(1 if failed else 0)

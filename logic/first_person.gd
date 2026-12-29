@@ -6,7 +6,7 @@ const Command = preload("res://logic/controls.gd")
 const Sound = preload("res://logic/sound.gd")
 const Combat = preload("res://logic/combat.gd")
 
-enum Mode { TITLE, PLAY, MAP, PAUSE, DEAD, WON, NETWORK, ARMORY, SETTINGS, HUD_EDIT }
+enum Mode { TITLE, PLAY, MAP, PAUSE, DEAD, WON, NETWORK, ARMORY, SETTINGS, HUD_EDIT, FRIENDS, STANDINGS }
 var mode := Mode.TITLE
 var ticks := 0
 var seconds := 0.0

@@ -9,7 +9,7 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
-# Both room types and the optional packed codec share the same inventory.
+# Revision 9 quick rooms stay compatible with 0.11. Friends negotiate a separate hello.
 const REVISION := 9
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
@@ -262,7 +262,7 @@ static func decode_input(data: PackedByteArray, offset: int, allow_aim := false)
 
 static func state(tick: int, fighters: Array, scores: Array[int] = []) -> PackedByteArray:
 	var teams := not scores.is_empty()
-	var data := packet(Kind.STATE, TEAM_STATE_BYTES if teams else 5 + PLAYER_BYTES * fighters.size())
+	var data := packet(Kind.STATE, 5 + PLAYER_BYTES * fighters.size() + (8 if teams else 0))
 	data.encode_u32(1, tick)
 	var i := 5
 	for fighter in fighters:
@@ -289,8 +289,11 @@ static func state(tick: int, fighters: Array, scores: Array[int] = []) -> Packed
 		data.encode_u32(i + 4, scores[1])
 	return data
 
-static func players(data: PackedByteArray) -> Array:
-	var teams := data.size() == TEAM_STATE_BYTES
+static func players(data: PackedByteArray, party := false) -> Array:
+	# A party is negotiated out of band. Never infer a partial room from a truncated old snapshot.
+	if party and (data.size() < 13 + PLAYER_BYTES or data.size() > TEAM_STATE_BYTES or (data.size() - 13) % PLAYER_BYTES):
+		return []
+	var teams := party or data.size() == TEAM_STATE_BYTES
 	if not teams and data.size() not in [5 + PLAYER_BYTES, 5 + PLAYER_BYTES * 2]:
 		return []
 	if data[0] != Kind.STATE:

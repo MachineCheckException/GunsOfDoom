@@ -1,0 +1,365 @@
+extends SceneTree
+## Exercise lobby input and the real draw list without any network sockets.
+const Lobby = preload("res://logic/party_lobby.gd")
+const Rules = preload("res://logic/party_rules.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const SIZES := [Vector2(420, 240), Vector2(480, 270), Vector2(585, 270), Vector2(600, 270), Vector2(480, 360)]
+const NAMES := ["Нидарин", "Ворон", "Заря", "Роман", "Лис", "Комета"]
+var panel := Lobby.new()
+var mobile := false
+var photos := ""
+var events: Array[Dictionary] = []
+var failed := false
+var checks := 0
+var draws := 0
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	mobile = "--touch" in args
+	if "--photos" in args:
+		photos = ProjectSettings.globalize_path(args[args.find("--photos") + 1])
+		DirAccess.make_dir_recursive_absolute(photos)
+	_run.call_deferred()
+
+func _check(ok: bool, message: String) -> void:
+	checks += 1
+	if not ok:
+		printerr("FAIL party lobby: ", message)
+		failed = true
+
+func _fixture(count: int, you := 1, solo := false) -> Dictionary:
+	var rows: Array[Dictionary] = []
+	var rules := Rules.defaults()
+	if solo:
+		rules.mode = Rules.FFA
+		rules.size = 12
+		rules.bots = false
+	elif count > 6:
+		rules.size = 30
+	for i in count:
+		var name: String = NAMES[i] if i < NAMES.size() else "Игрок %d" % (i + 1)
+		var slot := i if solo else (i % 2) * Wire.TEAM_SIZE + i / 2
+		rows.append({"id": i + 1, "slot": slot, "name": name, "ready": i % 3 != 1,
+			"kills": 0, "deaths": 0, "damage": 0, "assists": 0})
+	return {"phase": Rules.LOBBY, "round_id": 1, "tick": 100, "host": 1, "you": you,
+			"rules": rules, "seconds": 0, "red": 0, "yellow": 0, "winner": -1, "reason": Rules.NONE,
+			"players": rows, "can_start": false, "hint": "Ждём готовности игроков", "start_tick": 0}
+
+func _key(code: Key, echo := false) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	e.pressed = true
+	e.echo = echo
+	panel.handle(e)
+
+func _press(at: Vector2, down: bool, id := 0, canceled := false) -> void:
+	var event: InputEvent = InputEventScreenTouch.new() if mobile else InputEventMouseButton.new()
+	if mobile:
+		event.index = id
+	else:
+		event.button_index = MOUSE_BUTTON_LEFT
+	event.position = at
+	event.pressed = down
+	event.canceled = canceled
+	panel.handle(event)
+
+func _tap(key: String, reverse := false) -> void:
+	var box := panel.button(key)
+	_check(box.has_area(), "missing button " + key)
+	var point := box.get_center()
+	if reverse:
+		point.x = box.end.x - 128 * panel._scale
+	_press(point, true)
+	_press(point, false)
+
+func _expect(what: String, args: Dictionary) -> void:
+	_check(events == [{"what": what, "args": args}], "expected %s %s, got %s" % [what, args, events])
+	events.clear()
+
+func _layout(view: Control) -> void:
+	for size: Vector2 in SIZES:
+		view.size = size
+		var frame := Rect2(Vector2.ZERO, size)
+		for solo in [false, true]:
+			panel.update_state(_fixture(12 if solo else 60, 1, solo))
+			_check(panel.size == size, "anchor size")
+			_check(frame.encloses(Rect2(panel._origin, panel.PANEL * panel._scale)), "clipped background")
+			var seen: Array[Rect2] = []
+			for key: String in Lobby.KEYS:
+				var box := panel.button(key)
+				if solo and key in ["red", "yellow", "bots"]:
+					_check(not box.has_area(), "teams-only option visible in FFA")
+					continue
+				_check(frame.encloses(box), "clipped " + key)
+				_check(minf(box.size.x, box.size.y) >= 27.99, "small touch zone " + key)
+				for old in seen:
+					_check(not box.intersects(old), "overlap %s and %s" % [old, box])
+				seen.append(box)
+				_check(panel._target(box.get_center()) == Lobby.KEYS.find(key), "wrong tap target " + key)
+			_tap("next")
+			_check(panel._page == 1, "page turn")
+			_tap("prev")
+			_check(panel._page == 0, "page return")
+			_check(events.is_empty(), "paging is local")
+	view.size = SIZES[1]
+
+func _text() -> void:
+	# Check the actual font metrics at the densest settings and roster rows.
+	for label: String in Lobby.LABELS.values():
+		_check(panel.measure(label, 12) <= 79, "label touches left arrow " + label)
+	for value in ["Каждый за себя", "Команды", "30 на 30", "Без лимита", "1000"]:
+		_check(panel.measure(value, 12, true) <= 100, "value between arrows " + value)
+	for side: String in Lobby.SIDE:
+		var width := panel.measure(side, 12, true) + panel.measure("30/30", 10, true)
+		_check(width <= 73, "team count touching label " + side)
+	for c in ["Ж", "Щ", "W"]:
+		_check(panel.measure(c.repeat(Rules.MAX_NAME) + " (вы)", 9, true) <= 132, "name touching status " + c)
+	for status in ["Ведущий", "Не готов", "Готов"]:
+		_check(panel.measure(status, 11, true) <= 51, "status touching name " + status)
+	_check(panel.measure("Снять готовность", 14, true) <= 124, "primary label")
+	_check(panel.measure("Нужен игрок в каждой команде", 12) <= 210, "long start hint")
+
+func _gestures() -> void:
+	var state := _fixture(3, 2)
+	panel.update_state(state)
+	var start := panel.button("primary").get_center()
+	_press(start, true)
+	if mobile:
+		_press(panel.button("leave").get_center(), true, 1)
+		_press(panel.button("leave").get_center(), false, 1)
+	var drag: InputEvent = InputEventScreenDrag.new() if mobile else InputEventMouseMotion.new()
+	drag.position = panel.button("leave").get_center()
+	panel.handle(drag)
+	drag.position = start
+	panel.handle(drag)
+	_press(start, false)
+	_press(start, true)
+	_press(start, false, 0, true)
+	_press(start, true)
+	_press(panel.button("red").get_center(), false)
+	_key(KEY_ENTER, true)
+	_check(events.is_empty(), "drag, second finger, cancel or key repeat committed")
+	_press(start, true)
+	state.tick += 1
+	panel.update_state(state)
+	_press(start, false)
+	_expect("ready", {"ready": true})
+	# A host departure between press and release changes the button's
+	# meaning. Never start the match using a stale readiness gesture.
+	_press(start, true)
+	state.players.remove_at(0)
+	state.host = 2
+	state.can_start = true
+	state.hint = ""
+	panel.update_state(state)
+	_press(start, false)
+	_check(events.is_empty(), "migration changed readiness into start")
+	_tap("primary")
+	_expect("start", {})
+	_key(KEY_ESCAPE)
+	_expect("leave", {})
+	panel.hide()
+	_key(KEY_ENTER)
+	_tap("primary")
+	_check(events.is_empty(), "hidden input leak")
+	panel.show()
+
+func _members() -> void:
+	var state := _fixture(3, 2)
+	panel.update_state(state)
+	for field: String in Lobby.FIELDS:
+		_tap(field)
+	_check(events.is_empty(), "guest changed rules")
+	_tap("primary")
+	_expect("ready", {"ready": true})
+	_check(not state.players[1].ready and not panel._me.ready, "optimistic guest change")
+	state.players[1].ready = true
+	panel.update_state(state)
+	_tap("primary")
+	_expect("ready", {"ready": false})
+	_tap("red")
+	_expect("team", {"team": 0})
+	_key(KEY_R)
+	_expect("team", {"team": 0})
+	_tap("yellow")
+	_check(events.is_empty(), "requested current side")
+	_tap("leave")
+	_expect("leave", {})
+	panel.update_state(_fixture(60, 60))
+	_tap("red")
+	_check(events.is_empty() and not panel._notice.is_empty(), "full side accepted")
+	_check(panel._me.id == 60 and panel._pages() > 1, "pinned self or pages")
+	var players := {60: true}
+	for page in panel._pages():
+		_check(panel._page == page, "wrong roster page")
+		var first := page * panel._per_page()
+		for i in range(first, mini(first + panel._per_page(), panel._others.size())):
+			var id: int = panel._others[i].id
+			_check(not players.has(id), "duplicate member")
+			players[id] = true
+		_key(KEY_PAGEDOWN)
+	_check(players.size() == 60 and panel._page == 0, "incomplete roster")
+	_key(KEY_PAGEUP)
+	if not mobile:
+		var wheel := InputEventMouseButton.new()
+		wheel.pressed = true
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		panel.handle(wheel)
+		_check(panel._page == 0, "scroll down")
+		wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+		panel.handle(wheel)
+		_check(panel._page == panel._pages() - 1, "scroll up")
+	panel.update_state(_fixture(4, 2))
+	_check(panel._page == 0 and not panel.button("next").has_area(), "did not shrink roster")
+	var solo := _fixture(12, 4, true)
+	panel.update_state(solo)
+	_key(KEY_R)
+	_key(KEY_Y)
+	_check(events.is_empty(), "FFA side change")
+
+func _config() -> void:
+	var state := _fixture(2)
+	panel.update_state(state)
+	_tap("primary")
+	_check(events.is_empty(), "start while locked")
+	_tap("yellow")
+	_expect("team", {"team": 1})
+	var box := panel.button("size")
+	var left := Vector2(box.end.x - 128 * panel._scale, box.get_center().y)
+	_press(left, true)
+	_press(box.get_center(), false)
+	_check(events.is_empty(), "press left and release right committed")
+	for field: String in Lobby.FIELDS:
+		for reverse in [false, true]:
+			var original: Dictionary = state.rules.duplicate()
+			_tap(field, reverse)
+			_check(events.size() == 1 and events[0].what == "config", "config action " + field)
+			if events.is_empty():
+				continue
+			var proposed: Dictionary = events.pop_front().args
+			_check(Rules.valid(proposed) and proposed[field] != original[field], "valid " + field)
+			_check(state.rules == original and panel._state.rules == original, "mutated server rules")
+			if field == "mode":
+				_check(proposed.mode == Rules.FFA and not proposed.bots and proposed.size == 6, "preserve total seats")
+			elif field != "bots":
+				var options: Array = {"size": Rules.TEAM_SIZES, "cash": Rules.CASH,
+					"minutes": Rules.MINUTES, "limit": Rules.LIMITS}[field]
+				var next := posmod(options.find(original[field]) + (-1 if reverse else 1), options.size())
+				_check(proposed[field] == options[next], "arrow direction " + field)
+	state.rules.limit = 0
+	state.rules.minutes = 15
+	panel.update_state(state)
+	_tap("minutes")
+	_check(events.size() == 1 and events[0].args.minutes == 3, "invalid unlimited match")
+	events.clear()
+	state = _fixture(60)
+	panel.update_state(state)
+	_tap("size")
+	_tap("mode")
+	_check(events.is_empty(), "rules would evict players")
+	state = _fixture(12, 1, true)
+	panel.update_state(state)
+	_tap("mode")
+	_check(events.size() == 1 and events[0].args.mode == Rules.TEAMS and events[0].args.size == 6,
+			"FFA to teams")
+	events.clear()
+	state = _fixture(2)
+	state.players[1].ready = true
+	state.can_start = true
+	state.hint = ""
+	# Reopening the lobby should clear the last mouse selection.
+	panel.hide()
+	panel.update_state(state)
+	panel.show()
+	_key(KEY_ENTER)
+	_expect("start", {})
+	_key(KEY_TAB)
+	_key(KEY_DOWN)
+	_key(KEY_DOWN)
+	_key(KEY_RIGHT)
+	_check(events.size() == 1 and events[0].args.mode == Rules.FFA, "keyboard settings")
+	events.clear()
+
+func _idle() -> void:
+	var state := _fixture(60, 15)
+	draws = 0
+	panel.update_state(state)
+	await process_frame
+	await process_frame
+	_check(draws > 0, "roster change never drawn")
+	draws = 0
+	for tick in 8:
+		state.tick += 70
+		panel.update_state(state)
+		await process_frame
+	_check(draws == 0, "heartbeat rebuilt unchanged lobby")
+	panel.notice("Комната заполнена")
+	_check(not panel._notice.is_empty(), "notice lost")
+	panel._process(3.1)
+	_check(panel._notice.is_empty() and not panel.is_processing(), "notice never retired")
+	state.phase = Rules.COUNTDOWN
+	panel.update_state(state)
+	_key(KEY_ENTER)
+	_check(events.is_empty(), "countdown accepted input")
+
+func _capture(label: String, state: Dictionary, note := "") -> void:
+	panel.update_state(state)
+	if not note.is_empty():
+		panel.notice(note)
+	await process_frame
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var frame := root.get_texture().get_image()
+	_check(frame.save_png(photos.path_join("lobby_" + label + ".png")) == OK, "screenshot")
+
+func _pictures(view: Control) -> void:
+	var game = load("res://scenes/dust_run.tscn").instantiate()
+	game.automated = true
+	root.add_child(game)
+	game.front.hide()
+	panel.reparent(game.get_node("Interface"), false)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.free()
+	var state := _fixture(4)
+	await _capture("host", state)
+	state.you = 2
+	await _capture("guest", state)
+	state.players[1].ready = true
+	state.can_start = true
+	state.hint = ""
+	await _capture("ready", state)
+	state.you = 1
+	await _capture("start", state)
+	state = _fixture(5, 1, true)
+	state.rules.cash = 1000
+	state.rules.limit = 0
+	await _capture("ffa", state)
+	state = _fixture(60, 60)
+	state.players[59].name = "ЖЖЖЖЖЖЖЖЖЖЖЖ"
+	state.players[0].name = "WWWWWWWWWWWW"
+	await _capture("full", state)
+	_key(KEY_PAGEUP)
+	await _capture("last", state, "В этой команде нет мест")
+	await _capture("notice", state, "Нет свободных мест. Дождитесь, пока ведущий изменит размер команд.")
+	state = _fixture(1)
+	state.can_start = true
+	state.hint = ""
+	await _capture("alone", state)
+
+func _run() -> void:
+	var view := Control.new()
+	root.add_child(view)
+	view.add_child(panel)
+	panel.action.connect(func(what, args): events.append({"what": what, "args": args}))
+	panel.draw.connect(func(): draws += 1)
+	_layout(view)
+	_text()
+	_gestures()
+	_members()
+	_config()
+	await _idle()
+	if not photos.is_empty():
+		await _pictures(view)
+	if not failed:
+		print("PASS: ", checks, " lobby input, authority, settings, pagination, geometry and cache checks, touch=", mobile)
+	quit(1 if failed else 0)

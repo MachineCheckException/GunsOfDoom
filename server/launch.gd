@@ -55,6 +55,6 @@ func _start() -> void:
 		print("DUST SERVER LAN UDP ", LanRoom.PORT)
 	else:
 		push_warning("LAN discovery unavailable, clients can still use their last server")
-	print("DUST SERVER VERSION ", ProjectSettings.get_setting("application/config/version"), " PROTOCOL ", ArenaServer.Wire.TEAM_REVISION, " DUEL ", ArenaServer.Wire.PACKED_REVISION)
+	print("DUST SERVER VERSION ", ProjectSettings.get_setting("application/config/version"), " PROTOCOL ", ArenaServer.Wire.TEAM_REVISION, " DUEL ", ArenaServer.Wire.PACKED_REVISION, " FRIENDS ", ArenaServer.Packet.VERSION)
 	print("DUST SERVER FIRST SCORE red=", arena.teams.scores[0], " yellow=", arena.teams.scores[1])
 	print("DUST SERVER PID ", OS.get_process_id())

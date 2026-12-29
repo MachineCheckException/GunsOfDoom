@@ -94,12 +94,15 @@ static func encode(tick: int, fighters: Array, scores: Array[int]) -> PackedByte
 	data.resize(i)
 	return data
 
-static func players(data: PackedByteArray) -> Array:
+static func players(data: PackedByteArray, party := false) -> Array:
 	if data.size() < HEADER or data[0] != Wire.Kind.FRAME:
 		return []
 	var teams := bool(data[5] & TEAMS)
 	var count := data[5] & 127
-	if (teams and count != Wire.TEAM_SLOTS) or (not teams and count not in [1, 2]):
+	if party:
+		if not teams or count < 1 or count > Wire.TEAM_SLOTS:
+			return []
+	elif (teams and count != Wire.TEAM_SLOTS) or (not teams and count not in [1, 2]):
 		return []
 	var end := data.size() - (8 if teams else 0)
 	if end < HEADER + count * BASE or end > HEADER + count * MAX_RECORD:
@@ -196,14 +199,14 @@ static func players(data: PackedByteArray) -> Array:
 # Keep the normal path allocation-free apart from the one-element array.
 # Every part belongs to one independent snapshot. A lost part never delays
 # the next tick or leaves a half-updated scoreboard on the client.
-static func packets(frame: PackedByteArray) -> Array[PackedByteArray]:
+static func packets(frame: PackedByteArray, kind: int = Wire.Kind.PART) -> Array[PackedByteArray]:
 	var result: Array[PackedByteArray] = []
 	if frame.size() <= PACKET_LIMIT:
 		result.append(frame)
 		return result
 	var tick := frame.decode_u32(1)
 	for offset in range(0, frame.size(), CHUNK):
-		var part := Wire.packet(Wire.Kind.PART, PART_HEADER)
+		var part := Wire.packet(kind, PART_HEADER)
 		part.encode_u32(1, tick)
 		part.encode_u16(5, frame.size())
 		part[7] = result.size()
@@ -217,8 +220,8 @@ class Assembly:
 	var _mask := 0
 	var _parts: Array[PackedByteArray] = []
 
-	func accept(part: PackedByteArray, last_tick: int) -> PackedByteArray:
-		if part.size() <= PART_HEADER or part.size() > PACKET_LIMIT or part[0] != Wire.Kind.PART:
+	func accept(part: PackedByteArray, last_tick: int, kind: int = Wire.Kind.PART, expected := -1) -> PackedByteArray:
+		if part.size() <= PART_HEADER or part.size() > PACKET_LIMIT or part[0] != kind:
 			return PackedByteArray()
 		var at := part.decode_u32(1)
 		var size := part.decode_u16(5)
@@ -241,6 +244,8 @@ class Assembly:
 		var data := PackedByteArray()
 		for chunk in _parts:
 			data.append_array(chunk)
-		if data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE] or data.decode_u32(1) != at:
+		if data.decode_u32(1) != at:
+			return PackedByteArray()
+		if (data[0] != expected if expected >= 0 else data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE]):
 			return PackedByteArray()
 		return data

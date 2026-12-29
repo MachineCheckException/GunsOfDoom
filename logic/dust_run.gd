@@ -14,6 +14,9 @@ const SettingsPanel = preload("res://logic/settings_panel.gd")
 const HudEditor = preload("res://logic/hud_editor.gd")
 const ArmoryPanel = preload("res://logic/armory_panel.gd")
 const DuelPanel = preload("res://logic/duel_panel.gd")
+const PartyScreen = preload("res://logic/party_screen.gd")
+const PartyRules = preload("res://logic/party_rules.gd")
+const FRIEND_SEARCH := -3
 const FrontMenu = preload("res://logic/front_menu.gd")
 const LanRoom = preload("res://logic/lan_room.gd")
 const DEFAULT_HOST := "192.168.0.31"
@@ -28,6 +31,10 @@ const TEAM_LABELS := ["КРАСНЫЕ", "ЖЁЛТЫЕ"]
 @onready var duel: DuelPanel = $Interface/Deathmatch
 var arena := ArenaLink.new()
 var front := FrontMenu.new()
+var party := PartyScreen.new()
+var friends := false
+var _nick := ""
+var _board_from := Mode.PLAY
 var _lobby := LanRoom.new()
 var _title_camera := Camera3D.new()
 var _panel_from := Mode.PAUSE
@@ -129,6 +136,13 @@ func _ready() -> void:
 	front.hide()
 	$Interface.add_child(front)
 	front.chosen.connect(_menu_choice)
+	party.name = "Friends"
+	party.hide()
+	$Interface.add_child(party)
+	party.requested.connect(_find_friends)
+	party.action.connect(_room_action)
+	arena.room_updated.connect(_room_updated)
+	arena.room_notice.connect(party.notice)
 	_title_camera.name = "TitleView"
 	_title_camera.fov = 59.0
 	add_child(_title_camera)
@@ -210,7 +224,7 @@ func change_mode(next: Mode) -> void:
 		runner.clear_aim()
 		_refresh_camera()
 	super.change_mode(next)
-	var title_view := next == Mode.TITLE or (next == Mode.NETWORK and _panel_from == Mode.TITLE) \
+	var title_view := next in [Mode.TITLE, Mode.FRIENDS] or (next == Mode.NETWORK and _panel_from == Mode.TITLE) \
 			or (next in [Mode.SETTINGS, Mode.HUD_EDIT] and _settings_from == Mode.TITLE)
 	if title_view:
 		_title_camera.make_current()
@@ -219,6 +233,7 @@ func change_mode(next: Mode) -> void:
 	if hands:
 		hands.visible = not title_view and runner.hp > 0
 	front.visible = next == Mode.TITLE
+	party.visible = next in [Mode.FRIENDS, Mode.STANDINGS]
 	duel.visible = next == Mode.NETWORK
 	armory.visible = next == Mode.ARMORY
 	editor.visible = next == Mode.HUD_EDIT
@@ -287,6 +302,10 @@ func _menu_choice(action: String) -> void:
 	match action:
 		"settings": open_settings()
 		"exit": _request_exit()
+		"friends": open_friends()
+		"duel":
+			reset()
+			open_match_panel()
 		"teams": open_team_panel()
 		"roam": reset()
 		"bot": begin_bot()
@@ -294,13 +313,15 @@ func _menu_choice(action: String) -> void:
 
 func return_to_title() -> void:
 	_cancel_search()
-	if online or connecting:
+	if online or connecting or friends:
 		arena.leave()
 		_clear_match()
 	front.begin()
 	reset(Mode.TITLE)
 
 func _input(event: InputEvent) -> void:
+	if friends and _friend_controls(event):
+		return
 	if mode == Mode.TITLE:
 		if event is InputEventKey and event.pressed and not event.echo and KEY_F1 in [event.keycode, event.physical_keycode]:
 			open_settings()
@@ -361,9 +382,12 @@ func _input(event: InputEvent) -> void:
 			open_settings()
 			return
 		if hud.teams_button.has_point(event.position):
-			open_team_panel()
+			if friends:
+				standings()
+			else:
+				open_team_panel()
 			return
-		if not bot_mode and hud.bot_button.has_point(event.position):
+		if not bot_mode and not friends and hud.bot_button.has_point(event.position):
 			begin_bot()
 			return
 		if hud.network_button.has_point(event.position):
@@ -397,7 +421,9 @@ func _focus_lost() -> void:
 		super._focus_lost()
 
 func navigate_back() -> void:
-	if mode == Mode.TITLE and front.modes:
+	if mode in [Mode.FRIENDS, Mode.STANDINGS]:
+		party.back(mode == Mode.STANDINGS)
+	elif mode == Mode.TITLE and front.modes:
 		front.begin()
 	elif mode == Mode.SETTINGS:
 		_close_settings()
@@ -526,6 +552,114 @@ func _clear_feedback() -> void:
 	hit_time = 0
 	_headshot_ticks = 0
 
+func open_friends() -> void:
+	if online or connecting:
+		return
+	friends = true
+	party.entry(not automated and DisplayServer.get_name() != "headless")
+	change_mode(Mode.FRIENDS)
+
+func _find_friends(nick: String) -> void:
+	if not friends or connecting or not arena.room_state.is_empty():
+		return
+	_nick = nick
+	connecting = true
+	_finding_side = FRIEND_SEARCH
+	party.wait_for("Поиск сервера…")
+	if automated or _explicit_host:
+		_room_found(server_address, server_port)
+	else:
+		_lobby.locate(server_address, server_port)
+
+func _join_friends(host: String, port: int) -> void:
+	server_address = host
+	server_port = port
+	connecting = true
+	party.wait_for("Подключение к серверу…")
+	if arena.join_friends(host, port, _nick) != OK:
+		_lost("SERVER UNAVAILABLE")
+
+func _room_action(what: String, args: Dictionary) -> void:
+	if not friends:
+		return
+	match what:
+		"leave":
+			leave_friends()
+		"close":
+			if mode == Mode.STANDINGS:
+				change_mode(_board_from)
+		_:
+			if not arena.room_action(what, args):
+				party.notice("Проверьте правила матча")
+
+func leave_friends() -> void:
+	arena.leave()
+	_clear_match()
+	front.begin(true)
+	reset(Mode.TITLE)
+
+func standings() -> void:
+	if friends and online and mode in [Mode.PLAY, Mode.PAUSE]:
+		_board_from = mode
+		party.show_room(arena.room_state, true)
+		change_mode(Mode.STANDINGS)
+
+func _room_updated(state: Dictionary) -> void:
+	if not friends:
+		return
+	if state.phase == PartyRules.LIVE:
+		if online:
+			if mode == Mode.STANDINGS:
+				party.show_room(state, true)
+			hud.queue_redraw()
+			return
+		local_team = arena._team
+		connecting = true
+	elif online:
+		_clear_round()
+		reset(Mode.FRIENDS)
+	else:
+		connecting = false
+	party.show_room(state, false)
+	if mode != Mode.FRIENDS:
+		change_mode(Mode.FRIENDS)
+	if state.phase == PartyRules.COUNTDOWN and state.rules.mode == PartyRules.TEAMS:
+		Operator.prepare_teams()
+
+func _room_failed(reason: String) -> void:
+	var retry := _retry_default and connecting and reason in ["NO CONNECTION", "SERVER TIMED OUT", "SERVER UNAVAILABLE"]
+	_clear_match()
+	friends = true
+	reset(Mode.FRIENDS)
+	if retry:
+		_save_address = true
+		_join_friends(DEFAULT_HOST, DEFAULT_PORT)
+		return
+	var errors := {"MATCH IN PROGRESS": "Матч уже идёт. Дождитесь лобби",
+			"LOBBY FULL": "В лобби нет мест", "VERSION MISMATCH": "Обновите игру и сервер",
+			"BAD NAME": "Проверьте ник", "SERVER DISCONNECTED": "Связь с сервером потеряна"}
+	party.entry(not automated and DisplayServer.get_name() != "headless", errors.get(reason, "Сервер недоступен. Проверьте Wi-Fi"))
+
+func _friend_controls(event: InputEvent) -> bool:
+	if mode in [Mode.FRIENDS, Mode.STANDINGS]:
+		if mode == Mode.STANDINGS and event is InputEventKey and event.pressed and not event.echo \
+				and KEY_TAB in [event.keycode, event.physical_keycode]:
+			_room_action("close", {})
+		else:
+			party.handle(event)
+		return true
+	if event is InputEventKey and event.pressed and not event.echo:
+		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		if code in [KEY_F3, KEY_F4]:
+			return true
+		if code == KEY_TAB and mode in [Mode.PAUSE, Mode.PLAY]:
+			standings()
+			return true
+		if code == KEY_G and mode in [Mode.PLAY, Mode.MAP]:
+			change_mode(Mode.MAP if mode == Mode.PLAY else Mode.PLAY)
+			return true
+	return false
+
 func open_match_panel() -> void:
 	if not online and not connecting:
 		_request_team(-1)
@@ -578,7 +712,10 @@ func _room_found(host: String, port: int) -> void:
 	_finding_side = -2
 	_retry_default = not automated and not _explicit_host and (host != DEFAULT_HOST or port != DEFAULT_PORT)
 	_save_address = true
-	begin_match(host, port, team)
+	if team == FRIEND_SEARCH:
+		_join_friends(host, port)
+	else:
+		begin_match(host, port, team)
 
 func begin_bot() -> void:
 	if bot_mode:
@@ -622,6 +759,9 @@ func _joined(slot: int) -> void:
 		local_slot = slot
 
 func _lost(reason: String) -> void:
+	if friends:
+		_room_failed(reason)
+		return
 	if not (online or connecting):
 		return
 	print("Deathmatch disconnected: ", reason)
@@ -643,6 +783,9 @@ func _lost(reason: String) -> void:
 			toast(message, 280)
 
 func leave_match() -> void:
+	if friends:
+		leave_friends()
+		return
 	if not (online or connecting):
 		return
 	arena.leave()
@@ -653,6 +796,15 @@ func leave_match() -> void:
 func _clear_match() -> void:
 	_cancel_search()
 	var was_online := online
+	var in_party := friends
+	friends = false
+	_clear_round()
+	if was_online and not in_party:
+		reset(mode if mode in [Mode.PLAY, Mode.NETWORK] else Mode.PAUSE)
+
+func _clear_round() -> void:
+	if mode == Mode.HUD_EDIT:
+		editor.cancel()
 	if bot_match:
 		bot_match.packet.disconnect(arena._receive)
 		bot_match.queue_free()
@@ -678,8 +830,6 @@ func _clear_match() -> void:
 	avatars.clear()
 	_steps.clear()
 	rival.clear()
-	if was_online:
-		reset(mode if mode in [Mode.PLAY, Mode.NETWORK] else Mode.PAUSE)
 	touch.queue_redraw()
 	hud.queue_redraw()
 
@@ -701,13 +851,16 @@ func _snapshot(states: Array) -> void:
 	if first:
 		online = true
 		_retry_default = false
-		if _save_address and mode == Mode.NETWORK:
+		if friends or (_save_address and mode == Mode.NETWORK):
 			change_mode(Mode.PLAY)
-		sound.team_mix = team_mode
+		sound.team_mix = team_mode or friends
 		connecting = false
 		combat.reset()
 		trails.reset()
-		if bot_mode:
+		if friends:
+			print("FRIENDS PLAY slot=", local_slot, " roster=", peers.size())
+			toast("Таблица по нажатию на счёт" if mobile else "Tab    Таблица       G    Карта", 119)
+		elif bot_mode:
 			print("Practice duel ready / VS BOT")
 		elif team_mode:
 			print("Teams joined ", TEAM_NAMES[local_team], " slot=", local_slot, " roster=", peers.size())
@@ -720,14 +873,28 @@ func _snapshot(states: Array) -> void:
 			config.set_value("match", "port", server_port)
 			config.save(ADDRESS_FILE)
 		_save_address = false
-	if not team_mode:
+	if friends:
+		var active := 0
+		rival_kills = 0
+		for state: Dictionary in states:
+			active |= 1 << state.slot
+			if state.slot != local_slot:
+				rival_kills = maxi(rival_kills, state.kills)
+		if avatars.size() >= states.size():
+			for slot: int in avatars.keys():
+				if not (active & (1 << slot)):
+					avatars[slot].clear()
+					avatars[slot].queue_free()
+					avatars.erase(slot)
+					_steps.erase(slot)
+	elif not team_mode:
 		if had_opponent and peers.size() < 2:
 			rival.clear()
 			avatars.clear()
 			_steps.clear()
 			rival_kills = 0
 			toast("Соперник вышел", 125)
-	if not first and current.kills > kills and _headshot_ticks == 0:
+	if not friends and not first and current.kills > kills and _headshot_ticks == 0:
 		toast("Противник убит    +1", 65)
 	kills = current.kills
 	deaths = current.deaths
@@ -793,7 +960,7 @@ func _sync_remote(state: Dictionary) -> void:
 	var slot: int = state.slot
 	if not avatars.has(slot):
 		var model: Operator = rival
-		if team_mode:
+		if team_mode or friends:
 			model = Operator.new()
 			model.name = "Operator%d" % slot
 			add_child(model)
@@ -805,8 +972,8 @@ func _sync_remote(state: Dictionary) -> void:
 	var actor := avatars[slot]
 	var track := _steps[slot]
 	var audible: bool = state.hp > 0 and not sound.muted
-	if audible and team_mode:
-		var distance := 16.0 if state.team == local_team else 30.0
+	if audible and (team_mode or friends):
+		var distance := 16.0 if team_mode and state.team == local_team else 30.0
 		audible = runner.position.distance_squared_to(state.position) < distance * distance
 	if actor.life != state.life or not audible:
 		track.reset()
@@ -814,7 +981,7 @@ func _sync_remote(state: Dictionary) -> void:
 		track.sample(ArenaLink.Wire.STATE_TICKS / ArenaLink.Wire.HZ, state.position, state.velocity,
 				state.grounded, state.crouched, sound, true)
 	actor.sync(state, local_team)
-	if not team_mode:
+	if not team_mode and not friends:
 		rival_kills = state.kills
 
 func discharge() -> void:
@@ -860,7 +1027,7 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 		sound.gun(weapon, origin, gain_db)
 	if muzzle.distance_to(origin) > 2.5:
 		muzzle = origin
-	trails.launch(muzzle, origin, ends, weapon, own, runner.camera.global_position if team_mode else Vector3.INF)
+	trails.launch(muzzle, origin, ends, weapon, own, runner.camera.global_position if team_mode or friends else Vector3.INF)
 
 func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false, shield := 0) -> void:
 	if not online:
@@ -880,6 +1047,9 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 			var label := Ballistics.weapon_name(gun) if Ballistics.valid_weapon(gun) else "HIT"
 			var part := "В голову" if zone == HitZones.HEAD else ("В ноги" if zone == HitZones.LEGS else "В корпус")
 			defeat_detail = "%s     %s с %d м" % [label, part, roundi(to_source.length())]
+			if friends:
+				var killer: String = PartyRules.by_slot(arena.room_state, attacker).get("name", "")
+				defeat_detail = "%s    %s    %d м" % [killer, label, roundi(to_source.length())]
 			hud.queue_redraw()
 		sound.play("hurt")
 	elif attacker == local_slot:
@@ -891,6 +1061,9 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		if zone == HitZones.HEAD and lethal:
 			_headshot_ticks = 60
 			toast("В голову    +1", 75)
+		if lethal and friends:
+			var nick: String = PartyRules.by_slot(arena.room_state, victim).get("name", "")
+			toast(("В голову    " if zone == HitZones.HEAD else "Убит    ") + nick + "    +1", 75)
 		combat.hits += 1
 		var target: Operator = avatars.get(victim, rival)
 		target.hit()

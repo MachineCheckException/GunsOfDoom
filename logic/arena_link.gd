@@ -7,10 +7,14 @@ const Wire = preload("res://logic/net_wire.gd")
 const Meter = preload("res://logic/net_meter.gd")
 const Frame = preload("res://logic/net_frame.gd")
 const InputWindow = preload("res://logic/net_input.gd")
+const RoomWire = preload("res://logic/party_wire.gd")
+const Rules = preload("res://logic/party_rules.gd")
 const JOIN_TIMEOUT := 4000
 const IDLE_TIMEOUT := 6000
 const PREDICTIONS := 160
 
+signal room_updated(state: Dictionary)
+signal room_notice(message: String)
 signal joined(slot: int)
 signal lost(reason: String)
 signal snapshot(players: Array)
@@ -25,6 +29,11 @@ var _meter := Meter.new()
 var _slot := -1
 var _team := -1
 var team_scores: Array[int] = [0, 0]
+var room_state := {}
+var _nickname := ""
+var _member := 0
+var _room_assembly := Frame.Assembly.new()
+var _next_ping := 0
 var _sent_hello := false
 var _packed := false
 var aim_enabled := false
@@ -65,6 +74,26 @@ func join_server(host: String, port: int = 31820, team := -1) -> Error:
 	_last_receive = Time.get_ticks_msec()
 	return OK
 
+func join_friends(host: String, port: int, nick: String) -> Error:
+	var clean := Rules.clean(nick)
+	if clean.is_empty():
+		return ERR_INVALID_PARAMETER
+	var result := join_server(host, port)
+	if result == OK:
+		_nickname = clean
+	return result
+
+func room_action(what: String, args: Dictionary = {}) -> bool:
+	if not _peer or _member == 0 or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return false
+	var packet := RoomWire.action(what, args, room_state)
+	if packet.is_empty():
+		return false
+	Wire.send(_peer, 1, packet)
+	_meter.outgoing += packet.size()
+	_peer.host.flush()
+	return true
+
 func _exit_tree() -> void:
 	leave()
 
@@ -75,6 +104,11 @@ func leave() -> void:
 			_peer.host.flush()
 		_peer.close()
 		_peer = null
+	_nickname = ""
+	_member = 0
+	_next_ping = 0
+	room_state = {}
+	_room_assembly = Frame.Assembly.new()
 	_slot = -1
 	_meter = Meter.new()
 	_team = -1
@@ -111,33 +145,95 @@ func _physics_process(_delta: float) -> void:
 		return
 	link.poll()
 	if link.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
-		_fail("SERVER DISCONNECTED" if _slot >= 0 else "NO CONNECTION")
+		_fail("SERVER DISCONNECTED" if _slot >= 0 or _member else "NO CONNECTION")
 		return
 	if not _sent_hello and link.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_sent_hello = true
 		Wire.tune(link.get_peer(1))
-		Wire.send(link, 1, Wire.hello(_team))
-		Wire.send(link, 1, Wire.options())
-		Wire.send(link, 1, Wire.aim_option())
+		if not _nickname.is_empty():
+			Wire.send(link, 1, RoomWire.join(_nickname))
+		else:
+			Wire.send(link, 1, Wire.hello(_team))
+			Wire.send(link, 1, Wire.options())
+			Wire.send(link, 1, Wire.aim_option())
 	while link == _peer and link.get_available_packet_count() > 0:
 		var sender := link.get_packet_peer()
 		var data := link.get_packet()
 		if sender == 1 and not data.is_empty():
 			_meter.incoming += data.size()
 			_receive(data)
-	if link == _peer and Time.get_ticks_msec() - _last_receive > (JOIN_TIMEOUT if _slot < 0 else IDLE_TIMEOUT):
+	var now := Time.get_ticks_msec()
+	if link != _peer:
+		return
+	if now - _last_receive > (JOIN_TIMEOUT if _slot < 0 and not _member else IDLE_TIMEOUT):
 		_fail("SERVER TIMED OUT")
+	elif _member and now >= _next_ping:
+		_next_ping = now + 1000
+		Wire.send(link, 1, Wire.packet(RoomWire.Kind.PING, 1))
+
+func _room_packet(data: PackedByteArray) -> void:
+	match data[0]:
+		RoomWire.ErrorCode.BUSY: _fail("MATCH IN PROGRESS")
+		RoomWire.ErrorCode.FULL: _fail("LOBBY FULL")
+		RoomWire.ErrorCode.VERSION: _fail("VERSION MISMATCH")
+		RoomWire.ErrorCode.BAD_NAME: _fail("BAD NAME")
+		RoomWire.Kind.ADMIT:
+			if not _member and data.size() == 2 and data[1] > 0 and data[1] <= Wire.TEAM_SLOTS:
+				_member = data[1]
+				_packed = true
+				aim_enabled = true
+				_last_receive = Time.get_ticks_msec()
+		RoomWire.Kind.PING:
+			if _member and data.size() == 1:
+				_last_receive = Time.get_ticks_msec()
+		RoomWire.Kind.NOTICE:
+			if _member and data.size() > 1 and data.size() <= 1 + RoomWire.MAX_TEXT:
+				room_notice.emit(data.slice(1).get_string_from_utf8())
+		RoomWire.Kind.ROOM, RoomWire.Kind.PIECE:
+			var last: int = room_state.get("tick", -1)
+			if data[0] == RoomWire.Kind.PIECE:
+				data = _room_assembly.accept(data, last, RoomWire.Kind.PIECE, RoomWire.Kind.ROOM)
+			if not _member or data.size() < RoomWire.HEADER or data.decode_u32(1) <= last:
+				return
+			var state := RoomWire.state(data, _member)
+			if state.is_empty():
+				return
+			var starting: bool = state.phase == Rules.LIVE and (room_state.get("phase") != Rules.LIVE \
+					or state.round_id != room_state.get("round_id"))
+			_last_receive = Time.get_ticks_msec()
+			room_state = state
+			if starting:
+				_slot = Rules.player(state, _member).slot
+				_team = -1 if state.rules.mode == Rules.FFA else Wire.side(_slot)
+				_server_tick = maxi(0, state.start_tick - 1)
+				_assembly = Frame.Assembly.new()
+				_new_life(0)
+				_meter = Meter.new()
+				team_scores.fill(0)
+			elif state.phase != Rules.LIVE:
+				_slot = -1
+				_team = -1
+			room_updated.emit(state)
+			if starting and _slot >= 0:
+				joined.emit(_slot)
 
 func _receive(data: PackedByteArray) -> void:
 	if data.is_empty():
 		return
+	if not _nickname.is_empty():
+		if data[0] >= RoomWire.Kind.JOIN:
+			_room_packet(data)
+			return
+		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.SHOT,
+				Wire.Kind.HURT, Wire.Kind.EVENTS, Wire.Kind.RECEIPT]:
+			return
 	if data[0] == Wire.Kind.EVENTS:
-		if _slot >= 0 and _team >= 0:
+		if _slot >= 0 and (_team >= 0 or _member):
 			for event in Wire.events(data):
 				_dispatch(event)
 		return
 	if data[0] == Wire.Kind.PART:
-		if _slot >= 0 and _team >= 0:
+		if _slot >= 0 and (_team >= 0 or _member):
 			var full := _assembly.accept(data, _server_tick)
 			if not full.is_empty():
 				_dispatch(full)
@@ -145,7 +241,7 @@ func _receive(data: PackedByteArray) -> void:
 	_dispatch(data)
 
 func _dispatch(data: PackedByteArray) -> void:
-	var limit := Wire.TEAM_SLOTS if _team >= 0 else 2
+	var limit := Wire.TEAM_SLOTS if _team >= 0 or _member else 2
 	match data[0]:
 		Wire.Kind.OPTIONS:
 			if _slot >= 0 and Wire.supports_packed(data):
@@ -169,7 +265,12 @@ func _dispatch(data: PackedByteArray) -> void:
 		Wire.Kind.STATE, Wire.Kind.FRAME:
 			if _slot < 0 or data.size() < 5 or data.decode_u32(1) <= _server_tick:
 				return
-			var roster := Frame.players(data) if data[0] == Wire.Kind.FRAME else Wire.players(data)
+			var party := _member > 0
+			var roster := Frame.players(data, party) if data[0] == Wire.Kind.FRAME else Wire.players(data, party)
+			if party and _team < 0:
+				# FFA uses the same slot width, with no allied side.
+				for remote: Dictionary in roster:
+					remote.team = -1
 			for state: Dictionary in roster:
 				if state.slot == _slot and state.team == _team and not state.bot:
 					if _team >= 0:

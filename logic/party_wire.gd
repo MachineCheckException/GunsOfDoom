@@ -1,0 +1,182 @@
+extends RefCounted
+## Low-rate room traffic stays out of the 35 Hz motion stream. Reliable
+## fragments have their own tag and assembly so a roster can't evict a frame.
+const Wire = preload("res://logic/net_wire.gd")
+const Frame = preload("res://logic/net_frame.gd")
+const Rules = preload("res://logic/party_rules.gd")
+enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING }
+enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME }
+const VERSION := 1
+const COMMANDS := ["config", "team", "ready", "start", "again", "lobby"]
+const MAX_NICK_BYTES := 2 * Rules.MAX_NAME
+const MAX_TEXT := 144
+const HEADER := 36
+const ROW := 13
+const READY := 64
+const LEFT := 128
+
+static func join(nick: String) -> PackedByteArray:
+	var data := Wire.packet(Kind.JOIN, 7)
+	data.encode_u32(1, Wire.MAGIC)
+	data[5] = Wire.REVISION
+	data[6] = VERSION
+	data.append_array(Rules.clean(nick).to_utf8_buffer())
+	return data
+
+static func nickname(data: PackedByteArray) -> String:
+	if data.size() < 8 or data.size() > 7 + MAX_NICK_BYTES or data[0] != Kind.JOIN \
+			or data.decode_u32(1) != Wire.MAGIC or data[5] != Wire.REVISION or data[6] != VERSION:
+		return ""
+	return _name(data.slice(7))
+
+static func _name(raw: PackedByteArray) -> String:
+	var text := Rules.clean(raw.get_string_from_utf8())
+	return text if text.to_utf8_buffer() == raw else ""
+
+static func notice(text: String) -> PackedByteArray:
+	var data := Wire.packet(Kind.NOTICE, 1)
+	data.append_array(text.left(MAX_TEXT / 2).to_utf8_buffer())
+	return data
+
+static func _put_rules(data: PackedByteArray, at: int, r: Dictionary) -> void:
+	data[at] = r.mode
+	data[at + 1] = r.size
+	data[at + 2] = int(r.bots)
+	data[at + 3] = r.minutes
+	data[at + 4] = r.limit
+	data[at + 5] = Rules.CASH.find(r.cash)
+
+static func _rules(data: PackedByteArray, at: int) -> Dictionary:
+	if data[at + 2] > 1 or data[at + 5] >= Rules.CASH.size():
+		return {}
+	var r := {"mode": data[at], "size": data[at + 1], "bots": bool(data[at + 2]),
+			"minutes": data[at + 3], "limit": data[at + 4], "cash": Rules.CASH[data[at + 5]]}
+	return r if Rules.valid(r) else {}
+
+static func action(what: String, args: Dictionary, state: Dictionary) -> PackedByteArray:
+	var index := COMMANDS.find(what)
+	if index < 0 or state.is_empty():
+		return PackedByteArray()
+	var data := Wire.packet(Kind.ACTION, 7)
+	data.encode_u32(1, state.round_id)
+	data[5] = state.phase
+	data[6] = index
+	match what:
+		"config":
+			if not Rules.valid(args):
+				return PackedByteArray()
+			data.resize(13)
+			_put_rules(data, 7, args)
+		"team":
+			if args.get("team") not in [0, 1]:
+				return PackedByteArray()
+			data.append(args.team)
+		"ready":
+			if not (args.get("ready") is bool):
+				return PackedByteArray()
+			data.append(int(args.ready))
+	return data
+
+static func request(data: PackedByteArray, round_id: int, phase: int) -> Dictionary:
+	if data.size() < 7 or data[0] != Kind.ACTION or data.decode_u32(1) != round_id \
+			or data[5] != phase or data[6] >= COMMANDS.size():
+		return {}
+	var what: String = COMMANDS[data[6]]
+	var args := {}
+	match what:
+		"config":
+			if data.size() != 13:
+				return {}
+			args = _rules(data, 7)
+			if args.is_empty():
+				return {}
+		"team", "ready":
+			if data.size() != 8 or data[7] > 1:
+				return {}
+			args = {"team": data[7]} if what == "team" else {"ready": bool(data[7])}
+		_:
+			if data.size() != 7:
+				return {}
+	return {"what": what, "args": args}
+
+static func packets(state: Dictionary) -> Array[PackedByteArray]:
+	var hint: PackedByteArray = state.hint.left(MAX_TEXT / 2).to_utf8_buffer()
+	var data := Wire.packet(Kind.ROOM, HEADER)
+	data.encode_u32(1, state.tick)
+	data.encode_u32(5, state.round_id)
+	data.encode_u32(9, state.start_tick)
+	data[13] = state.phase
+	data[14] = state.host
+	data.encode_u16(15, state.seconds)
+	data.encode_u32(17, state.red)
+	data.encode_u32(21, state.yellow)
+	data[25] = state.winner + 1
+	data[26] = state.reason
+	data[27] = int(state.can_start)
+	_put_rules(data, 28, state.rules)
+	data[34] = hint.size()
+	data[35] = state.players.size()
+	data.append_array(hint)
+	for p: Dictionary in state.players:
+		var at := data.size()
+		var nick: PackedByteArray = p.name.to_utf8_buffer()
+		data.resize(at + ROW)
+		data[at] = p.slot
+		data[at + 1] = p.id
+		data[at + 2] = nick.size() | (READY if p.ready else 0) | (LEFT if p.get("left", false) else 0)
+		data.encode_u16(at + 3, mini(p.kills, 65535))
+		data.encode_u16(at + 5, mini(p.deaths, 65535))
+		data.encode_u16(at + 7, mini(p.assists, 65535))
+		data.encode_u32(at + 9, p.damage)
+		data.append_array(nick)
+	return Frame.packets(data, Kind.PIECE)
+
+static func state(data: PackedByteArray, you: int) -> Dictionary:
+	if data.size() < HEADER or data[0] != Kind.ROOM or data.size() > Wire.TEAM_STATE_BYTES \
+			or data[13] > Rules.RESULTS or data[14] < 1 or data[14] > Wire.TEAM_SLOTS \
+			or data[26] > Rules.LEFT or data[27] > 1 or data[34] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
+		return {}
+	var r := _rules(data, 28)
+	var count := data[35]
+	var at := HEADER + data[34]
+	if r.is_empty() or count < 1 or count > Rules.capacity(r) or at + count * (ROW + 1) > data.size():
+		return {}
+	var phase := data[13]
+	var winner := data[25] - 1
+	var ffa: bool = r.mode == Rules.FFA
+	if winner >= (r.size if ffa else 2) or (phase != Rules.RESULTS and (winner >= 0 or data[26] != Rules.NONE)):
+		return {}
+	var entries: Array[Dictionary] = []
+	var slots := 0
+	var ids := 0
+	var connected := 0
+	for i in count:
+		if at + ROW >= data.size():
+			return {}
+		var slot := data[at]
+		var id := data[at + 1]
+		var size := data[at + 2] & 63
+		var left := bool(data[at + 2] & LEFT)
+		if slot >= Wire.TEAM_SLOTS or (slots & (1 << slot)) or id > Wire.TEAM_SLOTS \
+				or (id and (ids & (1 << id))) or (not id and not r.bots) \
+				or (left and phase != Rules.RESULTS) or (ffa and slot >= r.size) \
+				or size == 0 or size > MAX_NICK_BYTES or at + ROW + size > data.size():
+			return {}
+		var nick := _name(data.slice(at + ROW, at + ROW + size))
+		if nick.is_empty():
+			return {}
+		slots |= 1 << slot
+		ids |= 1 << id
+		if not left:
+			connected |= 1 << id
+		entries.append({"id": id, "slot": slot, "name": nick, "ready": bool(data[at + 2] & READY),
+				"left": left, "kills": data.decode_u16(at + 3), "deaths": data.decode_u16(at + 5),
+				"assists": data.decode_u16(at + 7), "damage": data.decode_u32(at + 9)})
+		at += ROW + size
+	if at != data.size() or not (connected & (1 << you)) or not (connected & (1 << data[14])):
+		return {}
+	return {"you": you, "tick": data.decode_u32(1), "round_id": data.decode_u32(5), "start_tick": data.decode_u32(9),
+			"phase": phase, "host": data[14], "seconds": data.decode_u16(15),
+			"red": data.decode_u32(17), "yellow": data.decode_u32(21), "winner": winner,
+			"reason": data[26], "can_start": bool(data[27]), "rules": r, "players": entries,
+			"hint": data.slice(HEADER, HEADER + data[34]).get_string_from_utf8()}

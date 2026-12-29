@@ -38,6 +38,14 @@ run_check --headless --fixed-fps 70 --script res://tests/graphics.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/graphics.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_editor.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/lan_room.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/party_wire.gd
+run_check --headless --fixed-fps 70 --script res://tests/party_match.gd
+run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
+run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd
+for test in party_name party_lobby party_board party_client; do
+    run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --mute
+    run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --touch --mute
+done
 run_check --headless --fixed-fps 70 --script res://tests/dust.gd
 run_check --headless --fixed-fps 70 --script res://tests/flight.gd
 run_check --headless --fixed-fps 70 --script res://tests/steps.gd
@@ -98,7 +106,7 @@ if [ "${1:-}" = "--photos" ]; then
         --script res://tests/dust.gd -- --photos "$PWD/build/frames"
     run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
         --script res://tests/touch.gd -- --touch --mute --photos "$PWD/build/frames"
-    for test in client shooting bot team_ui team_client hud_perf settings; do
+    for test in client shooting bot team_ui team_client hud_perf settings party_client; do
         run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
             --script "res://tests/$test.gd" -- --touch --mute --photos "$PWD/build/frames"
     done

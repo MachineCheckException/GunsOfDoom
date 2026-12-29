@@ -274,6 +274,9 @@ func _snapshot(active: Array) -> void:
 func _broadcast(data: PackedByteArray, reliable := true) -> void:
 	outgoing.emit(data, reliable)
 
+func _record_damage(_attacker: Fighter, _victim: Fighter, _amount: int) -> void:
+	pass
+
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	victim.body.hp = 0
 	victim.body.lose_loadout()
@@ -342,6 +345,7 @@ func _fire(f: Fighter, active: Array) -> void:
 		var totals := damage[enemy]
 		var armor_before := enemy.body.armor
 		var amount := enemy.body.take_hit(totals.x + totals.y + totals.z)
+		_record_damage(f, enemy, amount)
 		var shield := 0
 		if armor_before > 0:
 			shield = Wire.SHIELD_HIT if enemy.body.armor > 0 else Wire.SHIELD_BROKEN
