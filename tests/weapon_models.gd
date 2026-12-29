@@ -29,7 +29,7 @@ func _models() -> void:
 	_check(Hands._pulse_parts[1].surface_get_array_index_len(0) == 564 * 3 and
 		Hands._pulse_parts[2].surface_get_array_index_len(0) == 216 * 3, "pulse cell and lug isolated")
 	pulse.free()
-	for id in [3, 4, Ballistics.PISTOL]:
+	for id in [3, 4, Ballistics.PISTOL, Ballistics.RIVET]:
 		var gun := hands._weapons[id - 1]
 		var frame := gun.find_child("*Frame", true, false) as MeshInstance3D
 		var cell := gun.find_child("*Magazine", true, false) as MeshInstance3D
@@ -39,6 +39,10 @@ func _models() -> void:
 		_check(absf(bounds.position.z - Hands.MUZZLES[id - 1].z) < 0.004, "flash aligned to barrel")
 		if id == Ballistics.PISTOL:
 			_check(bounds.size.z < 0.28 and cell.mesh.get_aabb().get_center().z > 0.0, "grip magazine")
+		elif id == Ballistics.RIVET:
+			var box := cell.mesh.get_aabb()
+			_check(bounds.size.z > 1.05 and bounds.end.y > 0.15, "heavy jacket and open optic")
+			_check(box.position.x < -0.12 and box.position.y < -0.20 and box.end.y > 0, "box and exposed feed")
 		else:
 			_check(bounds.size.z < 0.68 if id == 3 else bounds.size.z > 1.15 and bounds.end.y > 0.15,
 				"compact receiver or long optic")
@@ -76,6 +80,28 @@ func _pistol() -> void:
 	hands.pose(player, 1.0, 0)
 	_check(not hands._brass[0].visible and not hands._brass[1].visible, "spent cases retired")
 
+func _rivet() -> void:
+	player.weapon = Ballistics.RIVET
+	_check(player.ammo() == 100 and Ballistics.reload_duration(player.weapon) == 245, "100-round box, 3.5 s reload")
+	var cadence := Ballistics.cooldown_ticks(player.weapon, Ballistics.RAMP_MAX)
+	var pool := hands._brass.size()
+	var start := hands._round
+	for shot in pool:
+		var now := 2.0 + float(shot * cadence) / Wire.HZ
+		player.muzzle = 1.0
+		hands.pose(player, now, 0)
+		_check(hands._bursts[0].visible and hands._bursts[0].scale.x > 1, "heavy flash")
+		player.muzzle = 0.0
+		hands.pose(player, now + 0.025, 0)
+		var spent := hands._brass[(start + shot) % pool]
+		_check(spent.visible and hands._bolt.position.z > 0.040, "short firing stroke and ejection")
+		hands.pose(player, now + float(cadence) / Wire.HZ, 0)
+		_check(is_zero_approx(hands._bolt.position.z), "return before the next shot at full rate")
+	_check(hands._round == start, "reused brass pool")
+	hands.pose(player, 3.0, 0)
+	for spent in hands._brass:
+		_check(not spent.visible, "pooled case retired")
+
 func _cycle(id: int) -> void:
 	player.weapon = id
 	player.magazines[id - 1] = 4
@@ -112,11 +138,14 @@ func _cycle(id: int) -> void:
 				_check(hands._magazine.visible and hands._magazine.transform == Transform3D.IDENTITY, "seated")
 		if tick == roundi(total * 0.80):
 			_check(action > Hands.BOLT_TRAVEL[id - 1] * 0.97, "bolt or pump rearward")
+			if id == Ballistics.RIVET:
+				var handle: Vector3 = Hands.BOLT_GRIPS[id - 1] + Vector3.BACK * action
+				_check(wrist.distance_to(handle) < 0.002, "support hand follows charging handle")
 		if tick == ceili(total * 0.86):
 			_check(is_zero_approx(action), "latch closed")
 		if tick < total:
 			player.tick_reload(false)
-	_check(not hands._reloading and player.reload_ticks == 0 and player.ammo() == Ballistics.MAG_SIZE, "ready")
+	_check(not hands._reloading and player.reload_ticks == 0 and player.ammo() == Ballistics.capacity(id), "ready")
 	player.reload_ticks = total / 2
 	hands.pose(player, 0.0, 0, 0)
 	player.select(id % Ballistics.WEAPON_COUNT + 1, null)
@@ -132,7 +161,7 @@ func _remote() -> void:
 		"position": Vector3.ZERO, "velocity": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0}
 	for depth in [6.0, 55.0, 6.0]:
 		state.position = player.camera.to_global(Vector3(0, -1.6, -depth))
-		for id in [Ballistics.PISTOL, 1, 2, 3, 4, Ballistics.PISTOL, 1]:
+		for id in [Ballistics.PISTOL, 1, 2, 3, 4, Ballistics.RIVET, Ballistics.PISTOL, 1]:
 			state.weapon = id
 			state.tick += 2
 			state.life += 1
@@ -156,10 +185,15 @@ func _remote() -> void:
 				print(Ballistics.weapon_name(id), " distant arms and weapon: ", triangles, " triangles")
 				_check(held.mesh.get_surface_count() == 1 and triangles > 300 and triangles <= 900,
 					"compact arms and weapon")
+				if id == Ballistics.RIVET:
+					_check(held.mesh.get_aabb().position.z < -0.80, "retained distant muzzle")
 			else:
 				var action := actor._pump if id == 2 else actor._bolt
 				_check(action.position.z > 0.05, "remote action")
-				_check((actor._arm.mesh != actor._rifle_arms) == pistol, "two-handed grip selection")
+				if id == Ballistics.RIVET:
+					_check(actor._arm.mesh == actor._loader and actor._arm.get_blend_shape_value(Rival.Grip.PULLED) > 0.97, "left hand pulled bolt")
+				else:
+					_check((actor._arm.mesh != actor._rifle_arms) == pistol, "two-handed grip selection")
 			state.erase("reload_ticks")
 			state.tick += 2
 			actor.sync(state, 0)
@@ -170,6 +204,16 @@ func _remote() -> void:
 				actor.fire()
 				actor._process(2.0 / Wire.HZ)
 				_check(actor._flash.visible and (actor._compact or actor._bolt.position.z > 0.05), "pistol fire")
+			elif id == Ballistics.RIVET:
+				_check(actor._arm.mesh == actor._rifle_arms, "left arm returned to support")
+				actor.fire()
+				actor._process(2.0 / Wire.HZ)
+				_check(actor._flash.visible and (actor._compact or actor._bolt.position.z > 0.04), "remote RIVET fire")
+				if not actor._compact:
+					actor._action(0.48)
+					_check(actor._magazine.visible and actor._magazine.transform.is_equal_approx(
+						Hands.arriving_cell(id, 0.48)), "remote reloading the same box")
+					_check(actor._arm.get_blend_shape_value(Rival.Grip.INSERT) > 0.70, "remote left hand carries fresh box")
 	actor.free()
 
 func _drive() -> void:
@@ -183,10 +227,11 @@ func _drive() -> void:
 	player.camera.add_child(hands)
 	_models()
 	_pistol()
+	_rivet()
 	for id in range(1, Ballistics.WEAPON_COUNT + 1):
 		_cycle(id)
 	_remote()
 	await process_frame
 	if not failed:
-		print("PASS: five weapon rigs, animated reload phases, cancellation, muzzle alignment and remote LOD")
+		print("PASS: six weapon rigs, animated reload phases, cancellation, muzzle alignment and remote LOD")
 	quit(1 if failed else 0)

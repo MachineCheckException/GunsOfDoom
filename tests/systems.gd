@@ -42,7 +42,7 @@ func _physics_process(delta: float) -> bool:
 	var cmd := Command.new()
 	match phase:
 		0:
-			check(game.sound.clips.size() == game.sound.VOICES.size() and game.sound.STEPS.size() == 8 and game.sound.GUNS.size() == 5, "effects bank")
+			check(game.sound.clips.size() == game.sound.VOICES.size() and game.sound.STEPS.size() == 8 and game.sound.GUNS.size() == 6, "effects bank")
 			for key in ["pulse", "burst", "blast", "hit", "hurt", "bolt", "item", "hatch", "switch", "splash", "empty", "charge", "head", "release", "insert", "rack", "latch"]:
 				check(game.sound.clips.has(key), "missing effect " + key)
 			for shot: AudioStreamWAV in game.sound.GUNS:

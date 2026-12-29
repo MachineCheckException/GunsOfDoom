@@ -109,10 +109,11 @@ for resource in logic/touch_panel.gdc logic/runner.gdc logic/arena_link.gdc logi
     art/dust_ii/courtyards.res art/dust_ii/collision.res; do
     grep -Fxq "assets/$resource" "$stage/files" || fail "Missing $resource"
 done
-for gun in pulse scatter viper pike dart; do
+for gun in pulse scatter viper pike dart rivet; do
     grep -Fxq "assets/art/arsenal/$gun.glb.import" "$stage/files" || fail "Missing $gun model"
+    grep -Fxq "assets/art/ui/weapons/$gun.png.import" "$stage/files" || fail "Missing $gun shop icon"
 done
-for clip in pulse scatter viper pike dart land step_01 step_02 step_03 step_04 step_05 step_06 step_07 step_08; do
+for clip in pulse scatter viper pike dart rivet land step_01 step_02 step_03 step_04 step_05 step_06 step_07 step_08; do
     grep -Fxq "assets/art/effects/$clip.wav.import" "$stage/files" || fail "Missing $clip"
 done
 mv "$apk" "$dest"

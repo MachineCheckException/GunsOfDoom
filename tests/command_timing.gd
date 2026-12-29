@@ -6,6 +6,7 @@ const Link = preload("res://logic/arena_link.gd")
 const Command = preload("res://logic/controls.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const InputWindow = preload("res://logic/net_input.gd")
+const Guns = Match.Ballistics
 const DT := 1.0 / Wire.HZ
 var arena := Match.new()
 var writer := InputWindow.new()
@@ -107,6 +108,29 @@ func _pacing() -> void:
 	_advance(_write(walk))
 	_check(player.ack == sequence and player.body.velocity.x > 0, "instant movement after idle")
 
+func _rivet() -> void:
+	var body := player.body
+	body.credits = Guns.price(Guns.RIVET)
+	_check(body.purchase(Guns.RIVET), "RIVET purchase")
+	body.select(Guns.RIVET, arena._sound)
+	var neutral := Command.new()
+	for i in 22:
+		_advance(_write(neutral))
+	var first := fire_ticks.size()
+	_burst(Guns.RIVET, Guns.cooldown_ticks(Guns.RIVET, Guns.RAMP_MAX), 16, 18)
+	for i in range(first + 1, fire_ticks.size()):
+		var spin := mini(Guns.RAMP_MAX, (i - first - 1) * Guns.RAMP_STEP)
+		_check(fire_ticks[i] - fire_ticks[i-1] >= Guns.cooldown_ticks(Guns.RIVET, spin), "recovery skipped spin-up")
+	_check(body.spin == Guns.RAMP_MAX and body.ammo() == Guns.capacity(Guns.RIVET) - (fire_ticks.size() - first),
+			"spin and ammunition after lost packets")
+	# Held fire can leave recovered commands in the queue. Once the last
+	# shot has cooled and the spin is gone, idle heartbeats let it drain.
+	for i in InputWindow.REST_TICKS + 40:
+		var data := _write(neutral)
+		_check(body.spin == 0 or not data.is_empty(), "suppressed spin-down input")
+		_advance(data)
+	_check(body.spin == 0 and player.queue.is_empty(), "release drains spin (%d) and command backlog (%d)" % [body.spin, player.queue.size()])
+
 func _history() -> void:
 	var history := Match.HitHistory.new()
 	for tick in range(1, 40):
@@ -146,8 +170,9 @@ func _physics_process(_dt: float) -> bool:
 	for i in 5:
 		player.body.run_tick(Command.new(), DT, arena._sound)
 	_pacing()
+	_rivet()
 	_history()
 	if not failed:
-		print("PASS: fixed movement budget, stall recovery, weapon cooldown, idle wake and position history")
+		print("PASS: fixed movement budget, stall recovery, RIVET spin and ammunition, idle wake and position history")
 	quit(1 if failed else 0)
 	return false

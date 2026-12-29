@@ -9,9 +9,8 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
-# Shot timing and aim are predicted locally. Keep clients with the old
-# Pike cooldown and dispersion out even though the packet sizes match.
-const REVISION := 8
+# Both room types and the optional packed codec share the same inventory.
+const REVISION := 9
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
@@ -22,15 +21,17 @@ const VIEW_TICKS := 3
 const TEAM_SIZE := 30
 const TEAM_SLOTS := TEAM_SIZE * 2
 const INPUT_BYTES := 22
-const CREDITS_SHIFT := Runner.GEAR_BITS - 32
-const GEAR_HIGH_MASK := (1 << CREDITS_SHIFT) - 1
+const GEAR_BYTES := 10
+const CREDITS_SHIFT := Runner.GEAR_BITS - 48
 const SHIELD_HIT := 1
 const SHIELD_BROKEN := 2
-const PLAYER_BYTES := 58
+const PLAYER_BYTES := 50 + GEAR_BYTES
 const TEAM_STATE_BYTES := 5 + TEAM_SLOTS * PLAYER_BYTES + 8
 const MAX_REDUNDANCY := 3
 const THROTTLE_MS := 500
 const PACKET_LIMIT := 1180
+# A switch can retain the previous gun's cooldown until the bolt settles.
+static var _max_cooldown := maxi(Runner.SWAP_TICKS, Ballistics.FIRE_TICKS.max())
 
 # Short LAN sessions start with a very low RTT sample. A long reference
 # window can make a single frame of jitter throttle nearly all input for
@@ -179,29 +180,34 @@ static func receipt(request: PackedByteArray, granted: bool) -> PackedByteArray:
 	data[6] = int(granted)
 	return data
 
-# Both formats carry the same eight bytes. No signed 64-bit shift is
-# needed for wallets with their high bit set.
+# Six magazine counts take the first word. The upper 24 gear bits and
+# the 22-bit wallet follow. Decode all 24 wallet bits so nonzero padding
+# is rejected by valid_gear, not silently discarded.
 static func write_gear(data: PackedByteArray, offset: int, body: Runner) -> void:
 	var gear := body.gear()
 	data.encode_u32(offset, gear & 0xffffffff)
-	data.encode_u32(offset + 4, (gear >> 32) | (body.credits << CREDITS_SHIFT))
+	data.encode_u16(offset + 4, (gear >> 32) & 0xffff)
+	data.encode_u32(offset + 6, (gear >> 48) | (body.credits << CREDITS_SHIFT))
 
 static func read_gear(data: PackedByteArray, offset: int) -> int:
-	return data.decode_u32(offset) | ((data.decode_u32(offset + 4) & GEAR_HIGH_MASK) << 32)
+	return data.decode_u32(offset) | (data.decode_u16(offset + 4) << 32) | (data[offset + 6] << 48)
 
 static func read_credits(data: PackedByteArray, offset: int) -> int:
-	return data.decode_u32(offset + 4) >> CREDITS_SHIFT
+	return data.decode_u32(offset + 6) >> CREDITS_SHIFT
 
 static func valid_gear(gear: int, credits: int, weapon: int) -> bool:
 	if not Ballistics.valid_weapon(weapon) or gear < 0 or credits < 0 or credits > Ballistics.MAX_CREDITS:
 		return false
 	var owned := (gear >> Runner.OWNED_SHIFT) & Ballistics.ALL_WEAPONS
-	if (gear >> Runner.SHIELD_SHIFT) > Ballistics.MAX_SHIELD:
+	if ((gear >> Runner.TIMER_SHIFT) & 63) > _max_cooldown:
+		return false
+	if ((gear >> Runner.SHIELD_SHIFT) & 63) > Ballistics.MAX_SHIELD or (gear >> Runner.SPIN_SHIFT) > Ballistics.RAMP_MAX:
 		return false
 	if not (owned & Ballistics.STARTER_MASK) or not (owned & (1 << (weapon - 1))):
 		return false
 	for i in Ballistics.WEAPON_COUNT:
-		if ((gear >> (5 * i)) & 31) > Ballistics.MAG_SIZE:
+		var mask := 127 if i + 1 == Ballistics.RIVET else 31
+		if ((gear >> (5 * i)) & mask) > Ballistics.capacity(i + 1):
 			return false
 	return true
 

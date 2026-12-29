@@ -204,6 +204,57 @@ func _reload(delta: float, upgraded: bool) -> void:
 	_check(moved and shots == 2 and busy == duration and actor.ammo() == Runner.Ballistics.MAG_SIZE - 1,
 			"failed to evade, refill and resume shooting")
 
+func _support(delta: float) -> void:
+	var count := [0, 0]
+	for f: Match.Fighter in arena.fighters.values():
+		if arena._bot_primary(f) == Runner.Ballistics.RIVET:
+			count[f.team] += 1
+	_check(count == [5, 5], "covering wave on both sides")
+	var slot := Wire.TEAM_SIZE - 1
+	var fighter := arena.fighters[-1 - slot]
+	var gunner := fighter.body
+	var brain := arena._brains[slot]
+	var target := bodies[Wire.TEAM_SIZE]
+	var enemies: Array[Runner] = [target]
+	var allies: Array[Runner] = [gunner]
+	var cmd := arena._commands[slot]
+	_loadout(gunner, false)
+	gunner.credits = 399
+	arena._move(fighter, delta)
+	_check(gunner.credits == 399 and gunner.weapon == Runner.Ballistics.PISTOL, "saving for a box gun")
+	gunner.credits += 1
+	arena._move(fighter, delta)
+	_check(gunner.weapon == Runner.Ballistics.RIVET and gunner.credits == 0 and gunner.ammo() == 100,
+		"earned purchase, no bot grant")
+	gunner.reset(Marks.feet(12))
+	gunner.yaw = -PI / 2
+	target.reset(gunner.position + Vector3.FORWARD * 14)
+	brain.reset(slot)
+	var shots: Array[int] = []
+	for tick in 220:
+		brain.decide(gunner, enemies, allies, delta, cmd)
+		gunner.run_tick(cmd, delta, arena._sound)
+		if not cmd.shoot:
+			continue
+		_check(gunner.can_fire() and gunner.aim_blend == 1.0, "aimed gunner before burst")
+		if not shots.is_empty() and tick - shots.back() > 25:
+			break
+		shots.append(tick)
+		gunner.kick_weapon()
+	_check(shots.size() >= 8 and shots.size() <= 12, "suppressive burst %s" % [shots])
+	if shots.size() >= 8:
+		# The pilot may wait a tick to line up the target again.
+		var fastest := 100
+		for i in range(1, shots.size()):
+			fastest = mini(fastest, shots[i] - shots[i - 1])
+		_check(shots[1] - shots[0] >= 8 and fastest == 5, "support bot spins up %s" % [shots])
+	enemies.clear()
+	brain.decide(gunner, enemies, allies, delta, cmd)
+	_check(not cmd.aim and not cmd.shoot, "pooled command released aim when target disappeared")
+	arena._die(fighter, null)
+	_check(gunner.weapon == Runner.Ballistics.PISTOL and gunner.spin == 0 and not gunner.has_weapon(Runner.Ballistics.RIVET),
+		"covering bot pays again next life")
+
 func _physics_process(delta: float) -> bool:
 	if arena.get_physics_process_delta_time() <= 0:
 		return false
@@ -217,7 +268,8 @@ func _physics_process(delta: float) -> bool:
 	_weapons(delta)
 	_reload(delta, false)
 	_reload(delta, true)
+	_support(delta)
 	if failures == 0:
-		print("PASS squads: waves, hearing, sight, muzzle safety, flanking, weapon choice, bursts and reloads")
+		print("PASS squads: waves, hearing, sight, muzzle safety, flanking, weapon choice, RIVET support, bursts and reloads")
 	quit(1 if failures else 0)
 	return false

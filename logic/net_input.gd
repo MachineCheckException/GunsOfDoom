@@ -7,11 +7,11 @@ const Wire = preload("res://logic/net_wire.gd")
 const Frame = preload("res://logic/net_frame.gd")
 const WINDOW := 6
 const HEADER := 14
-# Store the sidearm bit separately in memory. It travels in the age tag,
+# Store the third weapon bit separately. It travels in every age tag,
 # so a full sample still costs ten bytes and a repeated one costs one.
 const STRIDE := 10
 const MAX_BYTES := HEADER + STRIDE * WINDOW
-const PISTOL := 32
+const WEAPON_HIGH := 32
 const AGE_MASK := 31
 const SAME_MOVE := 64
 const SAME_VIEW := 128
@@ -36,13 +36,13 @@ func clear() -> void:
 
 func push(cmd: Command, body: Runner, tick: int, allow_aim := false) -> bool:
 	var flags := Wire.input_flags(cmd, body, allow_aim)
-	var pistol := PISTOL if body.weapon == Wire.Ballistics.PISTOL else 0
+	var high := WEAPON_HIGH if (body.weapon - 1) & 4 else 0
 	var move := cmd.move.limit_length()
 	var previous := ((_write + WINDOW - 1) % WINDOW) * STRIDE
 	# Don't invent a backlog of unsent ticks on wake-up. After half a second
 	# fully settled there is no motion or weapon recovery left to predict.
-	if _count and pistol == _controls[previous + 9] and flags == _controls[previous] and not cmd.shoot and not cmd.jump and not cmd.reload \
-			and move == Vector2.ZERO and cmd.look == Vector2.ZERO and body.cooldown == 0 and body.reload_ticks == 0 \
+	if _count and high == _controls[previous + 9] and flags == _controls[previous] and not cmd.shoot and not cmd.jump and not cmd.reload \
+			and move == Vector2.ZERO and cmd.look == Vector2.ZERO and body.cooldown == 0 and body.reload_ticks == 0 and body.spin == 0 \
 			and body.is_on_floor() and body.velocity.is_zero_approx():
 		_rest += 1
 		if _rest > REST_TICKS and (_rest - REST_TICKS) % HEARTBEAT:
@@ -51,7 +51,7 @@ func push(cmd: Command, body: Runner, tick: int, allow_aim := false) -> bool:
 		_rest = 0
 	var offset := _write * STRIDE
 	_controls[offset] = flags
-	_controls[offset + 9] = pistol
+	_controls[offset + 9] = high
 	_controls.encode_s16(offset + 1, roundi(move.x * UNIT))
 	_controls.encode_s16(offset + 3, roundi(move.y * UNIT))
 	_controls.encode_s16(offset + 5, roundi(body.yaw * Frame.YAW))
@@ -131,8 +131,8 @@ func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 			_controls[dst] = data[src]
 			_controls.encode_s32(dst + 1, data.decode_s32(src + 1))
 			src += 5
-		_controls[dst + 9] = tag & PISTOL
-		if _controls[dst + 9] and (_controls[dst] & 48):
+		_controls[dst + 9] = tag & WEAPON_HIGH
+		if not Wire.Ballistics.valid_weapon(_weapon_at(dst)):
 			return 0
 		if tag & SAME_VIEW:
 			_controls.encode_s32(dst + 5, _controls.decode_s32(dst - STRIDE + 5))
@@ -146,13 +146,18 @@ func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 func seen_tick(index: int) -> int:
 	return _ticks[index]
 
+func _weapon_at(at: int) -> int:
+	# SAME_MOVE reuses only the low two bits. A compressed SCATTER → RIVET
+	# switch differs solely in the current record's tag.
+	return 1 + ((_controls[at] >> 4) & 3) + (_controls[at + 9] >> 3)
+
 func command(index: int) -> Command:
 	var at := index * STRIDE
 	var flags := _controls[at]
 	var cmd := Command.new()
 	cmd.move = (Vector2(_controls.decode_s16(at + 1), _controls.decode_s16(at + 3)) / UNIT).limit_length()
 	cmd.look = Vector2(_controls.decode_s16(at + 5) / Frame.YAW, _controls.decode_s16(at + 7) / Frame.PITCH)
-	cmd.switch_to = Wire.Ballistics.PISTOL if _controls[at + 9] else 1 + ((flags >> 4) & 3)
+	cmd.switch_to = _weapon_at(at)
 	cmd.reload = bool(flags & 64)
 	cmd.aim = bool(flags & 128)
 	cmd.shoot = bool(flags & 1)

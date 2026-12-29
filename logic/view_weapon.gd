@@ -1,5 +1,5 @@
 extends Node3D
-## Rigid, camera-relative assemblies from models/arsenal.py, loadout.py and dart.py.
+## Rigid, camera-relative assemblies from the Blender generators in models/.
 ## All movement is driven by the gameplay tick so a local pause also freezes the rig.
 const Flash = preload("res://logic/muzzle.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
@@ -8,23 +8,28 @@ const SCATTER := preload("res://art/arsenal/scatter.glb")
 const VIPER := preload("res://art/arsenal/viper.glb")
 const PIKE := preload("res://art/arsenal/pike.glb")
 const DART := preload("res://art/arsenal/dart.glb")
-const GUNS := [PULSE, SCATTER, VIPER, PIKE, DART]
+const RIVET := preload("res://art/arsenal/rivet.glb")
+const GUNS := [PULSE, SCATTER, VIPER, PIKE, DART, RIVET]
 const MUZZLES := [Vector3(0, 0.002, -0.665), Vector3(0, 0.009, -0.665),
-	Vector3(0, 0.002, -0.448), Vector3(0, 0.005, -0.955), Vector3(0, 0.014, -0.191)]
+	Vector3(0, 0.002, -0.448), Vector3(0, 0.005, -0.955), Vector3(0, 0.014, -0.191),
+	Vector3(0, 0.006, -0.809)]
 # Camera-space rests for each sight. Viper's eye line passes through the
 # hood, while Pike's eyepiece is centred just before the scope takes over.
 const SIGHT_RESTS := [Vector3(0, -0.101, -0.390), Vector3(0, -0.101, -0.371),
-	Vector3(0, -0.077, -0.322), Vector3(0, -0.099, -0.235), Vector3(0, -0.075, -0.315)]
-const SIGHT_PITCH := [0.014, 0.010, -0.044, 0.0, 0.025]
+	Vector3(0, -0.077, -0.322), Vector3(0, -0.099, -0.235), Vector3(0, -0.075, -0.315),
+	Vector3(0, -0.117, -0.423)]
+const SIGHT_PITCH := [0.014, 0.010, -0.044, 0.0, 0.025, 0.005]
 const SCOPE_IN := Ballistics.SCOPE_IN
 const MAG_GRIPS := [Vector3(0, -0.119, -0.143), Vector3(0, -0.085, -0.115),
-	Vector3(0, -0.127, -0.142), Vector3(0, -0.103, -0.147), Vector3(0, -0.168, 0.046)]
+	Vector3(0, -0.127, -0.142), Vector3(0, -0.103, -0.147), Vector3(0, -0.168, 0.046),
+	Vector3(-0.049, -0.175, -0.151)]
 const HAND_STOP := Vector3(0, -0.062, -0.304)
 const PISTOL_GRIP := Vector3(0.009, -0.103, -0.014)
 const PISTOL_WRIST := Vector3(0.26, 0.018, 0.07)
 const BOLT_GRIPS := [Vector3(-0.083, 0.010, 0.079), HAND_STOP,
-	Vector3(-0.097, 0.010, -0.102), Vector3(-0.122, -0.015, -0.050), Vector3(-0.034, 0.018, 0.034)]
-const BOLT_TRAVEL := [0.072, 0.097, 0.081, 0.111, 0.052]
+	Vector3(-0.097, 0.010, -0.102), Vector3(-0.122, -0.015, -0.050), Vector3(-0.034, 0.018, 0.034),
+	Vector3(-0.108, 0.009, -0.044)]
+const BOLT_TRAVEL := [0.072, 0.097, 0.081, 0.111, 0.052, 0.095]
 const GRIP := preload("res://art/arsenal/grip.glb")
 const PAINT := preload("res://shaders/view_weapon.gdshader")
 
@@ -51,7 +56,7 @@ var _eject_at := -1.0
 var _port := Transform3D.IDENTITY
 var _carry := Vector3.ZERO
 var _ejecting := false
-var _dart_shot := -1.0
+var _shot_at := -1.0
 var _brass: Array[Brass] = []
 var _round := 0
 
@@ -59,6 +64,7 @@ class Brass extends MeshInstance3D:
 	var born := -1.0
 	var port: Transform3D
 	var flight: Vector3
+	var size := Vector3.ONE
 
 func _ready() -> void:
 	_rig = Node3D.new()
@@ -91,9 +97,10 @@ func _ready() -> void:
 		spent.top_level = true
 		_cases.append(spent)
 		_loading.append(_prop(shell))
-	# Two short flights can overlap at the sidearm's fastest cadence.
+	# One shared mesh. At full rate the pistol has up to two cases
+	# airborne at once, the Rivet up to six.
 	var brass := _casing_mesh(true)
-	for i in 2:
+	for i in 6:
 		var spent := Brass.new()
 		spent.mesh = brass
 		spent.material_override = _steel
@@ -180,7 +187,7 @@ func muzzle_position() -> Vector3:
 
 func _select(id: int) -> void:
 	_reset_action()
-	_dart_shot = -1.0
+	_shot_at = -1.0
 	_shown = id
 	for i in _weapons.size():
 		_weapons[i].visible = i + 1 == id
@@ -216,6 +223,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		_select(runner.weapon)
 	var twin := _shown == 2
 	var pistol := _shown == Ballistics.PISTOL
+	var heavy := _shown == Ballistics.RIVET
 	var progress := 0.0
 	if _shown == runner.weapon and runner.get("reload_ticks"):
 		progress = runner.reload_progress()
@@ -253,6 +261,9 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	elif pistol:
 		position += Vector3(-0.066, 0.087, 0.064)
 		rotation += Vector3(0.019 + 0.088 * kick, 0.064, -0.044)
+	elif heavy:
+		position += Vector3(-0.028, 0.016, -0.106)
+		rotation += Vector3(-0.008, -0.034, -0.031)
 	var blend = runner.get("aim_blend")
 	var aim := clampf(float(blend), 0.0, 1.0) if blend != null else 0.0
 	# The owner controls visibility on death. Hide only the meshes so the
@@ -260,19 +271,19 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	_rig.visible = _shown != 4 or aim < SCOPE_IN
 	if aim > 0.0:
 		_sight(aim, kick, stroke)
-	if pistol and runner.muzzle >= 0.99 and _light < 0.99:
-		_dart_shot = seconds
+	if (pistol or heavy) and runner.muzzle >= 0.99 and _light < 0.99:
+		_shot_at = seconds
 		_eject_brass(seconds, runner.velocity)
 	if progress > 0.0:
 		_reload(progress)
-	if pistol:
-		var age := seconds - _dart_shot
+	if pistol or heavy:
+		var age := seconds - _shot_at
 		if age < 0.0 or age > 0.103:
-			_dart_shot = -1.0
+			_shot_at = -1.0
 		# The final shot starts an automatic reload on the very next tick.
 		# Finish its opening stroke even while the support hand is moving.
 		var rack := _bolt.position.z if progress > 0.0 else 0.0
-		_bolt.position.z = maxf(rack, slide_travel(age))
+		_bolt.position.z = maxf(rack, rivet_travel(age) if heavy else slide_travel(age))
 	elif _shown >= 3 and progress <= 0.0:
 		# The slide rides back with the shot and springs home before the
 		# next round. The long receiver has a heavier, slower return.
@@ -292,12 +303,21 @@ static func slide_travel(age: float) -> float:
 	var stroke := smoothstep(-0.012, 0.026, age) * (1.0 - smoothstep(0.032, 0.103, age))
 	return BOLT_TRAVEL[Ballistics.PISTOL - 1] * stroke
 
+static func rivet_travel(age: float) -> float:
+	# Short reciprocating stroke while firing. The manual pull uses the
+	# full handle travel and must still finish after a last-round ejection.
+	return 0.042 * smoothstep(0.0, 0.023, age) * (1.0 - smoothstep(0.026, 0.068, age))
+
 func _sight(aim: float, kick: float, stroke: float) -> void:
 	var t := aim
 	if _shown == 3:
 		# Seat the hood slightly early so the top bar clears the dot on
 		# both the last tick of raising and the first tick of lowering.
 		t = lerpf(aim, 1.0, smoothstep(0.88, 0.98, aim))
+	elif _shown == Ballistics.RIVET:
+		# Slide the wider rail past the dot between consecutive sight
+		# samples. Keep the final settle continuous on a direction change.
+		t = lerpf(aim, 1.0, smoothstep(0.64, 0.833, aim))
 	elif _shown == 4:
 		# Centre the eyepiece one tick before the scope replaces the lens.
 		t = smoothstep(0.0, 0.74, aim)
@@ -306,7 +326,14 @@ func _sight(aim: float, kick: float, stroke: float) -> void:
 	var rest: Vector3 = SIGHT_RESTS[_shown - 1]
 	rest.z += 0.018 * kick - 0.010 * stroke
 	var pitch: float = SIGHT_PITCH[_shown - 1] + kick * 0.004 - stroke * 0.014
+	var origin := position
 	position = position.lerp(rest, t) + Vector3(0.0, dip, -0.021) * arc
+	if _shown == Ballistics.RIVET:
+		# Draw the stock back steadily as the hands align the aperture.
+		var draw := origin.lerp(rest, aim)
+		position.x += 0.021 * arc
+		position.y = lerpf(draw.y, position.y, 0.74)
+		position.z = draw.z
 	rotation = rotation.lerp(Vector3(pitch, 0.0, 0.0), t) + Vector3(0.0, 0.0, -0.074) * arc
 
 static func reload_lift(t: float) -> float:
@@ -326,6 +353,8 @@ static func departing_cell(id: int, t: float) -> Transform3D:
 	var shift := Vector3(-0.027, -0.164, -0.033 if id != 4 else -0.006) * released
 	if id == Ballistics.PISTOL:
 		shift = Vector3(0, -0.164, 0.041) * released
+	elif id == Ballistics.RIVET:
+		shift = Vector3(-0.063, -0.182, 0.005) * released
 	shift += Vector3(-0.148 * drop, -0.18 * drop - 0.42 * drop * drop, 0.07 * drop)
 	return _pivot(anchor, anchor + shift, Vector3(1.7, -0.63, -1.32) * drop)
 
@@ -337,6 +366,8 @@ static func arriving_cell(id: int, t: float) -> Transform3D:
 	shift += Vector3(0, -0.115, -0.022 if id != 4 else -0.005) * seat
 	if id == Ballistics.PISTOL:
 		shift = Vector3(-0.180, -0.211, 0.017) * reach + Vector3(0, -0.137, 0.034) * seat
+	elif id == Ballistics.RIVET:
+		shift = Vector3(-0.19, -0.27, 0.021) * reach + Vector3(-0.041, -0.136, 0.0) * seat
 	return _pivot(anchor, anchor + shift, Vector3(0.23, -0.14, 0.17) * reach)
 
 func _reload(t: float) -> void:
@@ -356,6 +387,11 @@ func _reload(t: float) -> void:
 		position += Vector3(-0.004, 0.051, -0.080) * lift + Vector3(0.017, -0.107, -0.020) * level
 		rotation += Vector3(0.045, 0.125, -0.135) * lift
 		rotation.z += 0.25 * level
+	elif _shown == Ballistics.RIVET:
+		# Tilt the receiver outwards, exposing the brass feed and both
+		# lower latches while the much wider box clears the support glove.
+		position += Vector3(0.034, -0.046, -0.030) * lift
+		rotation += Vector3(-0.029, 0.051, -0.104) * lift
 	position += Vector3(0.009, 0.015, -0.009) * seat + Vector3(0.012, -0.012, 0.031) * rack
 	rotation += Vector3(0.063, 0.345, -0.62) * lift
 	rotation += Vector3(-0.072, -0.091, -0.115) * twirl + Vector3(0.042, 0, 0.063) * seat
@@ -366,6 +402,8 @@ func _reload(t: float) -> void:
 		home = PISTOL_GRIP
 	var target := anchor
 	var tilt := Vector3(0.93, 0.025, 0.08)
+	if _shown == Ballistics.RIVET:
+		tilt = Vector3(0.47, 0.10, -0.15)
 	if _shown == 2:
 		# Raise a paired charge under the twin feed, then close the pump.
 		var gather := smoothstep(0.18, 0.31, t)
@@ -417,8 +455,12 @@ func _eject_brass(seconds: float, velocity: Vector3) -> void:
 	var spent := _brass[_round]
 	_round = (_round + 1) % _brass.size()
 	spent.born = seconds + 0.019
-	spent.port = global_transform.translated_local(Vector3(0.028, 0.025, -0.042))
-	spent.flight = velocity + global_basis * Vector3(1.41, 1.08 + 0.16 * _round, -0.27)
+	var heavy := _shown == Ballistics.RIVET
+	spent.size = Vector3(1.23, 1.23, 2.0) if heavy else Vector3.ONE
+	var port := Vector3(0.062, 0.005, -0.145) if heavy else Vector3(0.028, 0.025, -0.042)
+	spent.port = global_transform.translated_local(port)
+	var variation := _round % (3 if heavy else 2)
+	spent.flight = velocity + global_basis * Vector3(1.41, 1.08 + 0.16 * variation, -0.27)
 
 func _fly_brass(spent: Brass, seconds: float) -> void:
 	var t := seconds - spent.born
@@ -433,7 +475,7 @@ func _fly_brass(spent: Brass, seconds: float) -> void:
 		spent.born = -1.0
 		return
 	var spin := Basis.from_euler(Vector3(32.0 * t, -28.0 * t, 14.0 * t))
-	spent.global_transform = Transform3D(spent.port.basis * spin, point)
+	spent.global_transform = Transform3D((spent.port.basis * spin).scaled_local(spent.size), point)
 	spent.show()
 
 func _eject_cases(seconds: float, velocity: Vector3) -> void:
@@ -481,6 +523,8 @@ func _flash(power: float, twin: bool, seconds: float, aim: float) -> void:
 			var size := (0.21 + power * 0.64) * (0.83 if twin else 1.0)
 			if _shown == Ballistics.PISTOL:
 				size *= 0.56
+			elif _shown == Ballistics.RIVET:
+				size *= 1.22
 			jet.scale = Vector3.ONE * size * lerpf(1.0, 0.65, aim)
 
 func _casing_mesh(pistol := false) -> ArrayMesh:

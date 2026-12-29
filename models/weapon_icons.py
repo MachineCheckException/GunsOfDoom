@@ -2,7 +2,7 @@
 
 From the project directory, with Blender 5:
   blender -b --factory-startup --python-exit-code 1 -P models/weapon_icons.py
-Append '-- /path/to/preview' to use a different output directory.
+Append '-- /path/to/preview [rivet ...]' to choose the directory and guns.
 """
 import sys
 from math import ceil
@@ -13,7 +13,7 @@ from mathutils import Matrix, Vector
 
 
 ROOT = Path(__file__).resolve().parents[1]
-GUNS = ("dart", "pulse", "viper", "scatter", "pike")
+GUNS = ("dart", "pulse", "viper", "scatter", "pike", "rivet")
 MAX_WIDTH, MAX_HEIGHT = 512, 256
 PAD = 3
 
@@ -80,6 +80,10 @@ def render(name, target):
     meshes = [obj for obj in scene.objects if obj.type == "MESH"]
     if not meshes or not all(obj.data.color_attributes for obj in meshes):
         raise ValueError(f"{name}: expected the original enamel vertex colors")
+    if name == "rivet":
+        # Show the feed side while keeping every icon pointed right.
+        for mesh in meshes:
+            mesh.scale.x = -1
     bpy.context.view_layer.update()
     studio(scene, frame(scene, meshes))
     scene.render.engine = "CYCLES"
@@ -103,8 +107,14 @@ if __name__ == "__main__":
     if not bpy.app.background:
         raise RuntimeError("Run as a separate background Blender process")
     dest = ROOT / "art" / "ui" / "weapons"
+    selected = GUNS
     if "--" in sys.argv:
-        dest = Path(sys.argv[sys.argv.index("--") + 1]).resolve()
+        folder, *names = sys.argv[sys.argv.index("--") + 1:]
+        dest = Path(folder).resolve()
+        if names:
+            if any(name not in GUNS for name in names):
+                raise ValueError("Expected gun names from " + ", ".join(GUNS))
+            selected = names
     dest.mkdir(parents=True, exist_ok=True)
-    for gun in GUNS:
+    for gun in selected:
         render(gun, dest)

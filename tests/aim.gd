@@ -69,6 +69,7 @@ func _profiles() -> void:
 		run.select_weapon(gun)
 		_step(24)
 		_check(p.weapon == gun and p.aim_blend == 0.0 and p.can_aim(), "weapon ready")
+		var capacity := Guns.capacity(gun)
 		var hip := p.camera.fov
 		if gun == Guns.PIKE:
 			_check(p.ballistics.deviation() >= deg_to_rad(10.0), "PIKE hip fire is inaccurate even at rest")
@@ -113,7 +114,7 @@ func _profiles() -> void:
 		var before := run.combat.shots
 		run._pending.shoot = true
 		_step(1)
-		_check(run.combat.shots == before + 1 and p.ammo() == 29 and p.weapon == gun, "one aimed shot")
+		_check(run.combat.shots == before + 1 and p.ammo() == capacity - 1 and p.weapon == gun, "one aimed shot")
 		_focus(false)
 		_step(p.LOWER_TICKS)
 		_check(is_equal_approx(p.camera.fov, hip) and p.aim_blend == 0.0, "release restores camera")
@@ -126,7 +127,7 @@ func _profiles() -> void:
 		_check(p.reload_ticks > 0 and not run.take_command().aim and p.aim_blend == 0.0, "no sticky ADS after reload")
 		_check(run.waiting_for_aim(), "manual reload remembers original aim")
 		_step(p.reload_ticks + Guns.AIM_TICKS[gun - 1])
-		_check(p.ammo() == 30 and p.aim_blend == 1.0, "manual reload restores ADS")
+		_check(p.ammo() == capacity and p.aim_blend == 1.0, "manual reload restores ADS")
 		_focus(false)
 		_step(p.LOWER_TICKS)
 		_check(p.aim_blend == 0.0, "release after auto restore")
@@ -138,7 +139,7 @@ func _profiles() -> void:
 		_step(1)
 		_check(p.ammo() == 0 and run.waiting_for_aim(), "last round captured aim")
 		_step(Guns.reload_duration(gun) + Guns.AIM_TICKS[gun - 1])
-		_check(p.ammo() == 30 and p.aim_blend == 1.0, "empty magazine restores ADS")
+		_check(p.ammo() == capacity and p.aim_blend == 1.0, "empty magazine restores ADS")
 		# A release or another tap while reloading overrides restoration.
 		p.magazines[gun - 1] = 12
 		run.request_reload()
@@ -152,7 +153,7 @@ func _profiles() -> void:
 		p.magazines[gun - 1] = 1
 		run._pending.shoot = true
 		_step(Guns.reload_duration(gun) + 25)
-		_check(p.ammo() == 30 and not run.take_command().aim and p.aim_blend == 0, "disabled restore")
+		_check(p.ammo() == capacity and not run.take_command().aim and p.aim_blend == 0, "disabled restore")
 		run.restore_aim = true
 		p.magazines[gun - 1] = 4
 		run.request_reload()

@@ -43,6 +43,8 @@ class SquadPilot extends Pilot:
 		return point
 
 	func _attack(actor: Runner, cmd: Command, distance: float, aim_error: float) -> void:
+		if actor.weapon == Runner.Ballistics.RIVET:
+			cmd.aim = distance >= 6 and distance <= hold_range
 		if distance < 4.4 and actor.has_weapon(2) and actor.weapon == 1:
 			cmd.switch_to = 2
 		elif distance > 6 and actor.weapon == 2 and actor.has_weapon(1):
@@ -61,7 +63,10 @@ class SquadPilot extends Pilot:
 		# Only count an actual shot. An ally crossing the muzzle must not
 		# consume a round or put the bot into a full burst recovery.
 		if _rounds == 0:
-			_rounds = _rng.randi_range(2, 3) if actor.weapon in [1, Runner.Ballistics.PISTOL] else 1
+			if actor.weapon == Runner.Ballistics.RIVET:
+				_rounds = _rng.randi_range(8, 12)
+			else:
+				_rounds = _rng.randi_range(2, 3) if actor.weapon in [1, Runner.Ballistics.PISTOL] else 1
 		_rounds -= 1
 		if _rounds == 0:
 			_pause = _rng.randf_range(0.52, 0.76)
@@ -246,6 +251,7 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		cmd.crouch = false
 		cmd.sprint = false
 		cmd.shoot = false
+		cmd.aim = false
 		cmd.reload = false
 		cmd.switch_to = 0
 	if actor.hp <= 0:

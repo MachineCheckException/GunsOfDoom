@@ -13,10 +13,24 @@ var choices: Array[int] = []
 var canceled := 0
 var draws := Vector2i.ZERO
 var shop_draws := 0
+var photos := ""
 
 func _initialize() -> void:
-	mobile = "--touch" in OS.get_cmdline_user_args()
+	var args := OS.get_cmdline_user_args()
+	mobile = "--touch" in args
+	if "--photos" in args:
+		photos = ProjectSettings.globalize_path(args[args.find("--photos") + 1])
+		DirAccess.make_dir_recursive_absolute(photos)
 	_run.call_deferred()
+
+func _capture(label: String) -> void:
+	if photos.is_empty():
+		return
+	await process_frame
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var frame := root.get_texture().get_image()
+	_check(frame.save_png(photos.path_join("rivet_" + label + ".png")) == OK, "screenshot")
 
 func _check(ok: bool, message: String) -> void:
 	if not ok:
@@ -58,22 +72,34 @@ func _panel() -> void:
 	viewport.add_child(panel)
 	panel.selected.connect(func(which): choices.append(which))
 	panel.canceled.connect(func(): canceled += 1)
-	for size: Vector2 in SIZES:
+	var viewports := [Vector2(420, 240)] + SIZES
+	_check(panel.PROFILES.size() == Ballistics.WEAPON_COUNT and panel.PROFILES[5] != panel.PROFILES[0],
+			"distinct machine gun thumbnail")
+	for size: Vector2 in viewports:
 		viewport.size = size
 		_check(panel.size == size, "panel did not follow viewport")
 		var center := (size * 0.5).round()
 		var frame := Rect2(-center, size)
-		_check(frame.encloses(panel.CARD), "armory clipped")
-		var buttons: Array[Rect2] = [panel.BACK]
+		var bounds := Rect2(panel.card.position * panel._scale, panel.card.size * panel._scale)
+		_check(frame.encloses(bounds), "armory clipped")
+		var buttons: Array[Rect2] = [Rect2(panel.back.position * panel._scale, panel.back.size * panel._scale)]
 		for which in range(1, Ballistics.ITEM_COUNT + 1):
-			buttons.append(panel.weapon_button(which))
-		_layout(panel.CARD, buttons)
-		_tap(panel.handle, center + panel.BACK.get_center())
+			var box := panel.weapon_button(which)
+			buttons.append(Rect2(box.position * panel._scale, box.size * panel._scale))
+			for corner in [buttons[which].position + Vector2.ONE, buttons[which].end - Vector2.ONE]:
+				_check(panel._target(center + corner) == which, "scaled card edge")
+		_layout(bounds, buttons)
+		_tap(panel.handle, center + buttons[0].get_center())
 		for which in range(1, Ballistics.WEAPON_COUNT + 1):
-			_tap(panel.handle, center + panel.weapon_button(which).get_center())
+			_tap(panel.handle, center + buttons[which].get_center())
 		_check(choices == [Ballistics.PISTOL], "starter or unaffordable gun on %s" % size)
 		choices.clear()
-	_check(canceled == SIZES.size(), "close button")
+		panel.credits = Ballistics.price(Ballistics.RIVET)
+		_tap(panel.handle, center + buttons[Ballistics.RIVET].get_center())
+		_check(choices == [Ballistics.RIVET], "RIVET selection on %s" % size)
+		choices.clear()
+		panel.credits = 0
+	_check(canceled == viewports.size(), "close button")
 	var origin := (panel.size * 0.5).round()
 	var viper := origin + panel.weapon_button(3).get_center()
 	var pike := origin + panel.weapon_button(4).get_center()
@@ -130,7 +156,7 @@ func _panel() -> void:
 	_tap(panel.handle, pike)
 	_key(panel.handle, KEY_B)
 	_key(panel.handle, KEY_ESCAPE)
-	_check(choices == [3, 3, 4, 4] and canceled == SIZES.size() + 2, "free roam and back")
+	_check(choices == [3, 3, 4, 4] and canceled == viewports.size() + 2, "free roam and back")
 	_shortcuts(panel)
 	_shields(panel, origin)
 	viewport.free()
@@ -143,19 +169,19 @@ func _shortcuts(panel: Armory) -> void:
 		choices.clear()
 		for i in Ballistics.ITEM_COUNT:
 			_key(panel.handle, first + i)
-		_check(choices == [1, 2, 3, 4, 5, 6, 7], "number row and keypad")
+		_check(choices == [1, 2, 3, 4, 5, 6, 7, 8], "number row and keypad")
 	choices.clear()
 	for arrow in [KEY_RIGHT, KEY_DOWN, KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_UP, KEY_LEFT]:
 		_key(panel.handle, arrow)
 		_key(panel.handle, KEY_ENTER)
-	_check(choices == [1, 6, 1, 6, 7, 4, 3], "keyboard traversal across both rows")
+	_check(choices == [6, 8, 6, 8, 7, 2, 1], "keyboard traversal across both rows")
 	var echo := InputEventKey.new()
 	echo.pressed = true
 	echo.echo = true
 	echo.keycode = KEY_6
 	choices.clear()
 	panel.handle(echo)
-	_key(panel.handle, KEY_8)
+	_key(panel.handle, KEY_9)
 	_check(choices.is_empty(), "repeated or invalid shortcut")
 
 func _shields(panel: Armory, origin: Vector2) -> void:
@@ -166,7 +192,7 @@ func _shields(panel: Armory, origin: Vector2) -> void:
 	panel.free_roam = false
 	panel.credits = Ballistics.price(light) - 1
 	_tap(panel.handle, small)
-	_key(panel.handle, KEY_7)
+	_key(panel.handle, KEY_8)
 	_check(choices.is_empty(), "bought an unaffordable shield")
 	panel.credits += 1
 	_tap(panel.handle, small)
@@ -176,7 +202,7 @@ func _shields(panel: Armory, origin: Vector2) -> void:
 	panel.credits = Ballistics.price(heavy)
 	_tap(panel.handle, small)
 	_press(panel.handle, large, true)
-	_key(panel.handle, KEY_7)
+	_key(panel.handle, KEY_8)
 	panel.armor = Ballistics.shield_capacity(heavy)
 	_press(panel.handle, large, false)
 	_tap(panel.handle, small)
@@ -192,8 +218,8 @@ func _shields(panel: Armory, origin: Vector2) -> void:
 	_tap(panel.handle, small)
 	_tap(panel.handle, large)
 	panel.armor = Ballistics.shield_capacity(heavy)
-	_key(panel.handle, KEY_6)
 	_key(panel.handle, KEY_7)
+	_key(panel.handle, KEY_8)
 	_check(choices == [light, heavy, light, heavy], "free shields or downgrade in practice")
 
 func _controls(pad: Pad) -> void:
@@ -251,7 +277,7 @@ func _input_routes(run: Run) -> void:
 		_check(run.mode == Run.Mode.PLAY and run.runner.armor == Ballistics.shield_capacity(shield)
 				and run.runner.weapon == prior and run.runner.credits == 0, "free shield and weapon")
 	run.open_armory()
-	_key(run._input, KEY_6)
+	_key(run._input, KEY_7)
 	_check(run.mode == Run.Mode.ARMORY and run.armory.armor == Ballistics.MAX_SHIELD, "downgraded in training")
 	run.navigate_back()
 	_check(not run.armory.visible and run.mode == Run.Mode.PLAY, "back to game")
@@ -303,6 +329,26 @@ func _cache(run: Run) -> void:
 	runner.mark = 0
 	await _expect_draws("clear hit", true, false)
 	run.online = false
+	runner.weapon = Ballistics.RIVET
+	runner.ballistics.profile = runner.weapon
+	await _expect_draws("machine gun", true, true)
+	_check(run.hud._vitals.w == 100 and run.hud._ramp == 0, "fresh box and idle ramp")
+	runner.spin = Ballistics.RAMP_STEP
+	await _expect_draws("first segment", true, false)
+	runner.spin += 2
+	await _expect_draws("same segment", false, false)
+	runner.spin = Ballistics.RAMP_MAX
+	await _expect_draws("full rate", true, false)
+	_check(run.hud._ramp == 6, "full ramp")
+	runner.magazines[Ballistics.RIVET - 1] -= 1
+	await _expect_draws("100 to 99", not mobile, true)
+	runner.tick_reload(true)
+	await _expect_draws("box reload", true, true)
+	_check(run.hud._ramp == 0 and run.hud._reload_width == 0, "reload replaces ramp")
+	while runner.reload_ticks > 0:
+		runner.tick_reload(false)
+	await _expect_draws("box full", true, true)
+	_check(run.hud._vitals.w == 100 and run.hud._reload_width < 0, "100-round refill")
 
 func _purchase(run: Run) -> void:
 	# The local bot room uses the same server inventory and snapshots, with
@@ -353,15 +399,60 @@ func _purchase(run: Run) -> void:
 	_check(run.runner.armor == Ballistics.shield_capacity(light)
 			and run.runner.credits == Ballistics.price(heavy) and run.runner.weapon == 3, "light shield purchase")
 	run.open_armory()
-	_key(run._input, KEY_6)
+	_key(run._input, KEY_7)
 	_check(run.mode == Run.Mode.ARMORY and run.armory.armor == Ballistics.shield_capacity(light),
 			"equal shield was purchased twice")
-	_key(run._input, KEY_7)
+	_key(run._input, KEY_8)
 	for tick in 3:
 		run.step(run.take_command(), 1.0 / Wire.HZ)
 	_check(run.mode == Run.Mode.PLAY and run.runner.armor == Ballistics.shield_capacity(heavy)
 			and run.runner.credits == 0 and run.runner.weapon == 3, "shield replacement stacked or changed weapon")
+	var cost := Ballistics.price(Ballistics.RIVET)
+	var rivet := (run.armory.size * 0.5).round() + run.armory.weapon_button(Ballistics.RIVET).get_center()
+	for balance in [cost - 1, cost]:
+		run.bot_match.fighters[1].body.credits = balance
+		for tick in 3:
+			run.step(run.take_command(), 1.0 / Wire.HZ)
+		_key(run._input, KEY_6)
+		_check(run.mode == Run.Mode.ARMORY and run.armory.credits == balance, "locked machine gun shortcut")
+		await _capture("shop" if balance == cost else "locked")
+		_tap(run._input, rivet)
+		if balance < cost:
+			_check(run.mode == Run.Mode.ARMORY and run._awaiting_weapon == 0, "unaffordable machine gun")
+			run.navigate_back()
+	for tick in 22:
+		run.step(run.take_command(), 1.0 / Wire.HZ)
+	_check(run.mode == Run.Mode.PLAY and run.runner.weapon == Ballistics.RIVET and run.runner.credits == 0
+			and run.runner.armor == 50 and run.runner.ammo() == 100, "RIVET purchase and shield")
 	run.leave_match()
+
+func _photos(run: Run) -> void:
+	run.reset()
+	run.runner.position = Vector3(36.5, 0.005, -25)
+	run.runner.yaw = -PI * 0.5
+	run.runner.pitch = -0.05
+	_key(run._input, KEY_6)
+	for tick in 26:
+		run.step(run.take_command(), 1.0 / Wire.HZ)
+	await _capture("idle")
+	for tick in 85:
+		var cmd := run.take_command()
+		cmd.shoot = true
+		cmd.aim = tick >= 58
+		run.step(cmd, 1.0 / Wire.HZ)
+		if tick == 19:
+			await _capture("spin")
+		elif tick == 40:
+			await _capture("full")
+		elif tick == 50:
+			await _capture("burst")
+	await _capture("aim")
+	run.request_reload()
+	for tick in 120:
+		run.step(run.take_command(), 1.0 / Wire.HZ)
+	await _capture("reload")
+	run.open_armory()
+	await _capture("training")
 
 func _run() -> void:
 	_panel()
@@ -372,5 +463,7 @@ func _run() -> void:
 	_input_routes(run)
 	await _cache(run)
 	await _purchase(run)
-	print("PASS" if failures == 0 else "FAIL", " armory, 5 weapons, 2 shields, HUD, reload and hit zones, mobile=", mobile)
+	if not photos.is_empty():
+		await _photos(run)
+	print("PASS" if failures == 0 else "FAIL", " armory, 6 weapons, 2 shields, HUD, ramp, reload and hit zones, mobile=", mobile)
 	quit(1 if failures else 0)

@@ -8,6 +8,7 @@ const HitZones = preload("res://logic/hit_zones.gd")
 const PLAN := preload("res://art/dust_ii/overview.png")
 const Optic = preload("res://logic/optic.gd")
 const RELOAD_WIDTH := 56
+const RAMP_STEPS := Ballistics.RAMP_MAX / Ballistics.RAMP_STEP
 @onready var session: Run = $"../.."
 
 var network_button: Rect2:
@@ -32,6 +33,7 @@ var _place := ""
 var _vitals := Vector4i()
 var _inventory := Vector2i()
 var _reload_width := -1
+var _ramp := 0
 var _hit := Vector3i.ZERO
 var _sight := 0
 var _hurt := Vector2.ZERO
@@ -140,8 +142,14 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 	# Rebuild the reticle only when the bar advances one pixel or a damage
 	# label moves. Mid-reload frames do not invalidate the touch controls.
 	var width := -1
+	var ramp := 0
 	if p.hp > 0 and p.reload_ticks > 0:
 		width = roundi(RELOAD_WIDTH * clampf(p.reload_progress(), 0, 1))
+	elif p.hp > 0 and p.weapon == Ballistics.RIVET:
+		ramp = p.spin / Ballistics.RAMP_STEP
+	if _ramp != ramp:
+		_ramp = ramp
+		dirty = true
 	var hit := Vector3i.ZERO
 	if p.hp > 0 and session.show_damage and session.hit_time > 0 and session.hit_damage > 0:
 		hit = Vector3i(session.hit_zone, session.hit_damage, (session.hit_time + 3) >> 2)
@@ -270,6 +278,8 @@ func _draw() -> void:
 			_crosshair(runner)
 		if _reload_width >= 0 and session.mode == Run.Mode.PLAY:
 			_reload_bar()
+		elif _ramp > 0:
+			_spin_gauge()
 	elif session.online:
 		if session.mobile:
 			draw_set_transform(Vector2.ZERO)
@@ -314,6 +324,17 @@ func _crosshair(p: Player) -> void:
 		var b: Vector2 = a + dir * (5.0 if p.weapon == Ballistics.PIKE else 3.5)
 		draw_line(a - dir * 0.55, b + dir * 0.55, SHADE, 2.5, true)
 		draw_line(a, b, reticle_color, 1.15, true)
+
+func _spin_gauge() -> void:
+	# One segment per acceleration step. Leave the central axis open for
+	# the lower crosshair arm as it expands during a running burst.
+	var point := Vector2(240, 135)
+	for i in RAMP_STEPS:
+		var angle := PI / 2 + (RAMP_STEPS / 2.0 - i - 0.5) * 0.205
+		angle += 0.155 if angle > PI / 2 else -0.155
+		draw_arc(point, 28, angle - 0.092, angle + 0.092, 5, SHADE, 3.4, true)
+		var ink := ORANGE if i < _ramp else Color(CHALK, 0.35)
+		draw_arc(point, 28, angle - 0.075, angle + 0.075, 5, ink, 1.8, true)
 
 func _reload_bar() -> void:
 	var y := 164.0

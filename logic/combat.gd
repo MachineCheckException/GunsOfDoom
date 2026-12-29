@@ -50,11 +50,11 @@ func shoot() -> void:
 	shots += 1
 	player.muzzle = 1.0
 	player.recoil = Ballistics.recoil_strength(player.weapon)
-	player.cooldown = Ballistics.cooldown_ticks(player.weapon)
 	if practice:
 		sound.gun(player.weapon)
 		game.discharge()
 		return
+	player.cooldown = Ballistics.cooldown_ticks(player.weapon)
 	if heavy:
 		player.shells -= 1
 		sound.play("burst")

@@ -241,7 +241,7 @@ func pursue(actor: Runner, target: Runner, destination: Vector3, delta: float,
 	# a weapon-switch threshold must not interrupt a reload already underway.
 	var rounds := actor.ammo()
 	cmd.reload = actor.reload_ticks == 0 and (rounds == 0 or (
-			_out_of_sight >= 0.6 and rounds * 3 <= Runner.Ballistics.MAG_SIZE))
+			_out_of_sight >= 0.6 and rounds * 3 <= Runner.Ballistics.capacity(actor.weapon)))
 	var loading := cmd.reload or actor.reload_ticks > 0
 	if loading:
 		_rounds = 0

@@ -183,6 +183,9 @@ func _inputs(f: Fighter, data: PackedByteArray) -> void:
 			f.queue.pop_front()
 			f.skipped = 0
 
+func _bot_primary(_fighter: Fighter) -> int:
+	return 1
+
 func _move(f: Fighter, delta: float) -> bool:
 	var body := f.body
 	if body.hp <= 0:
@@ -197,9 +200,11 @@ func _move(f: Fighter, delta: float) -> bool:
 	if f.bot and body.reload_ticks == 0:
 		# Bots spend real match earnings too. A short purchase delay keeps
 		# the opening pistol fights fair and lets players see each switch.
-		if body.weapon == Ballistics.PISTOL and body.purchase(1):
-			cmd.switch_to = 1
-			cmd.shoot = false
+		if body.weapon == Ballistics.PISTOL:
+			var primary := _bot_primary(f)
+			if body.purchase(primary):
+				cmd.switch_to = primary
+				cmd.shoot = false
 		elif body.has_weapon(1) and not body.has_weapon(2):
 			body.purchase(2)
 	body.run_tick(cmd, delta, _sound)
@@ -287,7 +292,6 @@ func _fire(f: Fighter, active: Array) -> void:
 	var body := f.body
 	if not body.can_fire():
 		return
-	body.cooldown = Ballistics.cooldown_ticks(body.weapon)
 	body.update_camera()
 	var start := body.camera.global_position
 	# Freeze the target volumes for the whole volley. A pellet can hit

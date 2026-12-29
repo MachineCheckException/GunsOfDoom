@@ -22,33 +22,38 @@ const PIKE := 4
 const PIKE_HIP_DEGREES := 10.5
 const PIKE_SETTLE_TIME := 0.60
 const PISTOL := 5
-const WEAPON_COUNT := PISTOL
-const LIGHT_SHIELD := 6
-const HEAVY_SHIELD := 7
+const RIVET := 6
+const WEAPON_COUNT := RIVET
+const LIGHT_SHIELD := 7
+const HEAVY_SHIELD := 8
 const ITEM_COUNT := HEAVY_SHIELD
 const MAX_SHIELD := 50
 const MAG_SIZE := 30
+const BOX_SIZE := 100
+# Two rounds per gear. Starting cold, the seventh shot reaches full rate.
+const RAMP_STEP := 6
+const RAMP_MAX := 36
 const STARTER_MASK := 1 << (PISTOL - 1)
 const ALL_WEAPONS := (1 << WEAPON_COUNT) - 1
 const KILL_REWARD := 50
 const MAX_CREDITS := (1 << 22) - 1
 # IDs are shared by the authoritative match, input, HUD and the two rigs.
-const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART"]
-const PRICES := [150, 100, 200, 350, 0, 75, 125]
+const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET"]
+const PRICES := [150, 100, 200, 350, 0, 400, 75, 125]
 # Zoom is optical magnification, relative to the 65-degree hip camera.
 # Settle time, movement and accuracy all use the same weapon index.
 const SCOPE_IN := 0.80
-const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16]
-const AIM_TICKS := [12, 14, 9, 18, 8]
-const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55]
-const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72]
-const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8]
-const RELOAD_TICKS := [126, 168, 98, 147, 70]
-const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17]
-const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0]
-const KICK := [1.0, 1.6, 0.61, 1.8, 0.52]
+const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16, 1.38]
+const AIM_TICKS := [12, 14, 9, 18, 8, 16]
+const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55, 2.25]
+const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72, 0.48]
+const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8, 0.59]
+const RELOAD_TICKS := [126, 168, 98, 147, 70, 245]
+const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17, 8]
+const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0, 110.0]
+const KICK := [1.0, 1.6, 0.61, 1.8, 0.52, 1.22]
 # Per projectile, in HitZones order: torso, head, legs.
-const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6]]
+const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6], [18, 40, 12]]
 
 # Keep a firing sequence while a weapon is holstered. Otherwise a quick
 # double swap grants a free recovery to PIKE or a fresh three-shot burst.
@@ -91,7 +96,12 @@ class Burst:
 		rounds += 1
 		# The shot has already been resolved. Recoil from round three starts
 		# affecting round four. Running and airborne penalties stay independent.
-		if profile == 3:
+		if profile == RIVET:
+			# The gun climbs early, then drifts sideways about the braced aim.
+			offset += Vector2(deg_to_rad(lateral * 1.25), 0.0058) * control
+			offset = offset.clamp(Vector2(-0.035, 0), Vector2(0.035, 0.066 * control))
+			heat = minf(1.0, heat + 0.095)
+		elif profile == 3:
 			offset += Vector2(deg_to_rad(lateral * 0.68), 0.0026) * control
 			offset = offset.clamp(Vector2(-0.027, 0), Vector2(0.027, 0.047))
 			heat = minf(1, heat + 0.12)
@@ -107,7 +117,9 @@ class Burst:
 			offset = offset.clamp(Vector2(-0.034, 0), Vector2(0.034, 0.076))
 			heat = minf(1, heat + (0.66 if heavy else 1.0 / SHOTS_TO_FULL_SPREAD))
 		spring = Vector2(deg_to_rad(lateral*1.35), deg_to_rad(1.62 if heavy else 0.42)) * control
-		if profile == PIKE:
+		if profile == RIVET:
+			spring.y = 0.012 * control
+		elif profile == PIKE:
 			spring.y = 0.026 * control
 		elif profile == 3:
 			spring *= 0.55
@@ -165,7 +177,12 @@ static func price(weapon: int) -> int:
 static func reload_duration(weapon: int) -> int:
 	return RELOAD_TICKS[weapon - 1]
 
-static func cooldown_ticks(weapon: int) -> int:
+static func capacity(weapon: int) -> int:
+	return BOX_SIZE if weapon == RIVET else MAG_SIZE
+
+static func cooldown_ticks(weapon: int, spin := 0) -> int:
+	if weapon == RIVET:
+		return FIRE_TICKS[RIVET - 1] - clampi(spin, 0, RAMP_MAX) / (RAMP_STEP * 2)
 	return FIRE_TICKS[weapon - 1]
 
 static func projectile_count(weapon: int) -> int:
@@ -193,6 +210,8 @@ static func damage(weapon: int, distance: float, zone := 0) -> int:
 		return roundi(power * clampf(remaining, 0.0, 1.0))
 	if weapon == 3:
 		return roundi(power * lerpf(1.0, 0.50, smoothstep(10.0, 29.0, distance)))
+	if weapon == RIVET:
+		return roundi(power * lerpf(1.0, 0.75, smoothstep(26.0, 54.0, distance)))
 	if weapon == PISTOL:
 		return roundi(power * lerpf(1.0, 0.5, smoothstep(9.0, 30.0, distance)))
 	return power
@@ -236,7 +255,9 @@ func deviation() -> float:
 		var stride := 11.0 * pace * lerpf(1.0, AIM_SPREAD[PIKE - 1], focus)
 		return deg_to_rad(lifting + stride + 4.8 * heat + (12.0 if _air else 0.0))
 	var degrees: float
-	if profile == 3:
+	if profile == RIVET:
+		degrees = 0.62 + 3.45 * heat + 5.2 * pace
+	elif profile == 3:
 		degrees = 0.36 + 3.2 * heat + 1.1 * pace
 	elif profile == PISTOL:
 		degrees = 0.36 + 2.35 * heat + 2.35 * pace

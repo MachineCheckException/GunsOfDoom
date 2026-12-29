@@ -325,7 +325,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
-		if mode == Mode.PLAY and code >= KEY_1 and code <= KEY_5:
+		if mode == Mode.PLAY and code >= KEY_1 and code < KEY_1 + Ballistics.WEAPON_COUNT:
 			select_weapon(code - KEY_1 + 1)
 			return
 		if code == KEY_F1:

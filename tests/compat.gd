@@ -1,15 +1,16 @@
 extends SceneTree
-## Older revisions must fail before claiming a bot. Revision 8 clients can
+## Older revisions must fail before claiming a bot. Revision 9 clients can
 ## still use full-precision snapshots without the packed input extension.
 const Server = preload("res://logic/arena_server.gd")
 const Link = preload("res://logic/arena_link.gd")
 const Command = preload("res://logic/controls.gd")
+const Guns = Link.Wire.Ballistics
 const PORT := 31841
 const LOOPBACK := "127.0.0.1"
 
 class Client extends Link:
 	var classic := false
-	var old_revision := 0
+	var old_revision := -1
 	var roster := {}
 	var options := 0
 	var states := 0
@@ -41,7 +42,7 @@ class Client extends Link:
 			if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 				_sent_hello = true
 				var hello := Wire.hello(_team)
-				if old_revision:
+				if old_revision >= 0:
 					hello[5] = old_revision
 				Wire.send(_peer, 1, hello)
 		super._physics_process(delta)
@@ -128,21 +129,51 @@ func _move_both(old: Client, modern: Client) -> void:
 		_check(client.roster[0].position.distance_to(a.body.position) < 0.01, "red position")
 		_check(client.roster[30].position.distance_to(b.body.position) < 0.01, "yellow position")
 
+func _rivet() -> void:
+	# Both clients buy the new ID and a shield via the real reliable channel.
+	for client: Client in [red, yellow]:
+		var body := host.teams.fighters[client._peer.get_unique_id()].body
+		body.credits = Guns.MAX_CREDITS
+		_check(client.buy_weapon(Guns.RIVET) and client.buy_weapon(Guns.HEAVY_SHIELD), "send purchase")
+	await _advance(8)
+	for client: Client in [red, yellow]:
+		var body := host.teams.fighters[client._peer.get_unique_id()].body
+		_check(body.has_weapon(Guns.RIVET) and body.armor == Guns.MAX_SHIELD, "grant weapon and shield")
+		body.magazines[Guns.RIVET - 1] = 87
+		var predicted := Link.Runner.new()
+		predicted.weapon = Guns.RIVET
+		predicted.yaw = body.yaw
+		var cmd := Command.new()
+		cmd.reload = true
+		client.submit(cmd, predicted)
+		predicted.free()
+	await _advance(8)
+	for client: Client in [red, yellow]:
+		for slot in [0, Link.Wire.TEAM_SIZE]:
+			var state: Dictionary = client.roster[slot]
+			_check(state.weapon == Guns.RIVET and state.reload_ticks > 230 and state.reload_ticks <= 245,
+					"new weapon and reload in full and packed states")
+			_check(((state.gear >> 25) & 127) == 87 and ((state.gear >> Link.Runner.SHIELD_SHIFT) & 63) == Guns.MAX_SHIELD,
+					"box and shield across connections")
+			_check(state.credits == Guns.MAX_CREDITS - Guns.price(Guns.RIVET) - Guns.price(Guns.HEAVY_SHIELD), "wallet")
+
 func _run() -> void:
 	root.add_child(host)
 	root.add_child(red)
 	root.add_child(yellow)
 	_check(host.listen(LOOPBACK, PORT) == OK, "listen")
-	_check(Link.Wire.REVISION == 8 and Link.Wire.INPUT_BYTES == 22, "revision 8 input layout")
-	for revision in [2, 3, 5, 6, 7]:
-		var outdated := Client.new()
-		root.add_child(outdated)
-		outdated.old_revision = revision
-		_check(outdated.join(-1 if revision == 2 else 1, true) == OK, "old client starts")
-		await _advance(20)
-		_check(outdated.problem == "VERSION MISMATCH" and host.teams.fighters.is_empty() and host.fighters.is_empty(),
-				"revision %d must be refused before claiming a fighter" % revision)
-		outdated.queue_free()
+	_check(Link.Wire.REVISION == 9 and Link.Wire.INPUT_BYTES == 22, "revision 9 input layout")
+	for revision in 9:
+		for side in [-1, 1]:
+			var outdated := Client.new()
+			root.add_child(outdated)
+			outdated.old_revision = revision
+			_check(outdated.join(side, true) == OK, "old client starts")
+			await _advance(20)
+			_check(outdated.problem == "VERSION MISMATCH" and host.teams.fighters.is_empty() and host.fighters.is_empty()
+					and host._life_id == 0 and host.teams._life_id == 0,
+					"revision %d must be refused before claiming a fighter" % revision)
+			outdated.queue_free()
 	var duel := Client.new()
 	root.add_child(duel)
 	_check(duel.join(-1, true) == OK, "full precision duel starts")
@@ -188,10 +219,11 @@ func _run() -> void:
 	await _move_both(yellow, red)
 	_check(red.team_scores == [1, 0] and yellow.team_scores == red.team_scores, "score lost after rejoin")
 	_check(red.roster[0].kills == 0 and yellow.roster[30].deaths == 0, "replacement inherited personal scores")
+	await _rivet()
 	red.leave()
 	yellow.leave()
 	await _advance(10)
 	_check(host.teams.fighters.is_empty() and host.teams.scores == [0, 0] and host._packed.is_empty(), "cleanup")
 	if not failed:
-		print("PASS: mixed full and packed ENet 30v30, both input formats, shared kill, rejoin and codec cleanup")
+		print("PASS: pre-slot refusal of revisions 0-8, mixed ENet 30v30, RIVET and shields, shared kill and rejoin")
 	quit(1 if failed else 0)

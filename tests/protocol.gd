@@ -6,6 +6,7 @@ const Frame = preload("res://logic/net_frame.gd")
 const InputWindow = preload("res://logic/net_input.gd")
 const Meter = preload("res://logic/net_meter.gd")
 const Wire = preload("res://logic/net_wire.gd")
+const Guns = Wire.Ballistics
 const Command = preload("res://logic/controls.gd")
 const DT := 1.0 / 70.0
 var host := Server.new()
@@ -25,7 +26,7 @@ func _frames() -> void:
 	room.claim(17, 0)
 	room.claim(19, 1)
 	var actors := room.fighters.values()
-	var scores: Array[int] = [4294967294, 70123]
+	var scores: Array[int] = [4294967295, 70123]
 	for f: Server.Fighter in actors:
 		var i := f.slot
 		f.body.position = Vector3(i - 6.12345, 0.0019, i * -1.811)
@@ -35,9 +36,10 @@ func _frames() -> void:
 			f.body.crouched = true
 		f.body.owned_mask = Wire.Ballistics.ALL_WEAPONS
 		f.body.weapon = 1 + i % Wire.Ballistics.WEAPON_COUNT
-		f.body.magazines = PackedInt32Array([0, 7, 30, 11, 23])
+		f.body.magazines = PackedInt32Array([0, 7, 30, 11, 23, 100 - i])
 		f.body.armor = 0 if f.bot else (i % 51)
-		f.body.credits = 145006
+		f.body.credits = Guns.MAX_CREDITS - i
+		f.body.spin = i % (Guns.RAMP_MAX + 1)
 		f.body.cooldown = 42
 		var phase := float(i) / (Wire.TEAM_SLOTS - 1)
 		f.body.yaw = lerpf(-PI, PI, phase)
@@ -82,26 +84,76 @@ func _frames() -> void:
 	invalid = frame.duplicate()
 	invalid[Frame.HEADER + 2] |= Frame.STATS | Frame.WIDE_STATS
 	_check(Frame.players(invalid).is_empty(), "ambiguous stats")
+	# A compact bot carries no gear block. Reject impossible IDs before
+	# looking up the optional reload timer, even on this fast path.
+	var first_bot := actors.find_custom(func(f): return f.bot)
+	var sorted := actors.duplicate()
+	sorted.push_front(sorted.pop_at(first_bot))
+	invalid = Frame.encode(99, sorted, scores)
+	invalid[Frame.HEADER + 2] |= Frame.WEAPON_HIGH | 128
+	_check(Frame.players(invalid).is_empty(), "invalid compact bot weapon")
+	var saved_slot: int = actors[1].slot
 	actors[1].slot = actors[0].slot
 	_check(Frame.players(Frame.encode(99, actors, scores)).is_empty(), "duplicate slot")
-	actors[1].slot = 1
+	actors[1].slot = saved_slot
 	actors[0].body.position.x = -142.5
 	var fallback := Frame.encode(99, actors, scores)
-	_check(fallback[0] == Wire.Kind.STATE and Wire.players(fallback)[0].position.x == -142.5, "large map fallback")
+	var full := Wire.players(fallback)
+	_check(fallback[0] == Wire.Kind.STATE and fallback.size() == 3613 and full.size() == actors.size()
+			and full[0].position.x == -142.5, "large map fallback")
+	for i in full.size():
+		_check(full[i].gear == actors[i].body.gear() and full[i].credits == actors[i].body.credits
+				and full[i].weapon == actors[i].body.weapon, "full roster equipment")
 	_parts(fallback, frame)
+	_maximum(actors, scores)
 	room.release(17)
 	room.release(19)
+
+func _maximum(actors: Array, scores: Array[int]) -> void:
+	# Force every optional field, including the 32-bit life escape and all
+	# 60 wallets. This record size is also the encoder's allocation bound.
+	for f: Server.Fighter in actors:
+		f.bot = false
+		f.life = 0xffffffff
+		f.ack = 0xffffffff
+		f.kills = 65535
+		f.deaths = 65535
+		f.respawn = 0.0
+		f.body.position = Vector3(3, 5, 7)
+		f.body.velocity = Vector3(8, 9, 10)
+		f.body.weapon = Guns.RIVET
+		f.body.hp = 100
+		f.body.reload_ticks = 245
+		f.body.armor = Guns.MAX_SHIELD
+		f.body.spin = Guns.RAMP_MAX
+		f.body.credits = Guns.MAX_CREDITS
+	var frame := Frame.encode(123, actors, scores)
+	var parts := Frame.packets(frame)
+	_check(frame.size() == 2654 and parts.size() == 3, "maximum compact roster")
+	var assembly := Frame.Assembly.new()
+	var assembled := PackedByteArray()
+	parts.reverse()
+	for part in parts:
+		_check(part.size() <= Wire.PACKET_LIMIT, "maximum compact fragment")
+		assembled = assembly.accept(part, 0)
+	var states := Frame.players(assembled)
+	_check(assembled == frame and states.size() == Wire.TEAM_SLOTS, "maximum compact reassembly")
+	for i in states.size():
+		var state: Dictionary = states[i]
+		_check(state.weapon == Guns.RIVET and state.gear == actors[i].body.gear() and state.credits == Guns.MAX_CREDITS
+				and state.reload_ticks == 245 and state.life == 0xffffffff and state.ack == 0xffffffff, "maximum compact inventory")
 
 func _parts(first: PackedByteArray, second: PackedByteArray) -> void:
 	var assembly := Frame.Assembly.new()
 	var a := Frame.packets(first)
 	var b := Frame.packets(second)
-	_check(a.size() == 3 and b.size() == 2, "large state split bounds")
+	_check(a.size() == 4 and b.size() == 2, "large state split bounds")
 	if failed:
 		return
 	for part in a + b:
 		_check(part.size() <= Frame.PACKET_LIMIT, "oversize datagram")
-	_check(assembly.accept(a[2], 0).is_empty() and assembly.accept(a[0], 0).is_empty(), "partial frame")
+	_check(assembly.accept(a[3], 0).is_empty() and assembly.accept(a[2], 0).is_empty()
+			and assembly.accept(a[0], 0).is_empty(), "partial frame")
 	_check(assembly.accept(a[0], 0).is_empty(), "duplicate part")
 	_check(assembly.accept(a[1], 0) == first, "reordered full state")
 	assembly = Frame.Assembly.new()
@@ -121,7 +173,7 @@ func _parts(first: PackedByteArray, second: PackedByteArray) -> void:
 	bad = a[0].duplicate()
 	bad[Frame.PART_HEADER] = Wire.Kind.PART
 	_check(assembly.accept(bad, 0).is_empty() and assembly.accept(a[1], 0).is_empty()
-			and assembly.accept(a[2], 0).is_empty(), "nested fragment")
+			and assembly.accept(a[2], 0).is_empty() and assembly.accept(a[3], 0).is_empty(), "nested fragment")
 	var duel := Wire.welcome(1)
 	_check(Frame.packets(duel) == [duel], "small packet unchanged")
 
@@ -186,9 +238,79 @@ func _inputs() -> void:
 	writer.clear()
 	writer.push(Command.new(), body, 86)
 	_check(reader.unpack(writer.encode(f.life, 1), 90) == 1 and not reader.command(0).shoot, "fresh history")
+	_weapons(f)
+
+func _weapons(f: Server.Fighter) -> void:
+	var body := f.body
+	body.reset_inventory(true)
+	body.armor = Guns.MAX_SHIELD
+	body.credits = Guns.MAX_CREDITS
+	body.cooldown = 43
+	body.spin = Guns.RAMP_MAX
+	var writer := InputWindow.new()
+	var reader := InputWindow.new()
+	var cmd := Command.new()
+	cmd.aim = true
+	cmd.reload = true
+	cmd.shoot = true
+	for weapon in range(1, Guns.WEAPON_COUNT + 1):
+		body.weapon = weapon
+		body.reload_ticks = Guns.reload_duration(weapon)
+		var raw := Wire.input_frame(cmd, body, 10, true)
+		var decoded := Wire.decode_input(raw, 0, true)
+		_check(decoded and decoded.switch_to == weapon and decoded.aim and decoded.shoot and decoded.reload,
+				"full input weapon %d" % weapon)
+		_check(writer.push(cmd, body, 10, true), "weapon batch")
+		var full := Wire.state(10, [f])
+		var packed := Frame.encode(10, [f], [])
+		var states := Wire.players(full) + Frame.players(packed)
+		_check(states.size() == 2, "both inventory layouts")
+		for state: Dictionary in states:
+			_check(state.weapon == weapon and state.gear == body.gear() and state.credits == Guns.MAX_CREDITS
+					and state.reload_ticks == body.reload_ticks, "snapshot weapon %d" % weapon)
+		if weapon == Guns.RIVET:
+			_check(body.ammo() == 100 and body.reload_ticks == 245, "RIVET capacity and reload time")
+			# Pin the bytes independently of either reader. All guns loaded,
+			# cooldown 43, every unlock, shield 50, spin 36 and max credits.
+			var fixture := PackedByteArray([0xde, 0x7b, 0xef, 0xc9, 0xeb, 0x2f, 0x93, 0xff, 0xff, 0x3f])
+			var gear_at := Frame.HEADER + Frame.BASE + 4
+			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 9 byte layout")
+			_corrupt_gear(full, false)
+			_corrupt_gear(packed, true)
+			raw[0] |= 32
+			_check(not Wire.decode_input(raw, 0, true), "shield is not a weapon")
+	var batch := writer.encode(f.life, 6)
+	_check(reader.unpack(batch, 10, true) == 6, "six different choices in one window")
+	for i in 6:
+		var choice := reader.command(i)
+		_check(choice.switch_to == i+1 and choice.aim and choice.reload and choice.shoot, "compact input weapon %d" % (i+1))
+	writer.clear()
+	for id in [2, 6, 2, 6, 2, 6]:
+		body.weapon = id
+		writer.push(cmd, body, 10, true)
+	batch = writer.encode(f.life, 6)
+	_check(batch.size() == InputWindow.HEADER + InputWindow.STRIDE + 5 and reader.unpack(batch, 10, true) == 6,
+			"SCATTER and RIVET share the low weapon bits")
+	for i in 6:
+		_check(reader.command(i).switch_to == (6 if i & 1 else 2), "extension lost on repeated movement")
+	batch[InputWindow.HEADER + 1] |= 32
+	_check(reader.unpack(batch, 10, true) == 0, "invalid extended weapon on repeated movement")
+
+func _corrupt_gear(data: PackedByteArray, compact: bool) -> void:
+	var base := Frame.HEADER + Frame.BASE + 4 if compact else 5 + 50
+	var timer := base + Wire.GEAR_BYTES if compact else base - 1
+	# Individual out-of-range fields, including each reserved wallet bit.
+	for field in [[base, data[base] | 31], [base + 3, (101 << 1) | (data[base + 3] & 1)],
+			[base + 4, data[base + 4] | 63], [base + 5, data[base + 5] & 0xf7],
+			[base + 5, data[base + 5] & 0xfb], [base + 5, data[base + 5] | 0xf0],
+			[base + 6, (37 << 2) | (data[base + 6] & 3)], [base + 9, 64], [base + 9, 128], [timer, 246]]:
+		var bad := data.duplicate()
+		bad[field[0]] = field[1]
+		_check((Frame.players(bad) if compact else Wire.players(bad)).is_empty(), "invalid gear at %d" % field[0])
 
 func _events() -> void:
-	var shot := Wire.shot(Wire.TEAM_SLOTS - 1, Vector3.ZERO, PackedVector3Array([Vector3.FORWARD]), 1)
+	var shot := Wire.shot(Wire.TEAM_SLOTS - 1, Vector3.ZERO, PackedVector3Array([Vector3.FORWARD]), Guns.RIVET)
+	_check(Wire.endpoints(shot) == PackedVector3Array([Vector3.FORWARD]), "RIVET endpoint")
 	var hurt := Wire.hurt(0, Wire.TEAM_SLOTS - 1, 22, Vector3.ZERO)
 	var group := PackedByteArray([Wire.Kind.EVENTS, shot.size()])
 	group.append_array(shot)
@@ -225,10 +347,11 @@ func _meter() -> void:
 
 func _run() -> void:
 	_check(Engine.physics_ticks_per_second == Wire.HZ, "engine and protocol clock must agree")
+	_check(Wire.hello()[5] == 9 and Wire.hello(1)[5] == 9 and Wire.options()[5] == 9, "negotiated revision")
 	_frames()
 	_events()
 	_inputs()
 	_meter()
 	if not failed:
-		print("PASS: stateless frames, signed precision, input recovery, malformed packets, ACKs and meter")
+		print("PASS: revision 9, six weapons, 60 inventories, bounded fragments, input recovery, malformed packets and ACKs")
 	quit(1 if failed else 0)

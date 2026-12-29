@@ -1,0 +1,192 @@
+{
+  "version": "0.11.0",
+  "engine": "Godot 4.8",
+  "platform": "macOS arm64",
+  "transport": "loopback UDP / ENet",
+  "command": "./tools/check.sh --network",
+  "team_size": 30,
+  "duel_size": 2,
+  "tick_hz": 70,
+  "snapshot_hz": 35,
+  "samples": [
+    {
+      "test": "SIM_RESULT",
+      "frame_bytes": 1190.27306122449,
+      "frames": 2450,
+      "max_us": 10175,
+      "mean_us": 1766.44408163265,
+      "p50_us": 1687,
+      "p95_us": 2444,
+      "p99_us": 3090,
+      "scores": [
+        104,
+        56
+      ],
+      "ticks": 4900
+    },
+    {
+      "test": "NET_RESULT",
+      "aimed_shots": 0,
+      "burst": false,
+      "bytes": [
+        28709,
+        413582
+      ],
+      "commands": 679,
+      "correction_max_m": 0.0180992055684328,
+      "correction_p95_m": 0.0,
+      "dropped": [
+        0,
+        0
+      ],
+      "final_error_m": 0.0148157440125942,
+      "fire_max_ticks": 2,
+      "fire_median_ticks": 2,
+      "highest_ack": 678,
+      "input_lag_p95_ticks": 3,
+      "jump": true,
+      "max_gap_ticks": 3,
+      "packets": [
+        672,
+        415
+      ],
+      "requested": 16,
+      "resolved": 16,
+      "rivet": false,
+      "rough": false,
+      "seconds": 10.0,
+      "shots": 16,
+      "snapshots": 350
+    },
+    {
+      "test": "NET_RESULT",
+      "aimed_shots": 0,
+      "burst": false,
+      "bytes": [
+        34618,
+        413759
+      ],
+      "commands": 679,
+      "correction_max_m": 0.0208386834710836,
+      "correction_p95_m": 0.0,
+      "dropped": [
+        57,
+        32
+      ],
+      "final_error_m": 0.0160986483097076,
+      "fire_max_ticks": 5,
+      "fire_median_ticks": 5,
+      "highest_ack": 677,
+      "input_lag_p95_ticks": 9,
+      "jump": true,
+      "max_gap_ticks": 6,
+      "packets": [
+        735,
+        418
+      ],
+      "requested": 16,
+      "resolved": 16,
+      "rivet": false,
+      "rough": true,
+      "seconds": 10.0,
+      "shots": 16,
+      "snapshots": 317
+    },
+    {
+      "test": "NET_RESULT",
+      "aimed_shots": 23,
+      "burst": true,
+      "bytes": [
+        35052,
+        415377
+      ],
+      "commands": 701,
+      "correction_max_m": 0.0171817168593407,
+      "correction_p95_m": 0.0,
+      "dropped": [
+        59,
+        34
+      ],
+      "final_error_m": 0.0188438091427088,
+      "fire_max_ticks": 5,
+      "fire_median_ticks": 5,
+      "highest_ack": 692,
+      "input_lag_p95_ticks": 9,
+      "jump": true,
+      "max_gap_ticks": 7,
+      "packets": [
+        769,
+        448
+      ],
+      "requested": 36,
+      "resolved": 36,
+      "rivet": false,
+      "rough": true,
+      "seconds": 10.0,
+      "shots": 36,
+      "snapshots": 322
+    },
+    {
+      "test": "NET_RESULT",
+      "aimed_shots": 51,
+      "burst": false,
+      "bytes": [
+        35375,
+        417572
+      ],
+      "commands": 701,
+      "correction_max_m": 0.0172281768172979,
+      "correction_p95_m": 0.0,
+      "dropped": [
+        63,
+        40
+      ],
+      "final_error_m": 0.0141909513622522,
+      "fire_max_ticks": 5,
+      "fire_median_ticks": 5,
+      "highest_ack": 690,
+      "input_lag_p95_ticks": 9,
+      "jump": true,
+      "max_gap_ticks": 7,
+      "packets": [
+        834,
+        516
+      ],
+      "requested": 100,
+      "resolved": 100,
+      "rivet": true,
+      "rough": true,
+      "seconds": 10.0,
+      "shots": 100,
+      "snapshots": 321
+    },
+    {
+      "test": "LOAD_RESULT",
+      "min_frames": 350,
+      "payload": 48043752,
+      "server_max_us": 5491,
+      "server_p50_us": 1451,
+      "server_p99_us": 4817,
+      "server_shots": [
+        3300,
+        110
+      ],
+      "ticks": 700,
+      "weapon": "PULSE"
+    },
+    {
+      "test": "LOAD_RESULT",
+      "min_frames": 349,
+      "payload": 52703044,
+      "server_max_us": 10532,
+      "server_p50_us": 1608,
+      "server_p99_us": 6369,
+      "server_shots": [
+        6000,
+        200
+      ],
+      "ticks": 700,
+      "weapon": "RIVET"
+    }
+  ]
+}

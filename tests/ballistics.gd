@@ -38,10 +38,12 @@ func _swap_recovery() -> void:
 
 func _initialize() -> void:
 	_swap_recovery()
-	_check(Ballistics.FIRE_TICKS == [10, 43, 5, 31, 17], "cadence")
-	_check(Ballistics.REACH == [180.0, 15.0, 46.0, 225.0, 36.0], "weapon range limits")
+	_check(Ballistics.FIRE_TICKS == [10, 43, 5, 31, 17, 8], "cadence")
+	_check(Ballistics.REACH == [180.0, 15.0, 46.0, 225.0, 36.0, 110.0], "weapon range limits")
 	_check(Ballistics.damage(1, 35) == 22 and Ballistics.damage(1, 65) == 18, "rifle falloff")
 	_check(Ballistics.damage(3, 10) == 14 and Ballistics.damage(3, 29) == 7, "SMG falloff")
+	_check(Ballistics.damage(6, 26) == 18 and Ballistics.damage(6, 54) == 14, "RIVET range falloff")
+	_check(Ballistics.capacity(6) == 100 and Ballistics.cooldown_ticks(6, 36) == 5, "RIVET box and sustained interval")
 	_check(Ballistics.damage(4, 200, 1) == 100, "long-range marksman headshot")
 	_check(Ballistics.damage(5, 9) == 9 and Ballistics.damage(5, 30) == 5, "starter falloff")
 	for id in range(1, Ballistics.WEAPON_COUNT + 1):

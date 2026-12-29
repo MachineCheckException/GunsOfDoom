@@ -38,6 +38,7 @@ var server_delay: Array[int] = []
 var requested := 0
 var old_build := false
 var burst := false
+var rivet := false
 var saw_scatter := false
 var aimed_shots := 0
 
@@ -45,8 +46,11 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	rough = "--rough" in args
 	old_build = "--baseline" in args
+	rivet = "--rivet" in args
 	burst = "--burst" in args
-	if burst:
+	if rivet:
+		port += 12
+	elif burst:
 		port += 4
 	if rough:
 		port += 2
@@ -171,6 +175,12 @@ func _physics_process(_dt: float) -> bool:
 		if runner.weapon != Wire.Ballistics.PISTOL or not link.buy_weapon(1) or not link.buy_weapon(2):
 			_fail("starter or order")
 			return false
+	elif rivet and frame == 1:
+		var account: Runner = host.teams.fighters.values()[0].body
+		account.credits = Wire.Ballistics.price(Wire.Ballistics.RIVET)
+		if runner.weapon != Wire.Ballistics.PISTOL or not link.buy_weapon(Wire.Ballistics.RIVET):
+			_fail("starter or order")
+			return false
 	var cmd := Command.new()
 	if frame <= DURATION - 70:
 		var phase := frame % 112
@@ -178,7 +188,14 @@ func _physics_process(_dt: float) -> bool:
 		cmd.sprint = frame < 270
 		cmd.jump = frame in [18, 243, 470]
 		cmd.shoot = frame % 81 in [14, 35]
-		if burst:
+		if rivet:
+			cmd.switch_to = Wire.Ballistics.RIVET if frame == 48 else 0
+			cmd.shoot = frame >= 70 and frame < 613
+			cmd.look.y = 1.1 - runner.pitch
+			cmd.aim = frame >= 124 and frame < 395
+			if cmd.aim:
+				cmd.sprint = false
+		elif burst:
 			cmd.switch_to = 2 if frame == 260 else 1 if frame in [48, 472] else 0
 			cmd.shoot = (frame >= 16 and frame < 45) or (frame >= 70 and frame < 245) or (frame >= 290 and frame < 461) or (frame >= 505 and frame < 625)
 			if not old_build:
@@ -191,7 +208,6 @@ func _physics_process(_dt: float) -> bool:
 	if cmd.shoot and runner.can_fire():
 		shot_frames[link._seq] = frame
 		requested += 1
-		runner.cooldown = Wire.Ballistics.cooldown_ticks(runner.weapon)
 		runner.kick_weapon()
 	if frame <= DURATION:
 		return false
@@ -208,19 +224,23 @@ func _physics_process(_dt: float) -> bool:
 		"snapshots": snaps, "shots": strikes, "jump": jumped, "final_error_m": drift,
 		"correction_max_m": corrections.back(), "correction_p95_m": corrections[p95],
 		"input_lag_p95_ticks": lags[p95], "max_gap_ticks": peak_gap, "highest_ack": highest_ack,
-		"burst": burst, "requested": requested, "resolved": server_delay.size(), "commands": link._seq,
+		"burst": burst, "rivet": rivet, "requested": requested, "resolved": server_delay.size(), "commands": link._seq,
 		"aimed_shots": aimed_shots,
 		"fire_median_ticks": server_delay[server_delay.size() >> 1],
 		"fire_max_ticks": server_delay.back(),
 	}))
 	if link.has_method("net_stats"):
 		print("NET_METRICS ", link.call("net_stats"))
-	if burst and not old_build and (aimed_shots < 10 or host.teams.fighters.values()[0].body.aim_blend != 0.0):
+	if rivet and (requested != 100 or strikes != requested or not shot_frames.is_empty() or runner.ammo() != 0 \
+			or runner.spin != 0 or runner.reload_ticks <= 0 or state.weapon != Wire.Ballistics.RIVET \
+			or state.gear != runner.gear() or state.credits != 0 or state.reload_ticks <= 0):
+		_fail("RIVET shot, box, spin or credits mismatch")
+	elif (burst or rivet) and not old_build and (aimed_shots < 10 or host.teams.fighters.values()[0].body.aim_blend != 0.0):
 		_fail("aim or release lost over impaired link")
 	elif not jumped or (burst and not saw_scatter) or strikes < (12 if old_build else requested) or highest_ack < link._seq - 35 or snaps < 228 or drift > 0.10:
 		_fail("movement, firing or delivery")
 	elif problem.is_empty():
-		print("PASS: UDP/ENet 30v30 rough=", rough)
+		print("PASS: UDP/ENet 30v30 rough=", rough, " rivet=", rivet)
 		quit()
 	link.leave()
 	relay.close()

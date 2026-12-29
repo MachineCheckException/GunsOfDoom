@@ -3,9 +3,13 @@ extends RefCounted
 ## coarse triangles and original pivots, so even distant silhouettes, colours,
 ## kneeling, aim and gun lengths follow the same models as nearby players.
 static var _cache: Dictionary[PackedScene, PackedScene] = {}
-const PISTOL := preload("res://logic/ballistics.gd").PISTOL
+const Ballistics = preload("res://logic/ballistics.gd")
+const Equipment = preload("res://logic/view_weapon.gd")
+const PISTOL := Ballistics.PISTOL
 const PISTOL_OFFSET := Vector3(-0.052, 0.005, -0.140)
 static var _pistol_arms: Dictionary[Mesh, ArrayMesh] = {}
+static var _rivet_arms: Dictionary[Mesh, ArrayMesh] = {}
+enum Grip { SEATED, RELEASED, FRESH, INSERT, HANDLE, PULLED }
 
 static func rig(suit: PackedScene, guns: Array) -> PackedScene:
 	if _cache.has(suit):
@@ -21,6 +25,7 @@ static func _assemble(source: Node3D, guns: Array) -> PackedScene:
 	var torso := source.find_child("*_Spine", true, false) as MeshInstance3D
 	var head := source.find_child("*_Head", true, false) as MeshInstance3D
 	var arms := source.find_child("*_Aim", true, false) as MeshInstance3D
+	rivet_arms(arms.mesh)
 	var rack := source.find_child("*_Rack", true, false) as Node3D
 	var chest := _merge(torso, [hips, torso, head])
 	if not chest:
@@ -47,7 +52,7 @@ static func _assemble(source: Node3D, guns: Array) -> PackedScene:
 		if i + 1 == PISTOL:
 			arms.mesh = pistol_arms(original)
 			rack.position += PISTOL_OFFSET
-		var held := _merge(rack, parts, i + 1 == PISTOL)
+		var held := _merge(rack, parts, i + 1)
 		rack.position = rest
 		arms.mesh = original
 		gun.free()
@@ -94,6 +99,50 @@ static func pistol_arms(source: Mesh) -> ArrayMesh:
 	_pistol_arms[source] = result
 	return result
 
+static func rivet_arms(source: Mesh) -> ArrayMesh:
+	# Precompute the left arm's contact poses once per uniform. Interpolate
+	# the shared shapes only on nearby operators while changing a box.
+	if _rivet_arms.has(source):
+		return _rivet_arms[source]
+	var id := Ballistics.RIVET
+	var box: Vector3 = Equipment.MAG_GRIPS[id - 1]
+	var bolt: Vector3 = Equipment.BOLT_GRIPS[id - 1]
+	var grips := [box, Equipment.departing_cell(id, 0.285) * box,
+		Equipment.arriving_cell(id, 0.35) * box, Equipment.arriving_cell(id, 0.54) * box,
+		bolt, bolt + Vector3.BACK * Equipment.BOLT_TRAVEL[id - 1]]
+	var arrays := source.surface_get_arrays(0)
+	var rest: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var original: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var result := ArrayMesh.new()
+	result.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+	var poses: Array[Array] = []
+	var shoulder := Vector3(-0.225, -0.007, -0.002)
+	var elbow := Vector3(-0.209, -0.240, -0.270)
+	var wrist := Vector3(0.054, -0.088, -0.531)
+	var upper := elbow.distance_to(shoulder)
+	var lower := elbow.distance_to(wrist)
+	for grip: Vector3 in grips:
+		var shift := grip - Equipment.HAND_STOP
+		var delta := wrist + shift - shoulder
+		var axis := delta.normalized()
+		var distance := minf(delta.length(), upper + lower)
+		var along := (upper * upper - lower * lower + distance * distance) / (2.0 * distance)
+		var pole := Vector3(-0.9, -1.0, -0.1).slide(axis).normalized()
+		var target := shoulder + axis * along + pole * sqrt(maxf(0, upper * upper - along * along))
+		var vertices := rest.duplicate()
+		var normals := original.duplicate()
+		_bend(rest, vertices, normals, true, shoulder, elbow, wrist, target, shift)
+		var pose := []
+		pose.resize(Mesh.ARRAY_MAX)
+		pose[Mesh.ARRAY_VERTEX] = vertices
+		pose[Mesh.ARRAY_NORMAL] = normals
+		pose[Mesh.ARRAY_TANGENT] = arrays[Mesh.ARRAY_TANGENT]
+		result.add_blend_shape(Grip.keys()[poses.size()])
+		poses.append(pose)
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, poses)
+	_rivet_arms[source] = result
+	return result
+
 static func _bend(rest: PackedVector3Array, points: PackedVector3Array, normals: PackedVector3Array,
 		left: bool, shoulder: Vector3, elbow: Vector3, wrist: Vector3, target: Vector3, shift: Vector3) -> void:
 	var upper := Basis(Quaternion((elbow - shoulder).normalized(), (target - shoulder).normalized()))
@@ -122,15 +171,17 @@ static func _rest(node: Node3D) -> Transform3D:
 		parent = parent.get_parent() as Node3D
 	return pose
 
-static func _merge(pivot: Node3D, parts: Array, pistol := false) -> ArrayMesh:
+static func _merge(pivot: Node3D, parts: Array, weapon := 0) -> ArrayMesh:
 	var local := _rest(pivot).affine_inverse()
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colours := PackedColorArray()
 	var indices := PackedInt32Array()
 	for part: MeshInstance3D in parts:
-		if pistol and part.name == &"DartMagazine":
+		if weapon == PISTOL and part.name == &"DartMagazine":
 			continue # Entirely inside the grip at this distance.
+		if weapon == Ballistics.RIVET and part.name in [&"RivetMagazine", &"RivetBolt"]:
+			continue # Replaced with the feed and box silhouette below.
 		var mesh := part.mesh
 		if not mesh or mesh.get_surface_count() != 1:
 			return null
@@ -140,8 +191,9 @@ static func _merge(pivot: Node3D, parts: Array, pistol := false) -> ArrayMesh:
 		# The coarsest armour loses its coloured plates. Keep one more
 		# level on the helmet, jacket and shoulders for team recognition.
 		var armour := part.name.get_slice("_", 1) in ["Hips", "Spine", "Aim", "Head"]
-		# The coarsest level loses Pike's optic and the back of Dart's slide.
-		var detail := armour or part.name in [&"PikeFrame", &"DartBolt"]
+		# Keep optics, the pistol slide and the heavy shroud. The last
+		# generated level of RivetFrame contains only the inner barrel.
+		var detail := armour or part.name in [&"PikeFrame", &"DartBolt", &"RivetFrame"]
 		var level := -2 if detail and lods.size() > 1 else -1
 		var bytes: PackedByteArray = lods[level].get("index_data", PackedByteArray())
 		var arrays := mesh.surface_get_arrays(0)
@@ -166,7 +218,7 @@ static func _merge(pivot: Node3D, parts: Array, pistol := false) -> ArrayMesh:
 				normals.append(pose.basis * shading[index])
 				colours.append(paint[index])
 			indices.append(remap[index])
-	if pistol:
+	if weapon == PISTOL:
 		# The arm LOD stops at the cuffs. Bridge both cuffs to the grip
 		# with 24 triangles, baked into the same draw as the gun.
 		var glove := BoxMesh.new()
@@ -180,6 +232,8 @@ static func _merge(pivot: Node3D, parts: Array, pistol := false) -> ArrayMesh:
 			normals.append_array(box[Mesh.ARRAY_NORMAL])
 			for index in box[Mesh.ARRAY_INDEX]:
 				indices.append(start + index)
+	elif weapon == Ballistics.RIVET:
+		_rivet_details(vertices, normals, colours, indices)
 	var output := []
 	output.resize(Mesh.ARRAY_MAX)
 	output[Mesh.ARRAY_VERTEX] = vertices
@@ -189,3 +243,41 @@ static func _merge(pivot: Node3D, parts: Array, pistol := false) -> ArrayMesh:
 	var combined := ArrayMesh.new()
 	combined.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, output)
 	return combined
+
+static func _rivet_details(vertices: PackedVector3Array, normals: PackedVector3Array,
+		colours: PackedColorArray, indices: PackedInt32Array) -> void:
+	# The generated LOD preserves the receiver but collapses the jacket,
+	# hood and exposed rounds. Bake these shapes into the same arm surface,
+	# once per suit. All measurements here are in local millimetres.
+	var cube := BoxMesh.new()
+	cube.size = Vector3.ONE
+	var faces := cube.surface_get_arrays(0)
+	var blocks := [
+		[Vector3(0, 5, -311), Vector3(93, 88, 186), "c83343"],
+		[Vector3(0, 6, -521), Vector3(88, 88, 246), "455662"],
+		[Vector3(0, 6, -405), Vector3(99, 99, 24), "c83343"],
+		[Vector3(0, 6, -628), Vector3(99, 99, 24), "c83343"],
+		[Vector3(0, 6, -756), Vector3(81, 81, 105), "697e88"],
+		[Vector3(0, 6, -714), Vector3(87, 87, 23), "c83343"],
+		[Vector3(0, 67, -629), Vector3(24, 50, 20), "2b3741"],
+		[Vector3(0, 153, -37), Vector3(103, 21, 39), "455662"],
+		[Vector3(0, -57, -304), Vector3(88, 88, 95), "242b34"],
+		[Vector3(-37, -78, -248), Vector3(69, 84, 86), "242b34"],
+		[Vector3(-4, -138, -151), Vector3(145, 153, 135), "2b3741"],
+		[Vector3(-4, -84, -151), Vector3(154, 28, 143), "c83343"],
+		[Vector3(-4, -199, -151), Vector3(150, 15, 143), "ffbb39"],
+	]
+	for side in [-1, 1]:
+		blocks.append([Vector3(side * 42, 105, -37), Vector3(18, 88, 39), "455662"])
+		blocks.append([Vector3(side * 55, 37, -34), Vector3(10, 30, 190), "c83343"])
+	for i in 4:
+		blocks.append([Vector3(-94, 5 - i * 22, -140), Vector3(55, 19, 84), "efaf4d"])
+	for block in blocks:
+		var colour := Color(block[2]).srgb_to_linear()
+		var start := vertices.size()
+		for vertex: Vector3 in faces[Mesh.ARRAY_VERTEX]:
+			vertices.append((block[0] + vertex * block[1]) * 0.001)
+			colours.append(colour)
+		normals.append_array(faces[Mesh.ARRAY_NORMAL])
+		for index in faces[Mesh.ARRAY_INDEX]:
+			indices.append(start + index)

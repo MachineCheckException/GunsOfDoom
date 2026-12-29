@@ -10,7 +10,7 @@ RATE = 44100
 OUT = Path(__file__).resolve().parents[1] / "art" / "effects"
 
 
-def report(name, seed, length, pitch, tail, peak, reflections, action):
+def report(name, seed, length, pitch, tail, peak, reflections, action, feed=False):
     noise = Random(seed)
     frames = round(RATE * length)
     dry = [0.0] * frames
@@ -33,6 +33,14 @@ def report(name, seed, length, pitch, tail, peak, reflections, action):
         dt = t - action
         if dt > 0:
             room[i] += (hiss - mid) * 0.4 * exp(-dt / 0.007)
+        if feed:
+            # A steel link dropping and the feed pawl snapping back. Let the
+            # second click die out before the shortest 71 ms shot interval.
+            for delay, freq, gain in ((0.024, 1143, 0.20), (0.054, 684, 0.15)):
+                dt = t - delay
+                if 0 < dt < 0.017:
+                    metal = sin(tau * freq * dt) + 0.35 * sin(tau * freq * 2.74 * dt)
+                    room[i] += gain * (metal + 1.65 * (hiss - mid)) * exp(-dt / 0.0038)
     for delay, gain in reflections:
         offset = round(delay * RATE)
         band = 0.0
@@ -57,3 +65,5 @@ if __name__ == "__main__":
            [(0.017, 0.31), (0.043, -0.21), (0.073, 0.09)], 0.041)
     report("pike", 391, 0.91, 73, 0.124, 0.70,
            [(0.022, 0.39), (0.055, -0.26), (0.091, 0.20), (0.144, -0.14), (0.211, 0.08)], 0.182)
+    report("rivet", 991, 0.36, 90, 0.059, 0.58,
+           [(0.014, 0.29), (0.039, -0.19), (0.081, 0.11), (0.127, -0.06)], 0.038, feed=True)

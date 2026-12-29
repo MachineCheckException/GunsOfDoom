@@ -99,6 +99,12 @@ func _refresh_contacts() -> void:
 			_sides[f.team].alive.append(f.body)
 	_contacts_dirty = false
 
+func _bot_primary(fighter: Fighter) -> int:
+	# The last wave covers the five lanes from behind the first pairs.
+	# Save for a box gun only in those slots. Human purchases stay manual.
+	var member := fighter.slot % Wire.TEAM_SIZE
+	return Ballistics.RIVET if member >= Wire.TEAM_SIZE - Brain.LANES.size() else 1
+
 func _next_command(f: Fighter, delta: float) -> Command:
 	if not f.bot:
 		return super._next_command(f, delta)

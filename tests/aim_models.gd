@@ -5,7 +5,8 @@ const Hands = preload("res://logic/view_weapon.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const Runner = preload("res://logic/runner.gd")
 const PINS := [Vector3(0, 0.081, -0.419), Vector3(0, 0.0745, -0.545),
-	Vector3(0, 0.076, -0.361), Vector3(0, 0.099, 0.039), Vector3(0, 0.059, -0.146)]
+	Vector3(0, 0.076, -0.361), Vector3(0, 0.099, 0.039), Vector3(0, 0.059, -0.146),
+	Vector3(0, 0.0925, -0.627)]
 var camera := Camera3D.new()
 var hands := Hands.new()
 var player := {"weapon": 1, "swap": 0.0, "bob": 1.3, "gait": 1.0, "sway": -10.0,
@@ -102,16 +103,15 @@ func _cycle(id: int) -> void:
 	_pose(0.0)
 	_check(hands.transform.is_equal_approx(hip) and hands._support.is_visible_in_tree(), "hip restored")
 
-func _hood() -> void:
-	# Viper has a solid top bar. Check the actual raising and lowering
-	# ticks so the dot does not land on the bar for a frame.
-	player.weapon = 3
-	for duration in [Ballistics.AIM_TICKS[2], Runner.LOWER_TICKS]:
+func _hood(id: int) -> void:
+	# Check both transitions so the dot never lands on a rail for a frame.
+	player.weapon = id
+	for duration in [Ballistics.AIM_TICKS[id - 1], Runner.LOWER_TICKS]:
 		for i in range(1, duration):
 			var t := smoothstep(0.0, 1.0, float(i) / duration)
-			var focal := 135.0 * lerpf(1.0, Ballistics.ZOOM[2], t) / Runner.HIP_TAN
+			var focal := 135.0 * lerpf(1.0, Ballistics.ZOOM[id - 1], t) / Runner.HIP_TAN
 			for shot in [0.0, 1.0]:
-				player.recoil = Ballistics.recoil_strength(3) * shot
+				player.recoil = Ballistics.recoil_strength(id) * shot
 				player.muzzle = shot
 				player.sway = lerpf(-10.0, 10.0, shot)
 				player.velocity.y = lerpf(8.0, -8.0, shot)
@@ -152,8 +152,9 @@ func _drive() -> void:
 	_check(hands.position.x > 0.15, "legacy runner")
 	for id in range(1, Ballistics.WEAPON_COUNT + 1):
 		_cycle(id)
-	_hood()
+	_hood(3)
+	_hood(Ballistics.RIVET)
 	_scope_switch()
 	if not failed:
-		print("PASS: five sight paths, clear reticle, scoped visibility, tracer origin and aim reversal")
+		print("PASS: six sight paths, clear reticle, scoped visibility, tracer origin and aim reversal")
 	quit(1 if failed else 0)

@@ -38,7 +38,7 @@ func _series(weapon: int, metres: float, ticks: int, aimed := false,
 	_check(ticks >= Guns.cooldown_ticks(weapon), "impossible firing rate")
 	for shot in count:
 		var wait := 16 if shot == 0 else ticks
-		if shot > 0 and shot % Guns.MAG_SIZE == 0:
+		if shot > 0 and shot % Guns.capacity(weapon) == 0:
 			wait = Guns.reload_duration(weapon) + (Guns.AIM_TICKS[weapon - 1] if aimed else 0)
 		for i in wait:
 			gun.tick(DT, Vector3.FORWARD * speed, not air, false)
@@ -141,7 +141,6 @@ func _compare(local: Runner, peer: Arena.Fighter, weapon: int) -> void:
 				_pike_at(tick, local, predicted[0])
 			elif weapon == 1 and tick in [0, 10, 20]:
 				_check(predicted[0] == Vector3.RIGHT, "three exact PULSE shots")
-			local.cooldown = Guns.cooldown_ticks(weapon)
 			local.kick_weapon()
 		volley.clear()
 		_check(writer.push(cmd, local, room.tick, true), "active input unexpectedly suppressed")
@@ -181,7 +180,7 @@ func _run() -> void:
 	room.add_child(player)
 	for id in range(1, Guns.WEAPON_COUNT + 1):
 		_compare(player, peer, id)
-	_check(matches == 85, "expected trajectory count")
+	_check(matches == 108, "expected trajectory count")
 	if not failed:
 		print("PASS: target series and ", matches, " predicted trajectories matched the server")
 	quit(1 if failed else 0)

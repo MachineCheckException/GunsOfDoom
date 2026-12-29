@@ -3,6 +3,7 @@ extends Node3D
 ## the server. RemoteMotion handles the three-tick interpolation delay.
 const Flash = preload("res://logic/muzzle.gd")
 const Distant = preload("res://logic/operator_lod.gd")
+const Grip = Distant.Grip
 const RemoteMotion = preload("res://logic/remote_motion.gd")
 const Equipment = preload("res://logic/view_weapon.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
@@ -70,6 +71,7 @@ var _hips: Node3D
 var _spine: Node3D
 var _arm: MeshInstance3D
 var _rifle_arms: Mesh
+var _loader: ArrayMesh
 var _rack_home: Vector3
 var _head: Node3D
 var _rack: Node3D
@@ -151,7 +153,7 @@ func _skin(node: Node3D, material: ShaderMaterial) -> void:
 		# Keep visors legible after weapon and body details are sub-pixel.
 		if team >= 0:
 			mesh.lod_bias = 0.25 if material == _paint else 0.15
-			if mesh.name.ends_with("_Head") or mesh.name == &"DartBolt":
+			if mesh.name.ends_with("_Head") or mesh.name in [&"DartBolt", &"RivetFrame"]:
 				mesh.lod_bias = 0.53
 
 func _update_detail(force := false) -> bool:
@@ -200,6 +202,7 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 	_arm = _unit.find_child("*_Aim", true, false)
 	_rack = _unit.find_child("*_Rack", true, false)
 	_rifle_arms = _arm.mesh
+	_loader = Distant.rivet_arms(_rifle_arms) if not _compact else null
 	_rack_home = _rack.position
 	for leg_side in [-1.0, 1.0]:
 		_legs.append(Leg.new(_unit, leg_side))
@@ -465,6 +468,8 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	if flash > 0.01:
 		_flash.rotation.z = _time * 26.0
 		var size := 1.55 if weapon == 2 else 1.08
+		if weapon == Ballistics.RIVET:
+			size = 1.32
 		_flash.scale = Vector3.ONE * (0.66 if weapon == Ballistics.PISTOL else size) * flash
 		if _light:
 			_light.light_energy = flash * 3.4
@@ -497,6 +502,9 @@ func _action(t: float) -> void:
 	_bolt.position.z = Equipment.BOLT_TRAVEL[weapon - 1] * Equipment.pull(t)
 	if weapon == Ballistics.PISTOL:
 		_bolt.position.z = maxf(_bolt.position.z, Equipment.slide_travel(_since_fire))
+	elif weapon == Ballistics.RIVET:
+		_bolt.position.z = maxf(_bolt.position.z, Equipment.rivet_travel(_since_fire))
+		_load_box(t)
 	_magazine.visible = t < 0.32 or t > 0.41
 	if t >= 0.18 and t < 0.35:
 		_magazine.transform = Equipment.departing_cell(weapon, t)
@@ -504,6 +512,49 @@ func _action(t: float) -> void:
 		_magazine.transform = Equipment.arriving_cell(weapon, t)
 	else:
 		_magazine.transform = Transform3D.IDENTITY
+
+func _load_box(t: float) -> void:
+	if t <= 0.0 or t >= 0.978:
+		if _arm.mesh != _rifle_arms:
+			_arm.mesh = _rifle_arms
+		return
+	if _arm.mesh != _loader:
+		_arm.mesh = _loader
+	# Same contact timing as the first-person hand and the replicated box.
+	# A negative index is the neutral fore-end grip.
+	var a := -1
+	var b := Grip.SEATED
+	var mix := smoothstep(0.035, 0.18, t)
+	if t >= 0.86:
+		a = Grip.HANDLE
+		b = -1
+		mix = smoothstep(0.86, 0.978, t)
+	elif t >= 0.725:
+		a = Grip.HANDLE
+		b = Grip.PULLED
+		mix = Equipment.pull(t)
+	elif t >= 0.60:
+		a = Grip.SEATED
+		b = Grip.HANDLE
+		mix = smoothstep(0.61, 0.725, t)
+	elif t >= 0.54:
+		a = Grip.INSERT
+		b = Grip.SEATED
+		mix = smoothstep(0.54, 0.60, t)
+	elif t >= 0.35:
+		a = Grip.FRESH
+		b = Grip.INSERT
+		mix = smoothstep(0.35, 0.54, t)
+	elif t >= 0.285:
+		a = Grip.RELEASED
+		b = Grip.FRESH
+		mix = smoothstep(0.285, 0.35, t)
+	elif t >= 0.18:
+		a = Grip.SEATED
+		b = Grip.RELEASED
+		mix = smoothstep(0.18, 0.285, t)
+	for i in _arm.get_blend_shape_count():
+		_arm.set_blend_shape_value(i, (1.0 - mix) if i == a else (mix if i == b else 0.0))
 
 func _floor() -> void:
 	if not _in_view or _distance >= SHADOW_RANGE[quality]:

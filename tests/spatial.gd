@@ -78,6 +78,14 @@ func _run() -> void:
 	sound.gun(5, Vector3(3, 0, -2))
 	var dart: Vector2 = await _read("dart right", 0.72)
 	_check(dart.y > dart.x and dart.y > 0.01, "pistol report and pan")
+	sound.gun(6, Vector3(-4, 0, -3))
+	var rivet: Vector2 = await _read("rivet left", 0.48)
+	_check(rivet.x > rivet.y and rivet.x > 0.01, "RIVET report and pan")
+	for i in 12:
+		sound.gun(6)
+		await create_timer(5.0 / 70.0).timeout
+	var burst: Vector2 = await _read("rivet sustained", 0.52)
+	_check(burst.x > 0.05 and burst.y > 0.05, "RIVET burst audible")
 	for key in ["head", "release", "insert", "rack", "latch"]:
 		sound.play(key)
 		await _read(key, 0.26)
@@ -99,7 +107,7 @@ func _run() -> void:
 	if "--audition" in OS.get_cmdline_user_args():
 		_save()
 	if not failed:
-		print("PASS: stereo steps, five weapons, reload, headshot, long range, cover and mute")
+		print("PASS: stereo steps, six weapons, sustained RIVET, reload, headshot, long range, cover and mute")
 	quit(1 if failed else 0)
 
 func _save() -> void:

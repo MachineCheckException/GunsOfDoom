@@ -21,8 +21,9 @@ func _states(local: int) -> Array:
 	var states := []
 	for slot in Wire.TEAM_SLOTS:
 		var pos := Vector3((slot % 5 - 2) * 1.3, 0, -1.5 * (slot + 1))
+		var gun := Ballistics.RIVET if slot == 57 else Ballistics.PISTOL
 		states.append({"tick": 100, "slot": slot, "team": Wire.side(slot), "bot": slot not in [0, 30, 59],
-			"life": 1 + slot, "hp": 100, "weapon": 2 if slot == 59 else Ballistics.PISTOL,
+			"life": 1 + slot, "hp": 100, "weapon": 2 if slot == 59 else gun,
 			"crouched": false, "grounded": true,
 			"position": Vector3.ZERO if slot == local else pos, "velocity": Vector3.ZERO,
 			"yaw": -PI / 2.0, "pitch": 0.0, "kills": 0, "deaths": 0, "respawn": 0.0, "ack": 0})
@@ -49,6 +50,10 @@ func _distant(states: Array) -> void:
 		"shared pistol stance with only the starter gun mounted")
 	var distant_pistol := _geometry(run.avatars[58])
 	_check(distant_pistol.x == 6 and distant_pistol.y < 3000, "sidearm rig budget")
+	var heavy := run.avatars[57]
+	var distant_rivet := _geometry(heavy)
+	_check(heavy._compact and heavy._guns[Ballistics.RIVET - 1].visible
+		and distant_rivet.x == 6 and distant_rivet.y < 3000, "RIVET rig budget")
 	_check(foe._spine.mesh == run.avatars[58]._spine.mesh and foe._paint != run.avatars[58]._paint,
 		"shared geometry, independent impact effects")
 	_check(foe._marker == null and run.avatars[25]._marker.visible, "distant teams")

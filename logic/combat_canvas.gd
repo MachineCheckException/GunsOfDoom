@@ -74,7 +74,8 @@ func credits_readout(at: Vector2, credits: int, online: bool, touch: bool) -> vo
 
 func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool, touch: bool) -> void:
 	cut(Rect2(at, Vector2(94, 25)))
-	var color := DANGER if rounds <= 5 and not active_reload else CHALK
+	var capacity := GunsHUD.capacity(weapon_id)
+	var color := DANGER if rounds <= capacity / 6 and not active_reload else CHALK
 	var y := at.y + 12.5
 	if touch:
 		for side: int in [-1, 1]:
@@ -82,6 +83,11 @@ func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool,
 			stroke(at + Vector2(12, 12.5), [Vector2(-r.x, r.y), r, r + Vector2(-2.8,-2.8) * side], CHALK, 1.3)
 	else:
 		keycap(at.x + 12, y, "Q")
-	caption(at.x + 36.5, y, GunsHUD.weapon_name(weapon_id), 8 if weapon_id == 2 else 10, CHALK, MID, true)
-	caption(at.x + 74, y, str(rounds), 19, color, RIGHT, true)
-	caption(at.x + 75, y + 2.0, "/%d" % GunsHUD.MAG_SIZE, 10, LIGHT)
+	# Reserve the three-digit counter even below 100 to avoid a layout jump.
+	# The panel and its draggable touch target keep their existing dimensions.
+	var wide := capacity >= 100
+	var name_px := 9 if wide else (8 if weapon_id == 2 else 10)
+	caption(at.x + (32 if wide else 36.5), y, GunsHUD.weapon_name(weapon_id), name_px, CHALK, MID, true)
+	var divider := at.x + (70 if wide else 75)
+	caption(divider - 1, y, str(rounds), 15 if wide else 19, color, RIGHT, true)
+	caption(divider, y + 2.0, "/%d" % capacity, 9 if wide else 10, LIGHT)

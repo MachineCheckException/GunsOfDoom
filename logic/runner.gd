@@ -21,6 +21,7 @@ var credits := 0
 var owned_mask := Ballistics.ALL_WEAPONS
 var magazines := PackedInt32Array()
 var reload_ticks := 0
+var spin := 0
 const SWAP_TICKS := 14
 const HIP_FOV := 65.0
 const HIP_TAN := 0.6370702608074932 # tan(65 degrees / 2)
@@ -40,7 +41,12 @@ var _step_hit := KinematicCollision3D.new()
 
 func _init() -> void:
 	magazines.resize(Ballistics.WEAPON_COUNT)
-	magazines.fill(Ballistics.MAG_SIZE)
+	_refill()
+
+func _refill() -> void:
+	spin = 0
+	for i in magazines.size():
+		magazines[i] = Ballistics.capacity(i + 1)
 
 func _ready() -> void:
 	motion_mode = MOTION_MODE_GROUNDED
@@ -69,7 +75,7 @@ func reset(spawn: Vector3) -> void:
 	var equipped := weapon if has_weapon(weapon) else Ballistics.PISTOL
 	ballistics.reset()
 	clear_aim()
-	magazines.fill(Ballistics.MAG_SIZE)
+	_refill()
 	reload_ticks = 0
 	_eye_height = EYE
 	_rise_offset = 0
@@ -99,19 +105,21 @@ func lose_loadout() -> void:
 	reload_ticks = 0
 	cooldown = 0
 	swap = 0.0
-	magazines.fill(Ballistics.MAG_SIZE)
+	_refill()
 	ballistics.reset()
 	ballistics.profile = weapon
 
-# Five 5-bit magazines, 6-bit trigger cooldown, 5 ownership bits and
-# 6 shield bits. NetWire keeps the remaining 22 bits for the wallet.
-const TIMER_SHIFT := 25
-const OWNED_SHIFT := 31
-const SHIELD_SHIFT := 36
-const GEAR_BITS := 42
+# Five 5-bit magazines and one 7-bit box fill the first word. The next
+# 24 bits hold four six-bit fields. NetWire also carries the 22-bit wallet.
+const TIMER_SHIFT := 32
+const OWNED_SHIFT := 38
+const SHIELD_SHIFT := 44
+const SPIN_SHIFT := 50
+const GEAR_BITS := 56
 
 func gear() -> int:
 	var packed := (armor << SHIELD_SHIFT) | (owned_mask << OWNED_SHIFT) | (cooldown << TIMER_SHIFT)
+	packed |= spin << SPIN_SHIFT
 	for i in Ballistics.WEAPON_COUNT:
 		packed |= magazines[i] << (5 * i)
 	return packed
@@ -119,7 +127,8 @@ func gear() -> int:
 func restore_gear(state: Dictionary) -> void:
 	var packed: int = state.gear
 	for i in Ballistics.WEAPON_COUNT:
-		magazines[i] = (packed >> (5 * i)) & 31
+		magazines[i] = (packed >> (5 * i)) & (127 if i + 1 == Ballistics.RIVET else 31)
+	spin = (packed >> SPIN_SHIFT) & 63
 	owned_mask = (packed >> OWNED_SHIFT) & Ballistics.ALL_WEAPONS
 	cooldown = (packed >> TIMER_SHIFT) & 63
 	armor = (packed >> SHIELD_SHIFT) & 63
@@ -171,6 +180,7 @@ func select(which: int, sound: Sound) -> void:
 	if which == weapon or not has_weapon(which):
 		return
 	weapon = which
+	spin = 0
 	reload_ticks = 0
 	cooldown = maxi(cooldown, SWAP_TICKS)
 	if sound:
@@ -194,7 +204,7 @@ func magnification() -> float:
 
 func _advance_aim(cmd: Command) -> void:
 	var changing := cmd.switch_to == -1 or (cmd.switch_to != weapon and has_weapon(cmd.switch_to))
-	var loading := cmd.reload and ammo() < Ballistics.MAG_SIZE
+	var loading := cmd.reload and ammo() < Ballistics.capacity(weapon)
 	var raising := cmd.aim and can_aim() and not changing and not loading
 	if not raising and _aim_progress == 0.0:
 		return
@@ -210,16 +220,17 @@ func reload_progress() -> float:
 	return 1.0 - float(reload_ticks) / Ballistics.reload_duration(weapon) if reload_ticks > 0 else 0.0
 
 func _start_reload() -> void:
+	spin = 0
 	reload_ticks = Ballistics.reload_duration(weapon)
 
 func tick_reload(requested: bool, sound: Sound = null) -> void:
 	if reload_ticks == 0:
-		if ammo() == 0 or (requested and ammo() < Ballistics.MAG_SIZE):
+		if ammo() == 0 or (requested and ammo() < Ballistics.capacity(weapon)):
 			_start_reload()
 		return
 	reload_ticks -= 1
 	if reload_ticks == 0:
-		magazines[weapon - 1] = Ballistics.MAG_SIZE
+		magazines[weapon - 1] = Ballistics.capacity(weapon)
 	elif sound and not sound.muted:
 		var total := Ballistics.reload_duration(weapon)
 		var elapsed := total - reload_ticks
@@ -232,7 +243,16 @@ func tick_reload(requested: bool, sound: Sound = null) -> void:
 		elif elapsed == roundi(total * 0.86):
 			sound.play("latch")
 
+# Charge only for rounds actually fired. Waiting for the bolt between
+# rounds keeps the rate. Past that, releasing the trigger winds it down.
+func _tick_trigger(held: bool) -> void:
+	if spin > 0 and not held and cooldown == 0:
+		spin = maxi(0, spin - 2)
+
 func _consume_round() -> void:
+	cooldown = Ballistics.cooldown_ticks(weapon, spin)
+	if weapon == Ballistics.RIVET:
+		spin = mini(Ballistics.RAMP_MAX, spin + Ballistics.RAMP_STEP)
 	magazines[weapon - 1] -= 1
 	if ammo() == 0:
 		_start_reload()
@@ -243,8 +263,8 @@ func replay_equipment(which: int, reload_requested: bool, trigger: bool) -> void
 	cooldown = maxi(0, cooldown - 1)
 	select(which, null)
 	tick_reload(reload_requested)
+	_tick_trigger(trigger)
 	if trigger and can_fire():
-		cooldown = Ballistics.cooldown_ticks(weapon)
 		_consume_round()
 
 func _set_low(low: bool) -> void:
@@ -297,6 +317,10 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 		var face := facing()
 		var wish := cmd.move.limit_length()
 		var speed := DUCK if crouched else (RUN if cmd.sprint else WALK)
+		if weapon == Ballistics.RIVET and not crouched:
+			speed *= 0.84
+			if cmd.shoot:
+				speed = minf(speed, 3.3)
 		if cmd.aim and aim_rules and can_aim():
 			speed = minf(speed, Ballistics.AIM_SPEED[weapon - 1])
 		var goal := (face * wish.x + Vector3(-face.z, 0, face.x) * wish.y) * speed
@@ -344,6 +368,7 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 	steps.sample(delta, position, velocity, is_on_floor(), crouched, sound)
 	finish_motion(cmd, sound, moved * 0.65 if is_on_floor() else 0.0)
 	tick_reload(cmd.reload, sound)
+	_tick_trigger(cmd.shoot)
 	ballistics.profile = weapon
 	ballistics.tick(delta, velocity, is_on_floor(), crouched)
 

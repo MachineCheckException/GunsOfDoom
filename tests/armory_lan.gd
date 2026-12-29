@@ -236,6 +236,57 @@ func _shield_and_death() -> void:
 	_check(a.mode == Run.Mode.ARMORY and a._awaiting_weapon == 0, "unaffordable VIPER is disabled")
 	a.navigate_back()
 
+func _rivet() -> void:
+	var auth := host.fighters[a.arena._peer.get_unique_id()].body
+	await _buy(Ballistics.RIVET, 450, 50)
+	_check(a.runner.ammo() == 100 and auth.ammo() == 100 and a.runner.spin == 0, "RIVET starts cold with a full box")
+	a.runner.yaw = -PI * 0.5
+	a.runner.pitch = -0.05
+	await _step(a.note_time + 2)
+	await _capture("rivet")
+	_tap(a.touch.aim_button)
+	await _step(22)
+	await _step(14, a, 1.12)
+	_check(a.runner.ammo() == 99 and auth.ammo() == 99 and b.runner.hp == 82 and a.runner.credits == 68,
+		"RIVET torso hit, debit and damage reward")
+	_tap(a.touch.reload_button)
+	await _step(112)
+	_check(a.runner.reload_ticks > 0 and b.rival._reload_ticks > 0 and auth.reload_ticks > 0 and a.waiting_for_aim(),
+		"reload with 99 rounds left reaches the other client")
+	await _capture("rivet_box")
+	await _step(162)
+	_check(a.runner.ammo() == 100 and auth.ammo() == 100 and a.runner.aim_blend == 1 and auth.aim_blend == 1,
+		"manual box change and ADS restore")
+	await _capture("rivet_aim")
+	_tap(a.touch.aim_button)
+	await _step(11)
+	# Aim across Long A, clear of the second client. Keep fire pressed from
+	# a cold start through the final link and the automatic reload.
+	a.runner.yaw = -PI * 0.5 + 0.58
+	a.runner.pitch = -0.11
+	var fired := a.combat.shots
+	for tick in 520:
+		await physics_frame
+		var cmd := a.take_command()
+		cmd.shoot = true
+		a.step(cmd, DT)
+		b.step(b.take_command(), DT)
+		if tick == 49:
+			_check(a.runner.spin == Ballistics.RAMP_MAX and auth.spin == Ballistics.RAMP_MAX, "RIVET reaches full rate on both peers")
+			await _capture("rivet_burst")
+		if tick == 251:
+			_check(a.runner.ammo() > 0 and a.runner.ammo() < 70 and b.rival.weapon == Ballistics.RIVET,
+				"box below 7-bit boundary, remote weapon retained")
+	_check(a.combat.shots - fired == 100 and a.runner.ammo() == 0 and auth.ammo() == 0
+		and a.runner.reload_ticks > 0 and auth.reload_ticks > 0 and b.rival._reload_ticks > 0
+		and a.runner.spin == 0 and auth.spin == 0, "exact 100 confirmed shots followed by a cold auto reload")
+	await _step(249)
+	_check(a.runner.ammo() == 100 and auth.ammo() == 100 and b.runner.hp == 82, "no extra rounds during reload")
+	for i in 6:
+		await _step(20, b)
+	_check(_starter(a.runner, 68) and _starter(auth, 68) and a.runner.spin == 0 and auth.spin == 0,
+		"RIVET and spin lost on death, unspent credits retained")
+
 func _run() -> void:
 	_world().add_child(host)
 	host._rng.seed = 7115
@@ -253,9 +304,13 @@ func _run() -> void:
 	_check(not a.runner.has_weapon(4) and not auth.has_weapon(4), "server refused unfunded order")
 	await _earn_pike()
 	await _reload_in_aim()
-	await _pike_and_shields()
-	await _viper()
-	await _shield_and_death()
+	var rivet := "--rivet" in OS.get_cmdline_user_args()
+	if rivet:
+		await _rivet()
+	else:
+		await _pike_and_shields()
+		await _viper()
+		await _shield_and_death()
 	a.leave_match()
 	await _step(22)
 	_check(a.begin_match("127.0.0.1", PORT) == OK, "rejoin")
@@ -264,6 +319,8 @@ func _run() -> void:
 	a.leave_match()
 	b.leave_match()
 	await _step(8)
-	if not failed:
+	if not failed and rivet:
+		print("PASS: ENet RIVET earned purchase, remote rig, 100 shots, manual and automatic reload, ADS, death and reconnect")
+	elif not failed:
 		print("PASS: ENet duel, six kills, DART hits, aim after reload, PIKE/VIPER, shield upgrades and break, loss on death and reconnect")
 	quit(1 if failed else 0)

@@ -97,27 +97,28 @@ func _run() -> void:
 				and clients.all(func(client): return client.generation > 0):
 			break
 	_check(host.teams.humans == TOTAL and host.fighters.size() == 2, "capacity")
-	# Keep the original high shot rate under load. Grant only the cost
-	# on the authoritative host and exercise 62 purchases over ENet.
+	# Grant only the cost on the host. Exercise 62 purchases over ENet.
+	var rivet := "--rivet" in OS.get_cmdline_user_args()
+	var weapon := Server.Ballistics.RIVET if rivet else 1
 	for fighter in host.fighters.values() + host.teams.fighters.values():
-		fighter.body.credits = Server.Ballistics.price(1)
+		fighter.body.credits = Server.Ballistics.price(weapon)
 	for client in clients:
 		_check(client.generation != 0 and client.reason.is_empty(), "first snapshot")
-		_check(client.body.weapon == Server.Ballistics.PISTOL and client.buy_weapon(1), "starter and rifle order")
+		_check(client.body.weapon == Server.Ballistics.PISTOL and client.buy_weapon(weapon), "starter and weapon order")
 	for i in 100:
 		await physics_frame
-		if clients.all(func(client): return client.body.has_weapon(1)):
+		if clients.all(func(client): return client.body.has_weapon(weapon)):
 			break
 	for client in clients:
-		_check(client.body.has_weapon(1) and client.body.credits == 0, "rifle received")
+		_check(client.body.has_weapon(weapon) and client.body.credits == 0, "weapon received")
 		var equip := Command.new()
-		equip.switch_to = 1
+		equip.switch_to = weapon
 		client.body.run_tick(equip, 1.0 / 70, host._sound)
 		client.submit(equip, client.body)
 	for i in 24:
 		await physics_frame
 	for client in clients:
-		_check(client.body.weapon == 1 and client.body.can_fire(), "rifle ready")
+		_check(client.body.weapon == weapon and client.body.can_fire(), "weapon ready")
 		client.updates = 0
 		client.payload = 0
 		client.shots = 0
@@ -143,7 +144,6 @@ func _run() -> void:
 			body.run_tick(cmd, 1.0 / 70, host._sound)
 			client.submit(cmd, body)
 			if cmd.shoot and body.can_fire():
-				body.cooldown = Server.Ballistics.cooldown_ticks(body.weapon)
 				body.kick_weapon()
 		await physics_frame
 	host.measuring = false
@@ -158,6 +158,9 @@ func _run() -> void:
 		_check(client.shots == volleys[int(i >= TOTAL)], "missing or cross-room shot at %d" % i)
 		_check(client._ack >= DURATION - 20, "stalled commands at %d" % i)
 		_check(client.updates > 300, "client %d received only %d updates" % [i, client.updates])
+		if rivet:
+			_check(client.body.ammo() == 0 and client.body.reload_ticks > 0 and client.body.spin == 0,
+				"empty RIVET and automatic reload at %d" % i)
 		smallest = mini(smallest, client.updates)
 		payload += client.payload
 		client.leave()
@@ -165,15 +168,19 @@ func _run() -> void:
 	# shots at 416..656. Allow two late inputs in each 665-tick burst.
 	for room in 2:
 		var count := TOTAL if room == 0 else 2
-		_check(volleys[room] >= 53 * count and volleys[room] <= 55 * count, "sustained fire with reloads")
+		if rivet:
+			# Shot 100 falls on tick 507. Reload lasts past the timed window.
+			_check(volleys[room] == 100 * count, "one full box per player")
+		else:
+			_check(volleys[room] >= 53 * count and volleys[room] <= 55 * count, "sustained fire with reloads")
 	for i in 20:
 		await physics_frame
 	_check(host.teams.fighters.is_empty() and host.fighters.is_empty(), "room cleanup")
 	print("LOAD_RESULT ", JSON.stringify({
-		"ticks": samples.size(), "min_frames": smallest, "server_shots": volleys, "payload": payload,
+		"weapon": Server.Ballistics.weapon_name(weapon), "ticks": samples.size(), "min_frames": smallest, "server_shots": volleys, "payload": payload,
 		"server_p50_us": samples[samples.size() >> 1],
 		"server_p99_us": samples[floori(samples.size() * 0.99)], "server_max_us": samples[-1],
 	}))
 	if not failed:
-		print("PASS: 62 simultaneous moving and firing clients, isolated rooms, shot delivery and cleanup")
+		print("PASS: 62 simultaneous moving and firing clients, isolated rooms, shot delivery and cleanup, ", Server.Ballistics.weapon_name(weapon))
 	quit(1 if failed else 0)

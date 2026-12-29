@@ -65,6 +65,7 @@ func _damage() -> void:
 		[3, 1.60, 28, Hit.HEAD], [3, 1.10, 14, Hit.BODY], [3, 0.43, 10, Hit.LEGS],
 		[4, 1.60, 100, Hit.HEAD], [4, 1.10, 43, Hit.BODY], [4, 0.43, 30, Hit.LEGS],
 		[5, 1.60, 17, Hit.HEAD], [5, 1.10, 9, Hit.BODY], [5, 0.43, 6, Hit.LEGS],
+		[6, 1.60, 40, Hit.HEAD], [6, 1.10, 18, Hit.BODY], [6, 0.43, 12, Hit.LEGS],
 	]
 	for sample in cases:
 		var before := body.credits
@@ -72,7 +73,7 @@ func _damage() -> void:
 		_check(amount == sample[2] and hurt.size() == 17 and hurt[3] == amount, "damage %s" % [sample])
 		_check(not hurt.is_empty() and (hurt[16] & 3) == sample[3] and bool(hurt[16] & 4) == (amount == 100), "zone and fatal flag")
 		_check(body.credits - before == amount + (50 if amount == 100 else 0), "damage points plus frag")
-		_check(body.ammo() == 29, "one round per trigger")
+		_check(body.ammo() == Guns.capacity(sample[0]) - 1, "one round per trigger")
 	_check(_fire_at(1, 1.60, 8.0, 100, true) == 0 and hurt.is_empty(), "crouched target avoids high round")
 	_check(_fire_at(1, 0.94, 8.0, 100, true) == 55, "crouched headshot")
 	_check(_fire_at(1, 0.60, 8.0, 100, true) == 22, "crouched chest")
@@ -97,7 +98,9 @@ func _economy() -> void:
 	body.reset_inventory()
 	body.reset(Vector3.ZERO)
 	_check(body.owned_mask == Guns.STARTER_MASK and body.weapon == Guns.PISTOL and body.ammo() == 30, "pistol start")
-	for gun in range(1, Guns.PISTOL):
+	for gun in range(1, Guns.WEAPON_COUNT + 1):
+		if gun == Guns.PISTOL:
+			continue
 		_check(not body.has_weapon(gun) and not room.buy(shooter, Wire.buy(shooter.life, gun)), "no free primary")
 	var buy := Wire.buy(shooter.life, 3)
 	body.credits = 199
@@ -153,28 +156,29 @@ func _reloads() -> void:
 		body.weapon = weapon
 		body.reset(Vector3.ZERO)
 		var total := Guns.reload_duration(weapon)
+		var capacity := Guns.capacity(weapon)
 		body.tick_reload(true)
 		_check(body.reload_ticks == 0 and body.can_fire(), "full reload ignored")
 		var before := shots
-		for i in 30:
+		for i in capacity:
 			body.cooldown = 0
 			room._fire(shooter, [shooter])
-			_check(body.ammo() == 29 - i, "authoritative shot count")
-		_check(shots - before == 30 and body.reload_ticks == total and body.ammo() == 0, "auto reload on last round")
+			_check(body.ammo() == capacity - 1 - i, "authoritative shot count")
+		_check(shots - before == capacity and body.reload_ticks == total and body.ammo() == 0, "auto reload on last round")
 		for i in total - 1:
 			body.replay_equipment(weapon, true, true)
 			_check(not body.can_fire() and body.ammo() == 0, "repeated inputs cannot bypass reload")
 		room._fire(shooter, [shooter])
-		_check(shots - before == 30 and body.reload_ticks == 1, "blocked on penultimate tick")
+		_check(shots - before == capacity and body.reload_ticks == 1, "blocked on penultimate tick")
 		body.replay_equipment(weapon, false, false)
-		_check(body.can_fire() and body.ammo() == 30, "reload duration")
+		_check(body.can_fire() and body.ammo() == capacity, "reload duration")
 		for cycle in 4:
 			room._fire(shooter, [shooter])
 			body.tick_reload(true)
-			_check(body.reload_ticks == total and body.ammo() == 29, "manual reload")
+			_check(body.reload_ticks == total and body.ammo() == capacity - 1, "manual reload")
 			for i in total:
 				body.replay_equipment(weapon, false, false)
-			_check(body.ammo() == 30, "unlimited reserve")
+			_check(body.ammo() == capacity, "unlimited reserve")
 	body.weapon = 4
 	body.magazines[3] = 6
 	body.tick_reload(true)
@@ -186,6 +190,39 @@ func _reloads() -> void:
 	body.select(1, room._sound)
 	body.replay_equipment(4, false, true)
 	_check(body.reload_ticks == Guns.reload_duration(4), "returning to empty gun restarts reload")
+
+func _ramp() -> void:
+	var body := shooter.body
+	body.reset_inventory(true)
+	body.weapon = Guns.RIVET
+	body.reset(Vector3.ZERO)
+	var shot_ticks: Array[int] = []
+	for tick in 508:
+		var before := body.ammo()
+		body.replay_equipment(body.weapon, false, true)
+		if body.ammo() != before:
+			shot_ticks.append(tick)
+	_check(shot_ticks.size() == 100 and body.reload_ticks == 245 and body.spin == 0, "box spent in 508 ticks")
+	_check(shot_ticks.slice(0, 7) == [0, 8, 16, 23, 30, 36, 42], "two shots per speed step")
+	for i in range(7, shot_ticks.size()):
+		_check(shot_ticks[i] - shot_ticks[i - 1] == 5, "sustained 840 rpm")
+	for tick in 245:
+		body.replay_equipment(body.weapon, false, false)
+	_check(body.can_fire() and body.ammo() == 100 and body.spin == 0, "ready after automatic reload")
+	for tick in 43:
+		body.replay_equipment(body.weapon, false, true)
+	_check(body.spin == 36 and body.cooldown == 5 and body.ammo() == 93, "full spin after reload")
+	for tick in 7:
+		body.replay_equipment(body.weapon, false, false)
+	_check(body.spin == 30, "spin decays once the bolt is ready")
+	for tick in 15:
+		body.replay_equipment(body.weapon, false, false)
+	body.replay_equipment(body.weapon, false, true)
+	_check(body.spin == 6 and body.cooldown == 8, "released trigger returns to cold rate")
+	body.replay_equipment(Guns.PISTOL, false, false)
+	body.replay_equipment(Guns.RIVET, false, false)
+	_check(body.spin == 0 and body.ammo() == 92 and body.cooldown == Runner.SWAP_TICKS,
+		"switch keeps box and resets spin without bypassing the timer")
 
 func _codec() -> void:
 	var body := shooter.body
@@ -206,7 +243,7 @@ func _codec() -> void:
 	_check(a.size() == 1 and b.size() == 1, "decode both records")
 	for state: Dictionary in a + b:
 		_check(state.weapon == 4 and state.gear == body.gear() and state.credits == Guns.MAX_CREDITS and state.reload_ticks == 147, "both gear formats")
-	for field in [5 + 49, 5 + 50, 5 + 52, 5 + 54]:
+	for field in [5 + 49, 5 + 50, 5 + 52, 5 + 53, 5 + 56, 5 + 59]:
 		var broken := full.duplicate()
 		broken[field] = 255
 		_check(Wire.players(broken).is_empty(), "reject malformed full inventory")
@@ -214,7 +251,7 @@ func _codec() -> void:
 	bad[Frame.HEADER + Frame.BASE + 4] |= 31
 	_check(Frame.players(bad).is_empty(), "31 rounds rejected")
 	bad = packed.duplicate()
-	bad[Frame.HEADER + Frame.BASE + 12] = 0
+	bad[Frame.HEADER + Frame.BASE + Frame.HUMAN_BYTES] = 0
 	_check(Frame.players(bad).is_empty(), "reload flag and remaining time must agree")
 	body.reset(Vector3.ZERO)
 	body.weapon = 1
@@ -238,6 +275,7 @@ func _run() -> void:
 	_damage()
 	_economy()
 	_shields()
+	_ramp()
 	_reloads()
 	_codec()
 	if not failed:

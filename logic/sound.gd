@@ -7,8 +7,9 @@ const GUNS := [
 	preload("res://art/effects/viper.wav"),
 	preload("res://art/effects/pike.wav"),
 	preload("res://art/effects/dart.wav"),
+	preload("res://art/effects/rivet.wav"),
 ]
-const GUN_DB := [-2.0, -4.0, -5.0, -3.0, -4.5]
+const GUN_DB := [-2.0, -4.0, -5.0, -3.0, -4.5, -5.0]
 const STEPS := [
 	preload("res://art/effects/step_01.wav"),
 	preload("res://art/effects/step_02.wav"),

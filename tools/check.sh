@@ -53,6 +53,7 @@ run_check --headless --fixed-fps 70 --script res://tests/aim.gd -- --touch --mut
 run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute --rivet
 run_check --headless --fixed-fps 70 --script res://tests/effects.gd
 run_check --headless --fixed-fps 70 --script res://tests/touch.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --mute
@@ -84,7 +85,9 @@ if [ "${1:-}" = "--network" ]; then
     run_check --headless --script res://tests/net_path.gd
     run_check --headless --script res://tests/net_path.gd -- --rough
     run_check --headless --script res://tests/net_path.gd -- --rough --burst
+    run_check --headless --script res://tests/net_path.gd -- --rough --rivet
     run_check --headless --script res://tests/full_rooms.gd
+    run_check --headless --script res://tests/full_rooms.gd -- --rivet
 fi
 if [ "${1:-}" = "--photos" ]; then
     mkdir -p build/frames
