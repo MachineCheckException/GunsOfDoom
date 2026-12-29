@@ -141,17 +141,26 @@ func _interruptions() -> void:
 	_check(not _sample().aim, "old release reactivated aim")
 	run.runner.reload_ticks = 5
 	_tap(at)
-	_check(not _sample().aim, "aimed while reloading")
+	_check(not _sample().aim and not pad.aim_requested(), "queued aim while reloading")
 	run.runner.reload_ticks = 0
+	pad.restore_aim()
+	run.runner.reload_ticks = 5
+	_check(not _sample().aim and pad.aim_requested(), "lost or sent aim during reload")
+	run.runner.reload_ticks = 0
+	_check(_sample().aim, "did not restore zoom")
+	run.runner.reload_ticks = 5
+	_tap(at)
+	run.runner.reload_ticks = 0
+	_check(not _sample().aim and not pad.aim_requested(), "reload tap did not cancel zoom return")
 	run.runner.hp = 0
 	_tap(at)
 	_check(not _sample().aim, "aimed while dead")
 	run.runner.hp = 100
 	_tap(pad.pause)
-	var speed := pad._aim_index
-	_tap(pad._option(1).get_center())
-	_check(not pad._use_settings() and pad._aim_index != speed
-		and get_meta("touch_aim") == pad._aim_index, "automated session sensitivity")
+	var speed := pad.look_index()
+	pad.set_look_index((speed + 1) % Pad.AIM_SPEEDS.size())
+	_check(not pad._use_settings() and pad.look_index() != speed
+		and get_meta("touch_aim") == pad.look_index(), "automated session sensitivity")
 	_tap(pad._area(0).get_center())
 
 func _test() -> void:

@@ -16,6 +16,10 @@ var network_button: Rect2:
 var bot_button: Rect2:
 	get:
 		return Rect2() if session.bot_mode else Rect2(267, 137, 106, 24)
+var settings_button := Rect2(107, 195, 266, 24)
+var _dot_color := GOLD
+var _hit_shield := 0
+var _reload_aim := false
 var teams_button := Rect2(107, 166, 266, 24)
 
 # Cache the values shown on screen. Several physics ticks or network updates
@@ -60,6 +64,13 @@ func _ready() -> void:
 	_optic.name = "Optic"
 	_optic.hide()
 	add_child(_optic)
+
+func sight_color(tint: Color, standard: bool) -> void:
+	_dot_color = tint
+	_optic.dot_color = Optic.DOT if standard else tint
+	reticle_color = PAPER if standard else tint
+	_optic.queue_redraw()
+	queue_redraw()
 
 func _process(delta: float) -> void:
 	if not session.is_node_ready():
@@ -120,10 +131,11 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 		dirty = true
 	var spread := roundi(size.y * 0.5 * p.magnification() / p.HIP_TAN * tan(p.ballistics.deviation())) if scoped else 0
 	_optic.sync(scoped, session.scope_range, spread)
-	var threat := session.threat_direction() if session.incoming_ticks > 0 else Vector2.ZERO
-	if _threat != threat or _threat_time != session.incoming_ticks:
+	var remaining := session.incoming_ticks if session.show_direction else 0
+	var threat := session.threat_direction() if remaining > 0 else Vector2.ZERO
+	if _threat != threat or _threat_time != remaining:
 		_threat = threat
-		_threat_time = session.incoming_ticks
+		_threat_time = remaining
 		dirty = true
 	# Rebuild the reticle only when the bar advances one pixel or a damage
 	# label moves. Mid-reload frames do not invalidate the touch controls.
@@ -131,9 +143,12 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 	if p.hp > 0 and p.reload_ticks > 0:
 		width = roundi(RELOAD_WIDTH * clampf(p.reload_progress(), 0, 1))
 	var hit := Vector3i.ZERO
-	if p.hp > 0 and session.hit_time > 0 and session.hit_damage > 0:
+	if p.hp > 0 and session.show_damage and session.hit_time > 0 and session.hit_damage > 0:
 		hit = Vector3i(session.hit_zone, session.hit_damage, (session.hit_time + 3) >> 2)
-	if _hit != hit or _reload_width != width:
+	var restore := session.waiting_for_aim()
+	if _hit != hit or _reload_width != width or _hit_shield != session.hit_shield or restore != _reload_aim:
+		_reload_aim = restore
+		_hit_shield = session.hit_shield
 		_hit = hit
 		_reload_width = width
 		dirty = true
@@ -185,9 +200,6 @@ func toggle_stats() -> void:
 		add_sibling(_stats)
 
 func _tick_stats(delta: float) -> void:
-	if session.mobile and not session.online:
-		toggle_stats()
-		return
 	if session.mode != Run.Mode.PLAY or session.runner.hp <= 0:
 		_stats.hide()
 		return
@@ -202,7 +214,7 @@ func _tick_stats(delta: float) -> void:
 	_slowest = maxf(_slowest, delta)
 	if not first and _elapsed < 0.5:
 		return
-	_stats.position = Vector2(session.touch.map.position.x if session.mobile else 10.0, roundf(size.y * 0.5) - 51.0)
+	_stats.position = Vector2(session.touch.hud_origin.x if session.mobile else 10.0, roundf(size.y * 0.5) - 51.0)
 	_readings.clear()
 	_readings.append("FPS %d   PEAK %.1f MS" % [roundi(_frames / maxf(_elapsed, 0.0001)), _slowest * 1000.0])
 	if session.online and not session.bot_mode:
@@ -231,7 +243,7 @@ func _draw() -> void:
 	if _mode != session.mode:
 		_sync_state(false)
 	var runner := session.runner
-	if session.mode in [Run.Mode.NETWORK, Run.Mode.ARMORY]:
+	if session.mode in [Run.Mode.TITLE, Run.Mode.NETWORK, Run.Mode.ARMORY, Run.Mode.SETTINGS, Run.Mode.HUD_EDIT]:
 		return
 	if session.mode == Run.Mode.PAUSE:
 		if not session.mobile:
@@ -266,7 +278,7 @@ func _draw() -> void:
 		if session.mobile:
 			# The reticle stays centered on tablets. The match status belongs
 			# to the top row with the map and health, inside the safe area.
-			draw_set_transform(Vector2(roundf((size.x - 480) * 0.5), session.touch.map.position.y - 9))
+			draw_set_transform(Vector2(roundf((size.x - 480) * 0.5), session.touch.hud_origin.y - 9))
 		_match_status()
 	if session.mobile:
 		return
@@ -276,9 +288,6 @@ func _draw() -> void:
 	bar(10, 10, 2, 17, AQUA)
 	label(18, 15, "DUST II", PAPER)
 	label(66, 15, "/ " + place, AQUA)
-	if session.mode == Run.Mode.TITLE:
-		banner(154, "CLICK OR ENTER TO PLAY", GOLD)
-		banner(173, "F2  DEATHMATCH    F3  VS BOT    F4  TEAMS " + TeamPanel.TEAM_FORMAT, AQUA)
 
 func _crosshair(p: Player) -> void:
 	if _optic.visible:
@@ -290,7 +299,7 @@ func _crosshair(p: Player) -> void:
 	# axis even on phones whose logical canvas width is an odd number.
 	var point := Vector2(240, 135)
 	draw_circle(point, 1.8, DARK, true, -1.0, true)
-	draw_circle(point, 0.92, GOLD, true, -1.0, true)
+	draw_circle(point, 0.92, _dot_color, true, -1.0, true)
 	var gap := maxf(5.5, _sight) if p.weapon == 2 else maxf(4.0, _sight - 1.0)
 	for side: int in [-1, 1]:
 		var inner := point + Vector2(gap * side, 0)
@@ -301,8 +310,9 @@ func _crosshair(p: Player) -> void:
 func _reload_bar() -> void:
 	# Keep the gauge clear of the lower reticle arm during a running burst.
 	var y := maxi(159, 141 + _sight)
-	bar(207, y, 66, 20, Color(DARK, 0.88))
-	centered(240, y + 4, "RELOADING", AQUA)
+	var half := 54 if _reload_aim else 37
+	bar(240 - half, y, half * 2, 20, Color(DARK, 0.88))
+	centered(240, y + 4, "ЗАРЯДКА > ПРИЦЕЛ" if _reload_aim else "ПЕРЕЗАРЯДКА", AQUA)
 	bar(212, y + 15, RELOAD_WIDTH, 2, Color("40505a"))
 	if _reload_width > 0:
 		bar(212, y + 15, _reload_width, 2, AQUA)
@@ -329,12 +339,15 @@ func _hit_feedback(p: RunnerType) -> void:
 	else:
 		_crosshair(p)
 	var text := str(_hit.y)
-	var box_w := maxi(32, text.length() * 12 + 6)
+	var box_w := maxi(46 if _hit_shield else 42, text.length() * 12 + 6)
 	var y := 92 + mini(8, _hit.z)
 	var alpha := minf(1, _hit.z * 0.4)
 	bar(258, y, box_w, 28, Color(DARK, 0.86 * alpha))
 	var x := 258 + (box_w >> 1)
-	var part := "HEAD" if zone == HitZones.HEAD else ("LEGS" if zone == HitZones.LEGS else "BODY")
+	var part := "ГОЛОВА" if zone == HitZones.HEAD else ("НОГИ" if zone == HitZones.LEGS else "ТЕЛО")
+	if _hit_shield:
+		part = "ПРОБИТ" if _hit_shield == 2 else "ЩИТ"
+		color = AQUA
 	centered(x, y + 3, part, Color(color, alpha))
 	centered(x, y + 12, text, Color(PAPER, alpha), 2)
 
@@ -354,31 +367,31 @@ func _dust_gauges(p: RunnerType) -> void:
 	slant(357, 469, 225, 347, 469, 259, DARK)
 	bar(468, 225, 2, 35, accent)
 	label(365, 232, Ballistics.weapon_name(p.weapon), accent)
-	label(365, 246, "R RELOAD", MUTED)
+	label(365, 246, "R ЗАРЯД.", MUTED)
 	label(416, 236, "%02d" % ammo, PAPER, 2)
 	label(442, 242, "/%d" % Ballistics.MAG_SIZE, MUTED)
 	if p.hp > 0 and session.mode == Run.Mode.PLAY:
 		bar(321, 10, 149, 17, Color(DARK, 0.9))
 		bar(324, 12, 13, 13, AQUA)
 		label(328, 15, "B", DARK)
-		label(342, 15, "ARMORY", PAPER)
-		var balance := "%d PTS" % p.credits if session.online else "FREE ROAM"
+		label(342, 15, "МАГАЗИН", PAPER)
+		var balance := "%d ОЧК." % p.credits if session.online else "ТРЕНИРОВКА"
 		label(465 - (balance.length() * 6 - 1), 15, balance, GOLD if session.online else MUTED)
 
 func _match_status() -> void:
 	if session.connecting:
-		banner(45, "CONNECTING  /  " + session.server_address, GOLD)
+		banner(45, "ПОДКЛЮЧЕНИЕ К СЕРВЕРУ", GOLD)
 	elif session.online:
 		_scoreboard()
 		if session.runner.hp > 0:
 			if session.note_time > 0:
 				banner(45, session.note, PAPER)
 			elif not session.team_mode and not session.bot_mode and session.peers.size() < 2:
-				banner(45, "1 / 2   WAITING FOR OPPONENT", GOLD)
+				banner(45, "1 / 2   ОЖИДАНИЕ СОПЕРНИКА", GOLD)
 	elif session.note_time > 0:
 		banner(45, session.note, GOLD)
 		if session.note_time > 110:
-			banner(64, "PAUSE  /  CHOOSE MATCH" if session.mobile else "F2  DEATHMATCH    F4  TEAMS " + TeamPanel.TEAM_FORMAT, PAPER)
+			banner(64, "ПАУЗА  /  ВЫБОР МАТЧА" if session.mobile else "F2  ДУЭЛЬ    F4  КОМАНДЫ " + TeamPanel.TEAM_FORMAT, PAPER)
 
 func side_name() -> String:
 	if session.team_mode:
@@ -394,7 +407,7 @@ func _bot_count() -> int:
 
 func roster_summary() -> String:
 	var bots := _bot_count()
-	return "HUMANS %d   BOTS %d" % [session.peers.size() - bots, bots]
+	return "ИГРОКОВ %d   БОТОВ %d" % [session.peers.size() - bots, bots]
 
 func _scoreboard() -> void:
 	var teams := session.team_mode
@@ -414,8 +427,8 @@ func _scoreboard() -> void:
 		var score_x := 223 + side * 34
 		bar(x, 9, 69, 26, Color(DARK, 0.90))
 		bar(x, 9, 69, 2, tint if present else MUTED)
-		var opponent := "BOT" if session.bot_mode else ("FOE" if present else "---")
-		var role := "YOU" if mine else opponent
+		var opponent := "БОТ" if session.bot_mode else ("ВРАГ" if present else "---")
+		var role := "ВЫ" if mine else opponent
 		var count := str(points) if present else "-"
 		if top_score > 9999:
 			# A 32-bit team score can fill ten glyphs. Give it its own line.
@@ -455,9 +468,9 @@ func _eliminated() -> void:
 	var recap := not session.defeat_detail.is_empty()
 	bar(x - 110, y - 41, 220, 99 if recap else 82, Color(DARK, 0.93))
 	bar(x - 110, y - 41, 220, 2, CORAL)
-	centered(x, y - 27, "ELIMINATED", PAPER, 2)
-	centered(x, y - 2, "RESPAWN IN %.1f S" % session.respawn, AQUA)
-	centered(x, y + 18, "KILLS %d    /    DEATHS %d" % [session.kills, session.deaths], MUTED)
+	centered(x, y - 27, "ВЫ ПОГИБЛИ", PAPER, 2)
+	centered(x, y - 2, "ВОЗРОЖДЕНИЕ ЧЕРЕЗ %.1f С" % session.respawn, AQUA)
+	centered(x, y + 18, "УБИЙСТВ %d    /    СМЕРТЕЙ %d" % [session.kills, session.deaths], MUTED)
 	if recap:
 		centered(x, y + 36, session.defeat_detail, GOLD)
 
@@ -466,38 +479,39 @@ func _pause() -> void:
 	bar(90, 13, 300, 244, DARK)
 	bar(90, 13, 300, 2, GOLD)
 	centered(240, 25, "DUST II", PAPER, 3)
-	var match_button := "F2  /  JOIN DEATHMATCH"
-	var details := "FREE ROAM"
+	var match_button := "F2  /  ДУЭЛЬ 1 НА 1"
+	var details := "ТРЕНИРОВКА"
 	if session.online:
-		details = "%s   /   KILLS %d   DEATHS %d" % [side_name(), session.kills, session.deaths]
-		match_button = "L   /   LEAVE MATCH"
+		details = "%s   /   УБИЙСТВ %d   СМЕРТЕЙ %d" % [Run.TEAM_LABELS[session.local_team] if session.team_mode else side_name(), session.kills, session.deaths]
+		match_button = "L  /  ПОКИНУТЬ МАТЧ"
 	elif session.connecting:
-		details = "CONNECTING  /  " + session.server_address
-		match_button = "L  /  CANCEL CONNECTION"
+		details = "ПОДКЛЮЧЕНИЕ К СЕРВЕРУ"
+		match_button = "L  /  ОТМЕНИТЬ ВХОД"
 	centered(240, 56, details, TeamPanel.TEAM_COLORS[session.local_team] if session.team_mode else AQUA)
-	label(115, 72, "WASD MOVE    SHIFT RUN     SPACE JUMP", MUTED)
-	label(115, 84, "LMB  FIRE    R     RELOAD  C     CROUCH", MUTED)
-	label(115, 96, "1-4  WEAPON  RMB   AIM     B     ARMORY", MUTED)
-	label(115, 108, "TAB  MAP     Q     SWAP    M     SOUND", MUTED)
+	label(115, 72, "WASD ХОДЬБА  SHIFT БЕГ      ПРОБЕЛ ПРЫЖОК", MUTED)
+	label(115, 84, "ЛКМ  ОГОНЬ   R  ПЕРЕЗАРЯДКА C  ПРИСЕСТЬ", MUTED)
+	label(115, 96, "1-5  ОРУЖИЕ  ПКМ   ПРИЦЕЛ   B  МАГАЗИН", MUTED)
+	label(115, 108, "TAB  КАРТА   Q     СМЕНА    M  ЗВУК", MUTED)
 	if session.bot_mode:
-		centered(240, 123, "VS BOT  /  MATCH PAUSED", GOLD)
+		centered(240, 123, "БОЙ С БОТОМ  /  ПАУЗА", GOLD)
 	elif session.team_mode and session.online:
-		centered(240, 123, "LIVE " + TeamPanel.TEAM_FORMAT + "  /  " + roster_summary(), GOLD)
+		centered(240, 123, "БОЙ " + TeamPanel.TEAM_FORMAT + "  /  " + roster_summary(), GOLD)
 	elif session.online:
-		centered(240, 123, "MATCH IS LIVE  /  " + session.server_address, GOLD)
+		centered(240, 123, "БОЙ ПРОДОЛЖАЕТСЯ", GOLD)
 	elif not session.connecting:
-		label(115, 120, "R    RESPAWN WHILE PAUSED", MUTED)
+		label(115, 120, "R    ВОЗРОДИТЬСЯ ВО ВРЕМЯ ПАУЗЫ", MUTED)
 	draw_rect(network_button, Color("203440"))
 	centered(int(network_button.get_center().x), 146, match_button, PAPER)
 	if not session.bot_mode:
 		draw_rect(bot_button, GOLD)
-		centered(int(bot_button.get_center().x), 146, "F3  /  VS BOT", DARK)
+		centered(int(bot_button.get_center().x), 146, "F3  /  С БОТОМ", DARK)
 	draw_rect(teams_button, Color("203440"))
 	bar(107, 166, 4, 24, TeamPanel.TEAM_COLORS[0])
 	bar(369, 166, 4, 24, TeamPanel.TEAM_COLORS[1])
-	centered(240, 175, "F4  /  TEAMS " + TeamPanel.TEAM_FORMAT, PAPER)
-	centered(240, 202, "ESC  /  RESUME", AQUA, 2)
-	centered(240, 232, "Q  /  MAIN MENU", MUTED)
+	centered(240, 175, "F4  /  КОМАНДНЫЙ БОЙ " + TeamPanel.TEAM_FORMAT, PAPER)
+	draw_rect(settings_button, Color("23484f"))
+	centered(240, 204, "F1  /  НАСТРОЙКИ", AQUA)
+	centered(240, 233, "ESC  ПРОДОЛЖИТЬ     /     Q  ГЛАВНОЕ МЕНЮ", MUTED)
 
 func _location(p: Vector3) -> String:
 	# The bridge to A spans the lower passage through CT spawn.
@@ -626,7 +640,7 @@ func _map(p: Player) -> void:
 	bar(0, 250, 480, 20, DARK)
 	if session.team_mode:
 		label(12, 8, "DUST II  /  TEAMS " + TeamPanel.TEAM_FORMAT)
-		label(391, 8, "MATCH IS LIVE", GOLD)
+		label(391, 8, "БОЙ ПРОДОЛЖАЕТСЯ", GOLD)
 		label(22, 68, side_name(), TeamPanel.TEAM_COLORS[session.local_team], 2)
 		label(22, 91, "T", TeamPanel.TEAM_COLORS[0])
 		label(52, 91, "RED BASE", PAPER)
@@ -639,7 +653,7 @@ func _map(p: Player) -> void:
 		label(52, 183, "ALLY PLAYER", PAPER)
 	elif session.online:
 		label(12, 8, "DUST II  /  VS BOT" if session.bot_mode else "DUST II  /  DEATHMATCH")
-		label(391, 8, "MATCH PAUSED" if session.bot_mode else "MATCH IS LIVE", GOLD)
+		label(391, 8, "MATCH PAUSED" if session.bot_mode else "БОЙ ПРОДОЛЖАЕТСЯ", GOLD)
 		label(22, 107, side_name(), AQUA if session.local_slot == 0 else GOLD)
 	else:
 		label(12, 8, "DUST II  /  FREE ROAM")
@@ -649,6 +663,6 @@ func _map(p: Player) -> void:
 	label(22, 126, "A B", GOLD)
 	label(52, 126, "SITES", PAPER)
 	label(22, 145, ">>", AQUA)
-	label(52, 145, "YOU", PAPER)
+	label(52, 145, "ВЫ", PAPER)
 	label(12, 257, _location(p.position), AQUA)
 	label(379, 257, "TAP TO CLOSE" if session.mobile else "TAB   CLOSE MAP", MUTED)

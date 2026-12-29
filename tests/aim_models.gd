@@ -5,7 +5,7 @@ const Hands = preload("res://logic/view_weapon.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const Runner = preload("res://logic/runner.gd")
 const PINS := [Vector3(0, 0.081, -0.419), Vector3(0, 0.0745, -0.545),
-	Vector3(0, 0.076, -0.361), Vector3(0, 0.099, 0.039)]
+	Vector3(0, 0.076, -0.361), Vector3(0, 0.099, 0.039), Vector3(0, 0.059, -0.146)]
 var camera := Camera3D.new()
 var hands := Hands.new()
 var player := {"weapon": 1, "swap": 0.0, "bob": 1.3, "gait": 1.0, "sway": -10.0,
@@ -80,6 +80,10 @@ func _cycle(id: int) -> void:
 	player.muzzle = 1.0
 	_pose(1.0)
 	var firing := _clearance(focal)
+	if id == Ballistics.PISTOL:
+		hands.pose(player, 0.029, 1)
+		_check(hands._bolt.position.z > 0.050, "slide did not open")
+		firing = minf(firing, _clearance(focal))
 	_check(minf(idle, firing) > 2.5, "reticle blocked")
 	_check(hands.to_local(hands.muzzle_position()).is_equal_approx(Hands.MUZZLES[id - 1]), "tracer origin")
 	if id == 4:
@@ -146,10 +150,10 @@ func _drive() -> void:
 	camera.add_child(hands)
 	hands.pose(player, 0.0, 1)
 	_check(hands.position.x > 0.15, "legacy runner")
-	for id in range(1, 5):
+	for id in range(1, Ballistics.WEAPON_COUNT + 1):
 		_cycle(id)
 	_hood()
 	_scope_switch()
 	if not failed:
-		print("PASS: four sight paths, clear reticle, scoped visibility, tracer origin and aim reversal")
+		print("PASS: five sight paths, clear reticle, scoped visibility, tracer origin and aim reversal")
 	quit(1 if failed else 0)

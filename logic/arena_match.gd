@@ -123,6 +123,7 @@ func _spawn(f: Fighter) -> void:
 
 func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
 	f.last_spawn = index
+	f.body.lose_loadout()
 	f.body.reset(position_at)
 	f.body.yaw = yaw
 	f.body.pitch = -0.025
@@ -193,6 +194,14 @@ func _move(f: Fighter, delta: float) -> bool:
 	if cmd == null:
 		body.tick_reload(false)
 		return false
+	if f.bot and body.reload_ticks == 0:
+		# Bots spend real match earnings too. A short purchase delay keeps
+		# the opening pistol fights fair and lets players see each switch.
+		if body.weapon == Ballistics.PISTOL and body.purchase(1):
+			cmd.switch_to = 1
+			cmd.shoot = false
+		elif body.has_weapon(1) and not body.has_weapon(2):
+			body.purchase(2)
 	body.run_tick(cmd, delta, _sound)
 	# Only the server grants recovery, and only for a tick it actually
 	# skipped. Never accelerate weapon timers or resolve two shots at once.
@@ -262,8 +271,8 @@ func _broadcast(data: PackedByteArray, reliable := true) -> void:
 
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	victim.body.hp = 0
-	victim.body.reload_ticks = 0
-	victim.body.clear_aim()
+	victim.body.lose_loadout()
+	victim.held_aim = false
 	victim.body.velocity = Vector3.ZERO
 	victim.deaths += 1
 	victim.respawn = RESPAWN_DELAY
@@ -327,12 +336,14 @@ func _fire(f: Fighter, active: Array) -> void:
 	_broadcast(Wire.shot(f.slot, start, ends, body.weapon))
 	for enemy: Fighter in damage:
 		var totals := damage[enemy]
-		var amount := mini(totals.x + totals.y + totals.z, enemy.body.hp)
-		enemy.body.hp -= amount
+		var armor_before := enemy.body.armor
+		var amount := enemy.body.take_hit(totals.x + totals.y + totals.z)
+		var shield := 0
+		if armor_before > 0:
+			shield = Wire.SHIELD_HIT if enemy.body.armor > 0 else Wire.SHIELD_BROKEN
 		var lethal := enemy.body.hp == 0
-		if not f.bot:
-			body.credits = mini(Ballistics.MAX_CREDITS, body.credits + amount + (Ballistics.KILL_REWARD if lethal else 0))
-		_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, totals.max_axis_index(), lethal))
+		body.credits = mini(Ballistics.MAX_CREDITS, body.credits + amount + (Ballistics.KILL_REWARD if lethal else 0))
+		_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, totals.max_axis_index(), lethal, shield))
 		if lethal:
 			_die(enemy, f)
 

@@ -30,7 +30,12 @@ run_check() {
 run_check --headless --import
 run_check --headless --quit-after 4
 run_check --headless --script res://tests/input.gd
+run_check --headless --fixed-fps 70 --script res://tests/front_menu.gd
 run_check --headless --fixed-fps 70 --script res://tests/menu.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/settings.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/settings.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/hud_editor.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/lan_room.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/dust.gd
 run_check --headless --fixed-fps 70 --script res://tests/flight.gd
 run_check --headless --fixed-fps 70 --script res://tests/steps.gd
@@ -87,7 +92,7 @@ if [ "${1:-}" = "--photos" ]; then
         --script res://tests/dust.gd -- --photos "$PWD/build/frames"
     run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
         --script res://tests/touch.gd -- --touch --mute --photos "$PWD/build/frames"
-    for test in client shooting bot team_ui team_client hud_perf; do
+    for test in client shooting bot team_ui team_client hud_perf settings; do
         run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
             --script "res://tests/$test.gd" -- --touch --mute --photos "$PWD/build/frames"
     done

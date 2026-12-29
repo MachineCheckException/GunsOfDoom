@@ -36,7 +36,9 @@ func _client(parent: Viewport) -> Run:
 	var run: Run = DUEL.instantiate()
 	run.automated = true
 	parent.add_child(run)
-	run.change_mode(Run.Mode.PLAY)
+	run.reset()
+	run.server_address = LOOPBACK
+	run.server_port = PORT
 	return run
 
 func _check(ok: bool, message: String) -> void:
@@ -78,6 +80,7 @@ func _heard(voice: Node) -> void:
 		if voice.stream in Sound.STEPS:
 			enemy_steps += 1
 		elif voice.stream in Sound.GUNS:
+			_check(voice.stream == Sound.GUNS[4], "wrong opponent weapon sound")
 			enemy_shots += 1
 
 func _run() -> void:
@@ -87,33 +90,30 @@ func _run() -> void:
 	a = _client(root)
 	b = _client(_world())
 	await _advance(3)
-	# Exercise the address keypad. It must not depend on a software keyboard.
-	_key(a, KEY_F2)
-	_check(a.mode == Run.Mode.NETWORK and a.duel.visible, "F2 network setup")
-	await _snap("address")
-	_key(a, KEY_DELETE)
-	_key(a, KEY_ENTER)
-	_check(a.mode == Run.Mode.NETWORK and not a.connecting, "invalid address accepted")
-	var center := (a.duel.size * 0.5).round()
-	for digit in LOOPBACK:
-		var index := a.duel.KEYS.find(digit)
-		_tap(a, center + a.duel._key_rect(index).get_center())
-	_check(a.duel.address == LOOPBACK, "numeric entry")
+	_key(a, KEY_F4)
+	_check(a.mode == Run.Mode.NETWORK and a.duel.visible and not a.connecting, "team selector")
+	await _snap("teams")
 	a.navigate_back()
-	_check(a.mode == Run.Mode.PAUSE, "Android back from keypad")
-	if a.mobile:
-		_tap(a, a.touch._area(3).get_center())
-		_check(a.mode == Run.Mode.NETWORK, "touch network setup")
-		a.navigate_back()
+	_check(a.mode == Run.Mode.PAUSE and not a.duel.visible, "Android back from team selector")
 	_check(a.begin_match("invalid", PORT) != OK and not a.online and not a.connecting, "bad server")
-	_check(a.begin_match(LOOPBACK, PORT) == OK, "first join failed")
+	a.server_address = LOOPBACK
+	_key(a, KEY_F2)
+	_check(a.connecting and not a.duel.visible, "F2 should join the configured duel")
 	await _advance(30)
 	_check(a.online and a.peers.size() == 1, "first client waiting for opponent")
 	await _snap("waiting")
-	_check(b.begin_match(LOOPBACK, PORT) == OK, "second join failed")
+	if b.mobile:
+		_tap(b, b.touch.pause)
+		_tap(b, b.touch._area(3).get_center())
+		_check(b.connecting and not b.duel.visible, "touch duel entry")
+	else:
+		_check(b.begin_match(LOOPBACK, PORT) == OK, "second join failed")
 	await _advance(40)
 	_check(a.online and b.online and a.peers.size() == 2 and b.peers.size() == 2, "roster")
 	_check(a.local_slot == 0 and b.local_slot == 1, "distinct slots")
+	for game: Run in [a, b]:
+		_check(game.runner.weapon == 5 and game.runner.owned_mask == 16 and game.runner.ammo() == 30,
+			"pistol-only starting loadout")
 	_check(a.runner.position.distance_to(b.runner.position) > 40.0, "spawn separation")
 	var third := _client(_world())
 	third.begin_match(LOOPBACK, PORT)
@@ -166,28 +166,31 @@ func _run() -> void:
 	var old_pos := a.runner.position
 	await _fire(b, a, 1)
 	await _advance(15)
-	_check(enemy_shots == 1, "opponent rifle sound missing or duplicated")
+	_check(enemy_shots == 1, "opponent pistol sound missing or duplicated")
 	a.sound.muted = true
-	print("PASS: LAN opponent footsteps=", enemy_steps, " rifle=", enemy_shots)
-	_check(a.runner.hp > 0 and a.runner.hp < 100 and b.combat.hits == 1, "HP and hit confirmation")
+	print("PASS: LAN opponent footsteps=", enemy_steps, " pistol=", enemy_shots)
+	_check(a.runner.hp == 91 and b.combat.hits == 1, "HP and hit confirmation")
 	await _snap("damage")
 	var damaged := a.runner.hp
 	_key(a, KEY_R)
 	_check(a.runner.hp == damaged, "R restored HP")
-	# Let the player settle between shots, aiming at the chest. Wait for
-	# confirmed damage instead of assuming every round hits after recoil.
-	for burst in 10:
-		if a.runner.hp <= 0:
-			break
+	# The first shot was above. The eleventh hit must leave one HP,
+	# and the twelfth must be lethal without paying for overkill.
+	for burst in 11:
+		if burst == 10:
+			_check(a.runner.hp == 1 and b.combat.hits == 11, "premature pistol kill")
 		await _fire(b, a, 4)
 		await _advance(22)
 	await _advance(12)
 	_check(a.runner.hp == 0 and a.respawn > 1.0, "automatic respawn countdown")
 	_check(a.deaths == 1 and b.kills == 1 and a.rival_kills == 1, "score")
+	_check(b.combat.hits == 12 and b.runner.ammo() == 18 and b.runner.credits == 150, "DART hits and rewards")
 	_check(not a.hands or not a.hands.visible, "weapon visible after death")
 	await _snap("death")
 	await _advance(195)
 	_check(a.runner.hp == 100 and a.life != old_life and a.deaths == 1, "new life")
+	_check(a.runner.weapon == 5 and a.runner.owned_mask == 16 and a.runner.ammo() == 30,
+		"pistol-only respawn")
 	_check(a.runner.position.distance_to(old_pos) > 9.0, "same spawn")
 	_check(a.runner.position.distance_to(b.runner.position) > 40.0, "unsafe respawn")
 	_check(not a.hands or a.hands.visible, "missing weapon after respawn")

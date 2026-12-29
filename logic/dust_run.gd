@@ -9,21 +9,46 @@ const BotMatch = preload("res://logic/bot_match.gd")
 const Footsteps = preload("res://logic/footsteps.gd")
 const Operator = preload("res://logic/rival.gd")
 const HitZones = preload("res://logic/hit_zones.gd")
+const Options = preload("res://logic/arena_options.gd")
+const SettingsPanel = preload("res://logic/settings_panel.gd")
+const HudEditor = preload("res://logic/hud_editor.gd")
 const ArmoryPanel = preload("res://logic/armory_panel.gd")
 const DuelPanel = preload("res://logic/duel_panel.gd")
+const FrontMenu = preload("res://logic/front_menu.gd")
+const LanRoom = preload("res://logic/lan_room.gd")
 const DEFAULT_HOST := "192.168.0.31"
 const DEFAULT_PORT := 31820
 const ADDRESS_FILE := "user://deathmatch.cfg"
 const CALLSIGNS := ["TIDE", "EMBER"]
 const TEAM_NAMES := ["RED", "YELLOW"]
+const TEAM_LABELS := ["КРАСНЫЕ", "ЖЁЛТЫЕ"]
 
 @onready var runner: Runner = $Player
 @onready var spawn: Marker3D = $Start
 @onready var duel: DuelPanel = $Interface/Deathmatch
 var arena := ArenaLink.new()
+var front := FrontMenu.new()
+var _lobby := LanRoom.new()
+var _title_camera := Camera3D.new()
+var _panel_from := Mode.PAUSE
+var _finding_side := -2
+var _retry_default := false
+var _explicit_host := false
 var armory := ArmoryPanel.new()
+var options := Options.new()
+var settings := SettingsPanel.new()
+var editor := HudEditor.new()
+var _settings_from := Mode.PAUSE
+var _previous_fps := 0
+var _previous_scale := 1.0
+var invert_y := false
 var hit_zone := HitZones.BODY
 var hit_damage := 0
+var hit_shield := 0
+var restore_aim := true
+var ads_sensitivity := 1.0
+var show_damage := true
+var show_direction := true
 var hit_time := 0
 var _headshot_ticks := 0
 var _right_held := false
@@ -34,6 +59,7 @@ var defeat_detail := ""
 var _shot_weapon := PackedByteArray()
 var _awaiting_weapon := 0
 var _buy_deadline := 0
+var _buy_confirmed := false
 var trails := Trails.new()
 var _barrels: Array[Dictionary] = []
 var avatars: Dictionary[int, Operator] = {}
@@ -63,6 +89,8 @@ var _window_title: String
 var _save_address := false
 
 func _ready() -> void:
+	_previous_fps = Engine.max_fps
+	_previous_scale = get_viewport().scaling_3d_scale
 	configure()
 	_shot_weapon.resize(ArenaLink.Wire.TEAM_SLOTS)
 	_window_title = get_window().title
@@ -79,12 +107,34 @@ func _ready() -> void:
 	trails.name = "Tracers"
 	add_child(trails)
 	arena.impact.connect(_hurt)
+	arena.receipt.connect(_receipt)
 	armory.name = "Armory"
 	armory.hide()
 	$Interface.add_child(armory)
 	armory.selected.connect(select_weapon)
 	armory.canceled.connect(_close_armory)
-	duel.requested.connect(_request_match)
+	settings.name = "Settings"
+	settings.hide()
+	$Interface.add_child(settings)
+	settings.closed.connect(_close_settings)
+	settings.edit_hud.connect(edit_controls)
+	editor.name = "HudEditor"
+	editor.hide()
+	$Interface.add_child(editor)
+	editor.closed.connect(_finish_edit)
+	options.bind(self)
+	front.name = "FrontMenu"
+	front.hide()
+	$Interface.add_child(front)
+	front.chosen.connect(_menu_choice)
+	_title_camera.name = "TitleView"
+	_title_camera.fov = 59.0
+	add_child(_title_camera)
+	_title_camera.position = Vector3(36.5, 6.1, -22.0)
+	_title_camera.look_at(Vector3(29.5, 2.5, -42.0))
+	_lobby.name = "LanRoom"
+	add_child(_lobby)
+	_lobby.found.connect(_room_found)
 	duel.team_requested.connect(_request_team)
 	duel.canceled.connect(_close_panel)
 	rival = Operator.new()
@@ -94,67 +144,78 @@ func _ready() -> void:
 	hands = load("res://logic/view_weapon.gd").new()
 	hands.name = "Hands"
 	runner.camera.add_child(hands)
-	var direct: bool = get_tree().get_meta("deploy_dust", false)
-	var menu_join: bool = get_tree().get_meta("join_dust", false)
-	var select_teams: bool = get_tree().get_meta("teams_dust", false)
-	get_tree().set_meta("teams_dust", false)
-	var vs_bot: bool = get_tree().get_meta("bot_dust", false)
-	get_tree().set_meta("bot_dust", false)
-	get_tree().set_meta("deploy_dust", false)
-	get_tree().set_meta("join_dust", false)
-	var args := OS.get_cmdline_user_args()
-	reset(Mode.PLAY if direct or mobile or "--play" in args else Mode.TITLE)
+	front.begin()
+	reset(Mode.TITLE)
 	if automated:
 		return
-	print("Dust II ready  /  Free roam")
 	var config := ConfigFile.new()
-	if config.load(ADDRESS_FILE) == OK:
+	if DisplayServer.get_name() != "headless" and config.load(ADDRESS_FILE) == OK:
 		var saved := str(config.get_value("match", "address", ""))
+		var port: Variant = config.get_value("match", "port", DEFAULT_PORT)
 		if saved.count(".") == 3 and saved.is_valid_ip_address():
 			server_address = saved
-	if vs_bot:
+			server_port = port if port is int and port > 0 and port <= 65535 else DEFAULT_PORT
+	# Explicit developer launch flags apply once. Returning from a campaign
+	# or opening the app normally always lands on the same three buttons.
+	if get_tree().has_meta("dust_started"):
+		return
+	get_tree().set_meta("dust_started", true)
+	var args := OS.get_cmdline_user_args()
+	var at := args.find("--connect")
+	var index := args.find("--port")
+	if index >= 0 and index + 1 < args.size():
+		server_port = int(args[index + 1])
+		_explicit_host = true
+	if at >= 0 and at + 1 < args.size():
+		server_address = args[at + 1]
+		_explicit_host = true
+	var team_arg := args.find("--team")
+	if "--bot" in args:
 		begin_bot()
-	elif select_teams:
+	elif team_arg >= 0:
+		var choice := args[team_arg + 1].to_upper() if team_arg + 1 < args.size() else ""
 		open_team_panel()
-	elif menu_join:
-		open_match_panel()
-	elif not get_tree().has_meta("dust_autojoined"):
-		get_tree().set_meta("dust_autojoined", true)
-		var at := args.find("--connect")
-		var index := args.find("--port")
-		if index >= 0 and index + 1 < args.size():
-			server_port = int(args[index + 1])
-		var team_arg := args.find("--team")
-		var host := args[at + 1] if at >= 0 and at + 1 < args.size() else server_address
-		if team_arg >= 0:
-			var choice := args[team_arg + 1].to_upper() if team_arg + 1 < args.size() else ""
-			if choice in TEAM_NAMES:
-				begin_match(host, server_port, TEAM_NAMES.find(choice))
-			else:
-				server_address = host
-				open_team_panel()
-		elif at >= 0 and at + 1 < args.size():
-			begin_match(host, server_port)
-		elif OS.has_feature("android") and "--touch" not in args and "--solo" not in args:
-			if config.get_value("match", "teams", false):
-				open_team_panel()
-			else:
-				begin_match(server_address, server_port)
+		if choice in TEAM_NAMES:
+			_request_team(TEAM_NAMES.find(choice))
+	elif at >= 0:
+		begin_match(server_address, server_port)
+	elif "--dust" in args or "--solo" in args:
+		reset()
+	elif "--play" in args:
+		_menu_choice("campaign")
 
 func _exit_tree() -> void:
 	if is_instance_valid(get_window()):
 		get_window().content_scale_mode = _scale_mode
 		get_window().title = _window_title
+		if not automated and DisplayServer.get_name() != "headless":
+			Engine.max_fps = _previous_fps
+			get_viewport().scaling_3d_scale = _previous_scale
 
 func change_mode(next: Mode) -> void:
+	if _finding_side == -1 and next != Mode.PAUSE:
+		_cancel_search()
 	_right_held = false
 	scope_range = 0
 	if runner.aim_blend > 0.0:
 		runner.clear_aim()
 		_refresh_camera()
 	super.change_mode(next)
+	var title_view := next == Mode.TITLE or (next == Mode.NETWORK and _panel_from == Mode.TITLE) \
+			or (next in [Mode.SETTINGS, Mode.HUD_EDIT] and _settings_from == Mode.TITLE)
+	if title_view:
+		_title_camera.make_current()
+	elif _title_camera.current:
+		runner.camera.make_current()
+	if hands:
+		hands.visible = not title_view and runner.hp > 0
+	front.visible = next == Mode.TITLE
 	duel.visible = next == Mode.NETWORK
 	armory.visible = next == Mode.ARMORY
+	editor.visible = next == Mode.HUD_EDIT
+	settings.visible = next == Mode.SETTINGS
+	if mobile:
+		touch.modulate.a = Options.OPACITY[options.values.opacity] if next == Mode.PLAY else 1.0
 	if bot_mode:
 		rival.set_process(next == Mode.PLAY)
 
@@ -213,18 +274,36 @@ func _rangefinder() -> void:
 			nearest = minf(nearest, hit.x)
 	scope_range = maxi(1, roundi(nearest)) if nearest < reach else -1
 
-func title_input(key: int, left: bool, accept: bool, _event: InputEvent) -> void:
-	if key == KEY_ESCAPE:
-		return_to_title()
-	elif accept or left or key in [KEY_SPACE, KEY_W, KEY_A, KEY_S, KEY_D]:
-		change_mode(Mode.PLAY)
+func _menu_choice(action: String) -> void:
+	match action:
+		"settings": open_settings()
+		"exit": _request_exit()
+		"teams": open_team_panel()
+		"roam": reset()
+		"bot": begin_bot()
+		"campaign": switch_scene("res://scenes/main.tscn")
 
 func return_to_title() -> void:
+	_cancel_search()
 	if online or connecting:
 		arena.leave()
-	switch_scene("res://scenes/main.tscn")
+		_clear_match()
+	front.begin()
+	reset(Mode.TITLE)
 
 func _input(event: InputEvent) -> void:
+	if mode == Mode.TITLE:
+		if event is InputEventKey and event.pressed and not event.echo and KEY_F1 in [event.keycode, event.physical_keycode]:
+			open_settings()
+		else:
+			front.handle(event)
+		return
+	if mode == Mode.SETTINGS:
+		settings.handle(event)
+		return
+	if mode == Mode.HUD_EDIT:
+		editor.handle(event)
+		return
 	# Block the campaign's right-click weapon cycling in every arena menu.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		_right_held = event.pressed and not mobile and mode == Mode.PLAY and not connecting and runner.can_aim()
@@ -237,8 +316,23 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		if mode == Mode.PLAY and code >= KEY_1 and code <= KEY_5:
+			select_weapon(code - KEY_1 + 1)
+			return
+		if code == KEY_F1:
+			open_settings()
+			return
+		if code == KEY_M:
+			options.change(self, "sound", int(sound.muted))
+			return
+		if code == KEY_P:
+			options.change(self, "palette", int(not indexed))
+			return
+		if code == KEY_F11 and not mobile:
+			options.change(self, "fullscreen", int(DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN))
+			return
 		if code == KEY_F6:
-			hud.toggle_stats()
+			options.change(self, "stats", int(not hud.stats_enabled))
 			return
 		if code == KEY_F4:
 			open_team_panel()
@@ -254,6 +348,9 @@ func _input(event: InputEvent) -> void:
 			return
 	if not mobile and mode == Mode.PAUSE and event is InputEventMouseButton and event.pressed \
 			and event.button_index == MOUSE_BUTTON_LEFT:
+		if hud.settings_button.has_point(event.position):
+			open_settings()
+			return
 		if hud.teams_button.has_point(event.position):
 			open_team_panel()
 			return
@@ -270,14 +367,34 @@ func _input(event: InputEvent) -> void:
 
 func take_command() -> Command:
 	var cmd := super.take_command()
-	cmd.aim = cmd.aim or _right_held
+	# Retain a held button / mobile toggle locally while reloading. The
+	# host only sees aim after the magazine is ready. A release always wins.
+	cmd.aim = (cmd.aim or _right_held) and runner.reload_ticks == 0
 	# Keep the same screen-space sensitivity through the entire focus pull.
 	# Server, replay and AI commands already carry the final view angles.
-	cmd.look /= runner.magnification()
+	if invert_y:
+		cmd.look.y = -cmd.look.y
+	cmd.look *= lerpf(1.0, ads_sensitivity, runner.aim_blend) / runner.magnification()
 	return cmd
 
+func _focus_lost() -> void:
+	if mode in [Mode.HUD_EDIT, Mode.SETTINGS]:
+		change_mode(Mode.TITLE if _settings_from == Mode.TITLE else Mode.PAUSE)
+	elif mode == Mode.TITLE:
+		front.begin(front.modes)
+	elif mode == Mode.NETWORK:
+		duel.edit(duel.message)
+	else:
+		super._focus_lost()
+
 func navigate_back() -> void:
-	if mode == Mode.ARMORY:
+	if mode == Mode.TITLE and front.modes:
+		front.begin()
+	elif mode == Mode.SETTINGS:
+		_close_settings()
+	elif mode == Mode.HUD_EDIT:
+		editor.cancel()
+	elif mode == Mode.ARMORY:
 		_close_armory()
 	elif mode == Mode.NETWORK:
 		_close_panel()
@@ -291,8 +408,7 @@ func play_key(key: int) -> void:
 		request_reload()
 	elif key == KEY_B:
 		open_armory()
-	elif key in [KEY_3, KEY_4]:
-		select_weapon(3 if key == KEY_3 else 4)
+
 
 func request_reload() -> void:
 	if mode == Mode.PLAY and runner.hp > 0 and not connecting:
@@ -303,6 +419,26 @@ func _sync_armory() -> void:
 	armory.current_weapon = runner.weapon
 	armory.credits = runner.credits
 	armory.owned_mask = runner.owned_mask
+	armory.armor = runner.armor
+
+func open_settings() -> void:
+	if mode not in [Mode.TITLE, Mode.PLAY, Mode.PAUSE]:
+		return
+	_settings_from = mode
+	options.values.stats = int(hud.stats_enabled)
+	settings.begin(self)
+	change_mode(Mode.SETTINGS)
+
+func _close_settings() -> void:
+	change_mode(_settings_from)
+
+func edit_controls() -> void:
+	if mode == Mode.SETTINGS:
+		change_mode(Mode.HUD_EDIT)
+		editor.begin(touch)
+
+func _finish_edit() -> void:
+	change_mode(Mode.SETTINGS)
 
 func open_armory() -> void:
 	if mode != Mode.PLAY or runner.hp <= 0 or connecting or _awaiting_weapon:
@@ -315,7 +451,7 @@ func _close_armory() -> void:
 		change_mode(Mode.PLAY)
 
 func select_weapon(which: int) -> void:
-	if mode not in [Mode.PLAY, Mode.ARMORY] or runner.hp <= 0 or connecting or not Ballistics.valid_weapon(which):
+	if mode not in [Mode.PLAY, Mode.ARMORY] or runner.hp <= 0 or connecting or not Ballistics.valid_item(which):
 		return
 	if runner.has_weapon(which):
 		_close_armory()
@@ -325,16 +461,46 @@ func select_weapon(which: int) -> void:
 		# A shortcut for a locked gun brings up the price. It never spends.
 		open_armory()
 		return
-	if not online or _awaiting_weapon or runner.credits < Ballistics.price(which):
+	if not online:
+		if runner.purchase(which, true):
+			_close_armory()
+			toast(Ballistics.item_name(which) + "  /  ВЗЯТО", 90)
+		return
+	if _awaiting_weapon or runner.credits < Ballistics.price(which):
 		return
 	var sent := bot_match.buy(bot_match.fighters[1], ArenaLink.Wire.buy(life, which)) if bot_mode else arena.buy_weapon(which)
 	_close_armory()
 	if sent:
 		_awaiting_weapon = which
+		_buy_confirmed = false
 		_buy_deadline = ticks + 140
-		toast("BUYING  /  " + Ballistics.weapon_name(which), 140)
+		toast("ПОКУПКА  /  " + Ballistics.item_name(which), 140)
+		if bot_mode:
+			_receipt(which, true)
 	else:
-		toast("PURCHASE FAILED", 90)
+		toast("ПОКУПКА ОТКЛОНЕНА", 90)
+
+func _receipt(item: int, granted: bool) -> void:
+	# Reliable replies are ordered. A rejected duplicate may arrive before
+	# the first inventory snapshot, but cannot undo the successful order.
+	if _awaiting_weapon != item or _buy_confirmed:
+		return
+	_buy_confirmed = granted
+	if not granted:
+		_awaiting_weapon = 0
+		toast("ПОКУПКА ОТКЛОНЕНА", 90)
+	elif Ballistics.shield_capacity(item) > 0:
+		_awaiting_weapon = 0
+		toast(Ballistics.item_name(item) + "  /  ВЗЯТО", 90)
+	# Equip weapons only when the authoritative inventory arrives.
+
+func _release_aim() -> void:
+	_right_held = false
+	if mobile:
+		touch.cancel_aim()
+
+func waiting_for_aim() -> bool:
+	return restore_aim and runner.reload_ticks > 0 and (_right_held or (mobile and touch.aim_requested()))
 
 func _clear_feedback() -> void:
 	_right_held = false
@@ -344,37 +510,63 @@ func _clear_feedback() -> void:
 	_awaiting_weapon = 0
 	hit_zone = HitZones.BODY
 	hit_damage = 0
+	hit_shield = 0
 	hit_time = 0
 	_headshot_ticks = 0
 
 func open_match_panel() -> void:
-	if online or connecting:
-		return
-	duel.edit(server_address)
-	change_mode(Mode.NETWORK)
+	if not online and not connecting:
+		_request_team(-1)
 
 func open_team_panel() -> void:
-	duel.edit(server_address, true)
+	_panel_from = Mode.TITLE if mode == Mode.TITLE else Mode.PAUSE
+	duel.edit()
 	change_mode(Mode.NETWORK)
 
 func net_stats() -> Dictionary:
 	return arena.net_stats()
 
+func _cancel_search() -> void:
+	_finding_side = -2
+	_lobby.stop()
+	_retry_default = false
+
 func _close_panel() -> void:
-	change_mode(Mode.PAUSE)
+	_cancel_search()
+	if connecting and _save_address:
+		arena.leave()
+		_clear_match()
+	change_mode(_panel_from)
 
-func _request_match(address: String) -> void:
-	_save_address = true
-	begin_match(address, server_port)
-
-func _request_team(address: String, team: int) -> void:
-	if (online or connecting) and local_team == team and address == server_address:
+func _request_team(team: int) -> void:
+	if _finding_side != -2 or team not in [-1, 0, 1]:
+		return
+	if connecting and _save_address:
+		return
+	if online and not bot_mode and local_team == team:
 		change_mode(Mode.PLAY)
 		return
 	if online or connecting:
 		leave_match()
+	_finding_side = team
+	if automated or _explicit_host:
+		_room_found(server_address, server_port)
+		return
+	if team >= 0:
+		change_mode(Mode.NETWORK)
+		duel.edit(DuelPanel.SEARCHING)
+	else:
+		change_mode(Mode.PAUSE)
+	_lobby.locate(server_address, server_port)
+
+func _room_found(host: String, port: int) -> void:
+	if _finding_side == -2:
+		return
+	var team := _finding_side
+	_finding_side = -2
+	_retry_default = not automated and not _explicit_host and (host != DEFAULT_HOST or port != DEFAULT_PORT)
 	_save_address = true
-	begin_match(address, server_port, team)
+	begin_match(host, port, team)
 
 func begin_bot() -> void:
 	if bot_mode:
@@ -403,7 +595,10 @@ func begin_match(host: String, port := DEFAULT_PORT, team := -1) -> Error:
 	local_team = team
 	connecting = true
 	note_time = 0
-	change_mode(Mode.PLAY)
+	if mode == Mode.NETWORK and _save_address and not automated:
+		duel.edit(DuelPanel.CONNECTING)
+	else:
+		change_mode(Mode.PLAY)
 	print("Deathmatch joining ", host, ":", port, " team=", team)
 	var error := arena.join_server(host, port, team)
 	if error != OK and connecting:
@@ -418,8 +613,19 @@ func _lost(reason: String) -> void:
 	if not (online or connecting):
 		return
 	print("Deathmatch disconnected: ", reason)
+	var retry := _retry_default and connecting and reason in ["NO CONNECTION", "SERVER TIMED OUT", "SERVER UNAVAILABLE"]
+	var in_menu := mode == Mode.NETWORK and _save_address
+	var side := local_team
 	_clear_match()
-	toast(reason.to_upper().left(34) + "  /  FREE ROAM", 280)
+	if retry:
+		_retry_default = false
+		_save_address = true
+		begin_match(DEFAULT_HOST, DEFAULT_PORT, side)
+	elif in_menu:
+		var errors := {"TEAM FULL": "КОМАНДА ЗАПОЛНЕНА", "VERSION MISMATCH": "ОБНОВИТЕ ИГРУ И СЕРВЕР"}
+		duel.edit(errors.get(reason, "СЕРВЕР НЕДОСТУПЕН"))
+	else:
+		toast(reason.to_upper().left(34) + "  /  ТРЕНИРОВКА", 280)
 
 func leave_match() -> void:
 	if not (online or connecting):
@@ -427,9 +633,10 @@ func leave_match() -> void:
 	arena.leave()
 	_clear_match()
 	change_mode(Mode.PLAY)
-	toast("FREE ROAM", 100)
+	toast("ТРЕНИРОВКА", 100)
 
 func _clear_match() -> void:
+	_cancel_search()
 	var was_online := online
 	if bot_match:
 		bot_match.packet.disconnect(arena._receive)
@@ -478,6 +685,9 @@ func _snapshot(states: Array) -> void:
 		team_scores.assign(arena.team_scores)
 	if first:
 		online = true
+		_retry_default = false
+		if _save_address and mode == Mode.NETWORK:
+			change_mode(Mode.PLAY)
 		sound.team_mix = team_mode
 		connecting = false
 		combat.reset()
@@ -486,13 +696,13 @@ func _snapshot(states: Array) -> void:
 			print("Practice duel ready / VS BOT")
 		elif team_mode:
 			print("Teams joined ", TEAM_NAMES[local_team], " slot=", local_slot, " roster=", peers.size())
-			toast(DuelPanel.TEAM_FORMAT + "  /  YOU ARE " + TEAM_NAMES[local_team], 120)
+			toast(DuelPanel.TEAM_FORMAT + "  /  ВАША КОМАНДА  " + TEAM_LABELS[local_team], 120)
 		else:
 			print("Deathmatch joined ", CALLSIGNS[local_slot], " on ", server_address, ":", server_port)
 		if _save_address and not automated and DisplayServer.get_name() != "headless":
 			var config := ConfigFile.new()
 			config.set_value("match", "address", server_address)
-			config.set_value("match", "teams", team_mode)
+			config.set_value("match", "port", server_port)
 			config.save(ADDRESS_FILE)
 		_save_address = false
 	if not team_mode:
@@ -501,12 +711,12 @@ func _snapshot(states: Array) -> void:
 			avatars.clear()
 			_steps.clear()
 			rival_kills = 0
-			toast("OPPONENT LEFT", 125)
+			toast("СОПЕРНИК ВЫШЕЛ", 125)
 		elif not had_opponent and peers.size() == 2:
-			toast("VS BOT  /  LONG A" if bot_mode else "FIGHT  /  YOU ARE " + CALLSIGNS[local_slot], 105)
+			toast("БОЙ С БОТОМ  /  LONG A" if bot_mode else "ДУЭЛЬ  /  ВЫ  " + CALLSIGNS[local_slot], 105)
 	if not first and current.kills > kills and _headshot_ticks == 0:
-		var foe: String = TEAM_NAMES[1 - local_team] if team_mode else CALLSIGNS[1 - local_slot]
-		toast(foe + " ELIMINATED  +1", 90)
+		var foe: String = TEAM_LABELS[1 - local_team] if team_mode else CALLSIGNS[1 - local_slot]
+		toast(foe + "  /  УБИЙСТВО  +1", 90)
 	kills = current.kills
 	deaths = current.deaths
 	combat.kills = kills
@@ -526,7 +736,7 @@ func _snapshot(states: Array) -> void:
 		runner.weapon = current.weapon
 		runner.velocity = current.velocity
 		if not first:
-			toast("BACK IN PLAY", 72)
+			toast("СНОВА В БОЮ", 72)
 	elif current.hp > 0 and bot_mode:
 		# The local match uses the same tick without transport latency.
 		runner.position = current.position
@@ -543,14 +753,18 @@ func _snapshot(states: Array) -> void:
 	runner.hp = current.hp
 	if runner.hp <= 0:
 		runner.clear_aim()
+	var previous_gun := runner.weapon
 	arena.reconcile_gear(runner, current)
+	if runner.weapon != previous_gun or (not restore_aim and runner.reload_ticks > 0):
+		_release_aim()
+		runner.clear_aim()
 	if runner.hp <= 0:
 		_close_armory()
 		_clear_feedback()
 	elif _awaiting_weapon and runner.has_weapon(_awaiting_weapon):
 		if mode == Mode.PLAY:
 			_pending.switch_to = _awaiting_weapon
-		toast(Ballistics.weapon_name(_awaiting_weapon) + "  /  UNLOCKED", 90)
+		toast(Ballistics.weapon_name(_awaiting_weapon) + "  /  КУПЛЕНО", 90)
 		_awaiting_weapon = 0
 	if mode == Mode.ARMORY:
 		_sync_armory()
@@ -635,7 +849,7 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 		muzzle = origin
 	trails.launch(muzzle, origin, ends, weapon, own, runner.camera.global_position if team_mode else Vector3.INF)
 
-func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false) -> void:
+func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false, shield := 0) -> void:
 	if not online:
 		return
 	if victim == local_slot:
@@ -645,6 +859,8 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		incoming = Vector2(to_source.x, to_source.z).normalized()
 		incoming_ticks = 52
 		runner.hit_side = threat_direction().x
+		if shield == ArenaLink.Wire.SHIELD_BROKEN and not lethal:
+			toast("ЩИТ ПРОБИТ", 65)
 		if lethal:
 			# SHOT and HURT are ordered together on the reliable channel.
 			var gun := _shot_weapon[attacker]
@@ -657,6 +873,7 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		runner.mark = 1.0
 		hit_zone = zone
 		hit_damage = amount
+		hit_shield = shield
 		hit_time = 32
 		if zone == HitZones.HEAD and lethal:
 			_headshot_ticks = 60
@@ -695,7 +912,7 @@ func step(cmd: Command, delta: float) -> void:
 	_headshot_ticks = maxi(0, _headshot_ticks - 1)
 	if _awaiting_weapon and ticks >= _buy_deadline:
 		_awaiting_weapon = 0
-		toast("PURCHASE NOT CONFIRMED", 90)
+		toast("ПОКУПКА НЕ ПОДТВЕРЖДЕНА", 90)
 	if online and runner.hp <= 0:
 		if bot_mode:
 			bot_match.step(Command.new(), delta)
@@ -720,10 +937,8 @@ func step(cmd: Command, delta: float) -> void:
 		combat.shoot()
 		_refresh_camera()
 	_rangefinder()
-	if runner.weapon != previous_gun or runner.reload_ticks > 0:
-		_right_held = false
-		if mobile:
-			touch.cancel_aim()
+	if runner.weapon != previous_gun or (runner.reload_ticks > 0 and not restore_aim):
+		_release_aim()
 	if bot_mode:
 		bot_match.step(cmd, delta)
 	elif online:

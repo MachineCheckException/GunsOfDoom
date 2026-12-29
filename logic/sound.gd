@@ -6,8 +6,9 @@ const GUNS := [
 	preload("res://art/effects/scatter.wav"),
 	preload("res://art/effects/viper.wav"),
 	preload("res://art/effects/pike.wav"),
+	preload("res://art/effects/dart.wav"),
 ]
-const GUN_DB := [-2.0, -4.0, -5.0, -3.0]
+const GUN_DB := [-2.0, -4.0, -5.0, -3.0, -4.5]
 const STEPS := [
 	preload("res://art/effects/step_01.wav"),
 	preload("res://art/effects/step_02.wav"),
@@ -48,6 +49,9 @@ const VOICES := {
 	"latch":  [0.078,  910, 160, 4.0, 0.15, 0.40, 0.96, -12],
 }
 var clips: Dictionary[String, AudioStreamWAV] = {}
+var gun_level := 1.0
+var step_level := 1.0
+var effect_level := 1.0
 var muted := false:
 	set(value):
 		muted = value
@@ -94,21 +98,21 @@ func stop_all() -> void:
 		voice.queue_free()
 
 func play(key: String) -> void:
-	if muted:
+	if muted or effect_level <= 0.0:
 		return
 	var voice := AudioStreamPlayer.new()
 	voice.stream = clips[key]
-	voice.volume_db = VOICES[key][7]
+	voice.volume_db = VOICES[key][7] + linear_to_db(effect_level)
 	add_child(voice)
 	voice.finished.connect(voice.queue_free)
 	voice.play()
 
 func play_at(key: String, origin: Vector3) -> void:
-	if muted:
+	if muted or effect_level <= 0.0:
 		return
 	var voice := AudioStreamPlayer3D.new()
 	voice.stream = clips[key]
-	voice.volume_db = VOICES[key][7]
+	voice.volume_db = VOICES[key][7] + linear_to_db(effect_level)
 	voice.unit_size = 5.0
 	voice.max_db = voice.volume_db + 1.5
 	voice.max_distance = 23.0
@@ -195,7 +199,7 @@ func _spatial_clip(clip: AudioStream, origin: Vector3, volume: float, pitch: flo
 	voice.play()
 
 func footfall(speed: float, low: bool, landing: bool, origin := Vector3.INF, gain_db := 0.0) -> void:
-	if muted:
+	if muted or step_level <= 0.0:
 		return
 	var remote := origin.is_finite()
 	var channel := 1 if remote else 0
@@ -207,7 +211,7 @@ func footfall(speed: float, low: bool, landing: bool, origin := Vector3.INF, gai
 		_last_step[channel] = id
 		clip = STEPS[id]
 	var pitch := _sound_rng.randf_range(0.91, 1.06)
-	var volume := (-5.0 if remote else -15.0) + _sound_rng.randf_range(-1.5, 0.8)
+	var volume := (-5.0 if remote else -15.0) + linear_to_db(step_level) + _sound_rng.randf_range(-1.5, 0.8)
 	if landing:
 		pitch *= 0.90
 		volume += 3.0
@@ -219,9 +223,9 @@ func footfall(speed: float, low: bool, landing: bool, origin := Vector3.INF, gai
 		_local_clip(clip, volume, pitch)
 
 func gun(weapon: int, from: Vector3 = Vector3.INF, gain_db := 0.0) -> void:
-	if muted:
+	if muted or gun_level <= 0.0:
 		return
-	var volume: float = GUN_DB[weapon - 1]
+	var volume: float = GUN_DB[weapon - 1] + linear_to_db(gun_level)
 	var clip: AudioStream = GUNS[weapon - 1]
 	var pitch := _sound_rng.randf_range(0.962, 1.035)
 	if from.is_finite():

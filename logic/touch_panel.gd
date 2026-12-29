@@ -5,13 +5,13 @@ const Run = preload("res://logic/dust_run.gd")
 const TeamPanel = preload("res://logic/duel_panel.gd")
 const Command = preload("res://logic/controls.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
+const TouchLayout = preload("res://logic/touch_layout.gd")
 const Mode = Session.Mode
-const LOGO := preload("res://art/ui/title.png")
 const STICK_RANGE := 28.0
 const AIM_SPEEDS := [0.72, 1.0, 1.35, 1.7]
 const AIM_NAMES := ["LOW", "NORMAL", "FAST", "MAX"]
 const TOUCH_SETTINGS := "user://touch_controls.cfg"
-const SCOPE_RADIUS := 25.0
+const SCOPE_RADIUS := float(TouchLayout.RADIUS.aim)
 const TAP_SLOP := 7.0
 const TAP_MSEC := 320
 const GLASS := Color("091722a8")
@@ -30,6 +30,10 @@ var aim_button := Vector2.ZERO
 var map := Rect2()
 var health := Rect2()
 var center := Vector2.ZERO
+var hud_origin := Vector2.ZERO
+var touch_layout := TouchLayout.new()
+var _before_edit: TouchLayout
+var _was_visible := false
 var _stick_id := -1
 var _stick_origin := Vector2.ZERO
 var _stick := Vector2.ZERO
@@ -56,19 +60,23 @@ func _ready() -> void:
 	var saved: Variant = get_tree().get_meta("touch_aim", _settings.get_value("touch", "look_speed", 1))
 	if saved is int and saved >= 0 and saved < AIM_SPEEDS.size():
 		_aim_index = saved
+	if dust:
+		touch_layout.read(get_tree().get_meta("dust_hud", _settings.get_value("hud", "v1", {})))
 	resized.connect(layout_controls)
 
 func _use_settings() -> bool:
-	return not game.automated and DisplayServer.get_name() != "headless" \
-		and (OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args())
+	return not game.automated and DisplayServer.get_name() != "headless"
 
-func _cycle_speed() -> void:
-	_aim_index = (_aim_index + 1) % AIM_SPEEDS.size()
+func look_index() -> int:
+	return _aim_index
+
+func set_look_index(index: int) -> void:
+	_aim_index = clampi(index, 0, AIM_SPEEDS.size() - 1)
 	get_tree().set_meta("touch_aim", _aim_index)
-	if _use_settings():
-		_settings.set_value("touch", "look_speed", _aim_index)
-		if _settings.save(TOUCH_SETTINGS) != OK:
-			push_warning("Could not save touch sensitivity")
+	_settings.set_value("touch", "look_speed", _aim_index)
+	if _use_settings() and _settings.save(TOUCH_SETTINGS) != OK:
+		push_warning("Could not save touch sensitivity")
+	queue_redraw()
 
 func layout_controls() -> void:
 	if not visible or size.x < 1:
@@ -83,23 +91,51 @@ func layout_controls() -> void:
 			var safe := Rect2(usable.position * ratio, usable.size * ratio)
 			if safe.size.x >= size.x * 0.75 and safe.size.y >= size.y * 0.75:
 				edge = edge.intersection(safe)
-	var left := maxf(13, edge.position.x + 5)
-	var right := minf(size.x - 13, edge.end.x - 5)
-	var top := maxf(9, edge.position.y + 3)
-	var bottom := minf(size.y - 9, edge.end.y - 4)
 	center = (size * 0.5).round()
-	stick_home = Vector2(left + 59, bottom - 59).round()
-	fire = Vector2(right - 66, bottom - 77).round()
-	jump = Vector2(right - 21, bottom - 124).round()
-	duck = Vector2(right - 20, bottom - 24).round()
-	pause = Vector2(right - 16, top + 16).round()
-	health = Rect2(pause.x - 112, roundf(top), 85, 31)
-	weapon = Rect2(roundf(right - 146), roundf(bottom - 35), 94, 31)
-	armory = Rect2(weapon.position - Vector2(99, 0), Vector2(88, 31))
-	reload_button = fire - Vector2(62, 0)
-	aim_button = fire - Vector2(24, 56)
-	map = Rect2(roundf(left), roundf(top), 133, 31)
+	touch_layout.resize(size, edge)
+	sync_controls()
+
+func sync_controls() -> void:
+	hud_origin = touch_layout.hud_origin
+	stick_home = touch_layout.points.move
+	fire = touch_layout.points.fire
+	jump = touch_layout.points.jump
+	duck = touch_layout.points.crouch
+	pause = touch_layout.points.pause
+	reload_button = touch_layout.points.reload
+	aim_button = touch_layout.points.aim
+	health = touch_layout.rect("health")
+	weapon = touch_layout.rect("weapon")
+	armory = touch_layout.rect("armory")
+	map = touch_layout.rect("map")
 	queue_redraw()
+
+func begin_layout_edit() -> void:
+	# Preview with the actual controls. An interrupted editor can discard
+	# its draft without changing a single saved position.
+	_before_edit = touch_layout
+	touch_layout = TouchLayout.new()
+	touch_layout.read(_before_edit.snapshot())
+	_was_visible = visible
+	show()
+	layout_controls()
+
+func end_layout_edit(save: bool) -> bool:
+	if not _before_edit:
+		return true
+	if save:
+		var data := touch_layout.snapshot()
+		_settings.set_value("hud", "v1", data)
+		if _use_settings() and _settings.save(TOUCH_SETTINGS) != OK:
+			_settings.set_value("hud", "v1", _before_edit.snapshot())
+			return false
+		get_tree().set_meta("dust_hud", data)
+	else:
+		touch_layout = _before_edit
+	_before_edit = null
+	layout_controls()
+	visible = _was_visible
+	return true
 
 func release_all() -> void:
 	_last.clear()
@@ -119,6 +155,14 @@ func release_all() -> void:
 func _aiming() -> bool:
 	return _scope_latched or _scope_id >= 0
 
+func aim_requested() -> bool:
+	return _aiming()
+
+func restore_aim() -> void:
+	if dust and dust.runner.hp > 0 and dust.runner.reload_ticks == 0:
+		_scope_latched = true
+		queue_redraw()
+
 func cancel_aim() -> void:
 	if not _aiming():
 		return
@@ -134,6 +178,8 @@ func cancel_aim() -> void:
 	queue_redraw()
 
 func handle_touch(event: InputEvent) -> void:
+	if _before_edit:
+		return
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
 			if game.mode == Mode.PLAY:
@@ -149,46 +195,53 @@ func handle_touch(event: InputEvent) -> void:
 func _begin(id: int, pos: Vector2) -> void:
 	if _last.has(id):
 		return
-	if pos.distance_to(pause) <= 23.0:
+	if touch_layout.hit("pause", pos):
 		game.change_mode(Mode.PAUSE)
 		return
-	if dust and dust.online and health.has_point(pos):
-		dust.hud.toggle_stats()
+	if dust and dust.online and touch_layout.hit("health", pos):
+		dust.options.change(dust, "stats", int(not dust.hud.stats_enabled))
 		return
 	if dust and dust.runner.hp <= 0:
 		return
-	if map.grow(4).has_point(pos):
+	if touch_layout.hit("map", pos):
 		game.change_mode(Mode.MAP)
 		return
-	if dust and armory.grow(4).has_point(pos):
+	if dust and touch_layout.hit("armory", pos):
 		dust.open_armory()
 		return
-	if dust and pos.distance_to(reload_button) <= 25.0:
+	if dust and touch_layout.hit("reload", pos):
 		dust.request_reload()
 		return
-	if dust and pos.distance_to(aim_button) <= SCOPE_RADIUS:
-		if _scope_id >= 0 or dust.runner.reload_ticks > 0:
+	# A right-handed movement stick mirrors the two free-drag zones as well.
+	var stick_x := pos.x if stick_home.x < center.x else size.x - pos.x
+	var can_move := touch_layout.enabled("move")
+	if dust and touch_layout.hit("aim", pos):
+		if dust.runner.reload_ticks > 0:
+			if _scope_latched:
+				cancel_aim()
+			return
+		if _scope_id >= 0:
 			return
 		_scope_id = id
 		_scope_drag = false
 		_scope_start = Time.get_ticks_msec()
 		_scope_origin = pos
-	elif pos.distance_to(fire) <= 32.0 and _fire_id == -1:
+	elif touch_layout.hit("fire", pos) and _fire_id == -1:
 		_fire_id = id
 		_trigger = true
-	elif pos.distance_to(jump) <= 25.0:
+	elif touch_layout.hit("jump", pos):
 		_jump = true
-	elif game.combat.practice and pos.distance_to(duck) <= 25.0:
+	elif game.combat.practice and touch_layout.hit("crouch", pos):
 		_duck = not _duck
-	elif weapon.grow(5).has_point(pos):
+	elif touch_layout.hit("weapon", pos):
 		_swap = true
-	elif pos.x < size.x * 0.44 and _stick_id == -1:
+	elif can_move and _stick_id == -1 and (stick_x < size.x * 0.44 or touch_layout.hit("move", pos)):
 		_stick_id = id
 		# Start under the thumb. Tapping the outer edge of the visible pad
 		# also engages that direction without a second gesture.
-		_stick_origin = stick_home if pos.distance_to(stick_home) <= 44.0 else pos
+		_stick_origin = stick_home if touch_layout.hit("move", pos) else pos
 		_move_stick(pos)
-	elif pos.x >= size.x * 0.40 and _look_id == -1:
+	elif _look_id == -1 and (not can_move or stick_x >= size.x * 0.40):
 		_look_id = id
 	else:
 		return
@@ -233,7 +286,7 @@ func _finish(id: int, pos: Vector2, canceled: bool) -> void:
 		_scope_id = -1
 		if canceled:
 			_scope_latched = false
-		elif not _scope_drag and Time.get_ticks_msec() - _scope_start <= TAP_MSEC \
+		elif not _scope_drag and dust.runner.reload_ticks == 0 and Time.get_ticks_msec() - _scope_start <= TAP_MSEC \
 				and pos.distance_squared_to(_scope_origin) <= TAP_SLOP * TAP_SLOP:
 			_scope_latched = not _scope_latched
 		if not _scope_latched:
@@ -255,7 +308,7 @@ func sample(cmd: Command) -> void:
 		cmd.sprint = _stick.length() >= 0.84
 	cmd.look += _look_delta
 	if dust:
-		cmd.aim = _aiming()
+		cmd.aim = aim_requested() and dust.runner.reload_ticks <= 0
 	cmd.shoot = cmd.shoot or _trigger or _fire_id >= 0
 	if _swap:
 		cmd.switch_to = -1
@@ -278,19 +331,6 @@ func _menu_touch(pos: Vector2) -> void:
 	match game.mode:
 		Mode.MAP:
 			game.change_mode(Mode.PLAY)
-		Mode.TITLE:
-			if game.combat.practice:
-				game.change_mode(Mode.PLAY)
-			elif _title_button(4).has_point(pos):
-				game.call("start_teams")
-			elif _title_button(3).has_point(pos):
-				game.call("start_bot")
-			elif _title_button(2).has_point(pos):
-				game.call("start_dust", true)
-			elif _title_button(0).has_point(pos):
-				game.call("start_dust", false)
-			elif _title_button(1).has_point(pos):
-				game.reset()
 		Mode.PAUSE:
 			if _area(0).has_point(pos):
 				game.change_mode(Mode.PLAY)
@@ -307,10 +347,12 @@ func _menu_touch(pos: Vector2) -> void:
 				dust.begin_bot()
 			elif dust and _area(5).has_point(pos):
 				dust.open_team_panel()
-			elif _option(0).has_point(pos):
+			elif dust and settings_button().has_point(pos):
+				dust.open_settings()
+			elif not dust and _option(0).has_point(pos):
 				game.sound.muted = not game.sound.muted
-			elif _option(1).has_point(pos):
-				_cycle_speed()
+			elif not dust and _option(1).has_point(pos):
+				set_look_index((_aim_index + 1) % AIM_SPEEDS.size())
 			elif absf(p.x) > 147 or absf(p.y) > 120:
 				game.change_mode(Mode.PLAY)
 		Mode.DEAD, Mode.WON:
@@ -342,26 +384,19 @@ func _area(i: int) -> Rect2:
 func _option(i: int) -> Rect2:
 	return Rect2(center + Vector2(-123 + i * 126, 74), Vector2(120, 32))
 
-func _title_button(i: int) -> Rect2:
-	if i == 4:
-		return Rect2(center + Vector2(-195, -25), Vector2(390, 43))
-	var top_left := Vector2(-195 + (i % 2) * 198, 24 if i >= 2 else 73)
-	return Rect2(center + top_left, Vector2(192, 43))
+func settings_button() -> Rect2:
+	return Rect2(center + Vector2(-123, 74), Vector2(246, 32))
 
 func _draw() -> void:
 	if not game.is_node_ready():
 		return
+	if _before_edit:
+		draw_rect(Rect2(Vector2.ZERO, size), Color("06142284"))
+		_controls()
+		return
 	match game.mode:
 		Mode.PLAY:
 			_controls()
-		Mode.TITLE:
-			draw_rect(Rect2(Vector2.ZERO, size), Color("061422aa"))
-			draw_texture(LOGO, center + Vector2(-100, -124))
-			_teams_button(_title_button(4))
-			_button(_title_button(2), "DEATHMATCH 1V1", AQUA, 2)
-			_button(_title_button(3), "VS BOT", GOLD, 2)
-			_button(_title_button(0), "DUST II  ROAM", PAPER, 2)
-			_button(_title_button(1), "THE SPILLWAY", PAPER, 2)
 		Mode.PAUSE, Mode.DEAD, Mode.WON:
 			_menu()
 
@@ -372,7 +407,7 @@ func _button(box: Rect2, title: String, color: Color, scale_px := 1) -> void:
 	centered(int(c.x), int(c.y) - 7 * scale_px / 2, title, DARK if bg == color else color, scale_px)
 
 func _teams_button(box: Rect2) -> void:
-	_button(box, "TEAMS " + TeamPanel.TEAM_FORMAT, PAPER, 2)
+	_button(box, "БОЙ  " + TeamPanel.TEAM_FORMAT, PAPER, 2)
 	draw_rect(Rect2(box.position, Vector2(4, box.size.y)), TeamPanel.TEAM_COLORS[0])
 	draw_rect(Rect2(box.end.x - 4, box.position.y, 4, box.size.y), TeamPanel.TEAM_COLORS[1])
 
@@ -385,43 +420,106 @@ func _menu() -> void:
 	if game.mode == Mode.PAUSE:
 		var message := "MOVE LEFT   /   AIM RIGHT   /   HOLD FIRE"
 		if dust:
-			message = "TAP SIGHT TO TOGGLE   /   HOLD TO AIM"
-		var action := "RESPAWN" if dust else "RESTART"
+			message = "КАСАНИЕ ПРИЦЕЛА ИЛИ УДЕРЖАНИЕ"
+		var action := "ВОЗРОДИТЬСЯ" if dust else "RESTART"
 		if dust and dust.team_mode and dust.online:
-			centered(cx, cy - 107, TeamPanel.TEAM_FORMAT + "  /  " + dust.hud.side_name(), TeamPanel.TEAM_COLORS[dust.local_team], 2)
-			centered(cx, cy - 85, "LIVE   /   " + dust.hud.roster_summary(), PAPER)
-			centered(cx, cy - 73, "KILLS %d   DEATHS %d" % [dust.kills, dust.deaths], MUTED)
+			centered(cx, cy - 107, TeamPanel.TEAM_FORMAT + "  /  " + Run.TEAM_LABELS[dust.local_team], TeamPanel.TEAM_COLORS[dust.local_team], 2)
+			centered(cx, cy - 85, "БОЙ ИДЁТ   /   " + dust.hud.roster_summary(), PAPER)
+			centered(cx, cy - 73, "УБИЙСТВ %d   СМЕРТЕЙ %d" % [dust.kills, dust.deaths], MUTED)
 		else:
 			centered(cx, cy - 102, "DUST II" if game.combat.practice else "THE SPILLWAY", PAPER, 2)
 		if dust and dust.bot_mode:
-			message = "VS BOT  PAUSED  KILLS %d  DEATHS %d" % [dust.kills, dust.deaths]
-			action = "LEAVE MATCH"
+			message = "БОТ   /   УБИЙСТВ %d   СМЕРТЕЙ %d" % [dust.kills, dust.deaths]
+			action = "ПОКИНУТЬ МАТЧ"
 		elif dust and dust.online:
-			message = "" if dust.team_mode else "LIVE  /  %s  KILLS %d  DEATHS %d" % [dust.hud.side_name(), dust.kills, dust.deaths]
-			action = "LEAVE MATCH"
+			message = "" if dust.team_mode else "БОЙ   %s   УБИЙСТВ %d   СМЕРТЕЙ %d" % [dust.hud.side_name(), dust.kills, dust.deaths]
+			action = "ПОКИНУТЬ МАТЧ"
 		elif dust and dust.connecting:
-			message = "CONNECTING  /  " + dust.server_address
-			action = "CANCEL CONNECTION"
+			message = "ПОДКЛЮЧЕНИЕ К СЕРВЕРУ"
+			action = "ОТМЕНИТЬ ПОДКЛЮЧЕНИЕ"
 		if not message.is_empty():
 			centered(cx, cy - 76, message, MUTED)
-		_button(_area(0), "RESUME", AQUA, 2)
+		_button(_area(0), "ПРОДОЛЖИТЬ", AQUA, 2)
 		if dust:
 			_teams_button(_area(5))
 			if _can_join():
-				_button(_area(3), "DEATHMATCH 1V1", PAPER)
+				_button(_area(3), "ДУЭЛЬ 1 НА 1", PAPER)
 			if not dust.bot_mode:
-				_button(_area(4), "VS BOT", GOLD, 2)
+				_button(_area(4), "С БОТОМ", GOLD, 2)
 		_button(_area(1), action, PAPER)
-		_button(_option(0), "SOUND  OFF" if game.sound.muted else "SOUND  ON", PAPER)
-		_button(_option(1), "LOOK  " + AIM_NAMES[_aim_index], PAPER)
+		if dust:
+			_button(settings_button(), "НАСТРОЙКИ", PAPER, 2)
+		else:
+			_button(_option(0), "SOUND  OFF" if game.sound.muted else "SOUND  ON", PAPER)
+			_button(_option(1), "LOOK  " + AIM_NAMES[_aim_index], PAPER)
 	else:
 		var won := game.mode == Mode.WON
 		centered(cx, cy - 76, "RELAY ONLINE" if won else "SIGNAL LOST", GOLD if won else CORAL, 2)
 		centered(cx, cy - 43, "%d SENTRIES    /    %d SECONDS" % [game.combat.kills, int(game.seconds)], MUTED)
 		_button(_area(1), "PLAY AGAIN", AQUA)
-	_button(_area(2), "MAIN MENU", MUTED)
+	_button(_area(2), "ГЛАВНОЕ МЕНЮ", MUTED)
 
 func _controls() -> void:
+	if touch_layout.enabled("map"):
+		_map_info()
+	_disc(pause, 16, RIM)
+	bar(int(pause.x) - 5, int(pause.y) - 6, 3, 12, PAPER)
+	bar(int(pause.x) + 2, int(pause.y) - 6, 3, 12, PAPER)
+	if dust and (dust.online or _before_edit or dust.runner.armor > 0):
+		if touch_layout.enabled("health"):
+			_vitals()
+		if dust.runner.hp <= 0 and not _before_edit:
+			return
+	if touch_layout.enabled("move"):
+		_pad()
+	if touch_layout.enabled("fire"):
+		_trigger_icon()
+	if touch_layout.enabled("jump"):
+		_jump_button()
+	if game.combat.practice and touch_layout.enabled("crouch"):
+		_disc(duck, 19, AQUA if _duck else RIM)
+		_crouch_icon(AQUA if _duck else PAPER)
+	if dust and touch_layout.enabled("aim"):
+		_scope_icon()
+	if dust and touch_layout.enabled("reload"):
+		_reload_icon()
+	if dust and touch_layout.enabled("armory"):
+		_armory_button()
+	if touch_layout.enabled("weapon"):
+		_weapon_button()
+
+func _vitals() -> void:
+	var hp := clampi(dust.runner.hp, 0, 100)
+	var armor := clampi(dust.runner.armor, 0, 50)
+	var color := CORAL if hp <= 30 else AQUA
+	var shield := Color("78bcff") if armor > 0 else MUTED
+	var x := int(health.position.x)
+	var y := int(health.position.y)
+	draw_rect(health, Color("08151fe0"))
+	bar(x + 5, y + 10, 10, 4, color)
+	bar(x + 8, y + 7, 4, 10, color)
+	label(x + 18, y + 5, str(hp), PAPER, 2)
+	# Shield and health have independent scales (50 and 100).
+	bar(x + 56, y + 7, 9, 6, shield)
+	slant(x + 56, x + 64, y + 13, x + 60, x + 60, y + 17, shield)
+	label(x + 69, y + 9, str(armor), PAPER)
+	bar(x + 5, y + 23, 46, 3, Color("33404a"))
+	bar(x + 56, y + 23, 24, 3, Color("33404a"))
+	if hp:
+		bar(x + 5, y + 23, ceili(46.0 * hp / 100), 3, color)
+	if armor:
+		bar(x + 56, y + 23, ceili(24.0 * armor / 50), 3, shield)
+
+func _jump_button() -> void:
+	_disc(jump, 20, AQUA if _jump else RIM)
+	if game.combat.practice:
+		_line(jump, [Vector2(-8, 0), Vector2(0, -9), Vector2(8, 0)], PAPER, 2.2)
+		_line(jump, [Vector2(0, -8), Vector2(0, 6)], PAPER, 2.2)
+		_line(jump, [Vector2(-7, 9), Vector2(7, 9)], PAPER, 1.8)
+	else:
+		centered(int(jump.x), int(jump.y) - 3, "USE", GOLD)
+
+func _map_info() -> void:
 	var training := game.combat.practice
 	var player := game.player
 	var x := int(map.position.x)
@@ -441,36 +539,6 @@ func _controls() -> void:
 		var dx := clampi(int(center.x + angle * 176), x + 148, int(pause.x) - 35)
 		diamond(dx, y + 8, 6, DARK)
 		diamond(dx, y + 8, 5, mission.color())
-	_disc(pause, 16, RIM)
-	bar(int(pause.x) - 5, int(pause.y) - 6, 3, 12, PAPER)
-	bar(int(pause.x) + 2, int(pause.y) - 6, 3, 12, PAPER)
-	if dust and dust.online:
-		var hp := player.hp
-		var color := CORAL if hp <= 30 else AQUA
-		var health_x := int(health.position.x)
-		draw_rect(health, Color("08151fcc"))
-		bar(health_x + 8, y + 10, 11, 3, color)
-		bar(health_x + 12, y + 6, 3, 11, color)
-		label(health_x + 28, y + 5, str(hp), PAPER, 2)
-		bar(health_x + 8, y + 23, 69, 3, Color("33404a"))
-		bar(health_x + 8, y + 23, roundi(69.0 * hp / 100), 3, color)
-		if hp <= 0:
-			return
-	_pad()
-	_trigger_icon()
-	_disc(jump, 20, AQUA if _jump else RIM)
-	if training:
-		_line(jump, [Vector2(-8, 0), Vector2(0, -9), Vector2(8, 0)], PAPER, 2.2)
-		_line(jump, [Vector2(0, -8), Vector2(0, 6)], PAPER, 2.2)
-		_line(jump, [Vector2(-7, 9), Vector2(7, 9)], PAPER, 1.8)
-		_disc(duck, 19, AQUA if _duck else RIM)
-		_crouch_icon(AQUA if _duck else PAPER)
-	else:
-		centered(int(jump.x), int(jump.y) - 3, "USE", GOLD)
-	if dust:
-		_scope_icon()
-		_loadout()
-	_weapon_button()
 
 func _pad() -> void:
 	var engaged := _stick_id >= 0
@@ -539,7 +607,7 @@ func _crouch_icon(c: Color) -> void:
 	_line(duck, [Vector2(-4, 3), Vector2(0, -4), Vector2(5, 0), Vector2(10, -1)], c, 2.5)
 	_line(duck, [Vector2(-10, 9), Vector2(-2, 9), Vector2(-4, 3), Vector2(5, 3), Vector2(7, 10)], c, 2.5)
 
-func _loadout() -> void:
+func _reload_icon() -> void:
 	var runner := dust.runner
 	var refreshing := runner.reload_ticks > 0
 	var ink := AQUA if refreshing else (CORAL if runner.ammo() <= 5 else PAPER)
@@ -550,11 +618,13 @@ func _loadout() -> void:
 		var bx := int(reload_button.x) - 5 + i * 4
 		bar(bx, int(reload_button.y) - 2, 3, 7, ink)
 		bar(bx + 1, int(reload_button.y) - 4, 1, 2, ink)
+
+func _armory_button() -> void:
 	draw_rect(armory, Color("08151fe0"))
 	var mid := int(armory.get_center().x)
 	var y := int(armory.position.y)
-	centered(mid, y + 5, "ARMORY", AQUA)
-	centered(mid, y + 17, "%d PTS" % runner.credits if dust.online else "FREE ROAM", PAPER)
+	centered(mid, y + 5, "МАГАЗИН", AQUA)
+	centered(mid, y + 17, "%d ОЧК." % dust.runner.credits if dust.online else "ТРЕНИРОВКА", PAPER)
 	bar(int(armory.position.x), y + 29, int(armory.size.x), 2, AQUA)
 
 func _weapon_button() -> void:

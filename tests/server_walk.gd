@@ -59,7 +59,7 @@ func _initialize() -> void:
 		_failure("connection")
 
 func _volley(who: int, _origin: Vector3, ends: PackedVector3Array, weapon: int) -> void:
-	if who != 0 or weapon != 1 or ends.size() != 1:
+	if who != 0 or weapon != Runner.Ballistics.PISTOL or ends.size() != 1:
 		_failure("unexpected shot")
 	shots += 1
 
@@ -105,6 +105,8 @@ func _snapshot(roster: Array) -> void:
 	if mine.is_empty():
 		return
 	if current.is_empty():
+		if mine.weapon != Runner.Ballistics.PISTOL or mine.credits != 0:
+			_failure("unexpected opening gear")
 		body.reset(mine.position)
 		body.yaw = mine.yaw
 		body.pitch = mine.pitch
@@ -156,7 +158,7 @@ func _physics_process(delta: float) -> bool:
 	if finished:
 		return false
 	if finish_tick > 0 and ticks >= finish_tick:
-		if shots < 5 or hits != 5:
+		if shots < 12 or hits != 12:
 			_failure("expected five damage events")
 		else:
 			print("PASS: independent client ", slot, " ticks=", ticks, " shots=", shots,
@@ -174,10 +176,11 @@ func _physics_process(delta: float) -> bool:
 		cmd.look = Vector2(wrapf(atan2(direction.z, direction.x) - body.yaw, -PI, PI),
 			asin(direction.normalized().y) - body.pitch)
 		var other_pos := Vector2(rival.position.x, rival.position.z)
+		cmd.aim = link.aim_enabled
 		cmd.shoot = slot == 0 and other_pos.distance_to(GOALS[1]) < 0.55 and rival.velocity.length() < 0.1
 	body.run_tick(cmd, delta, sound)
 	link.submit(cmd, body)
 	if cmd.shoot and body.can_fire():
 		body.kick_weapon()
-		body.cooldown = 10
+		body.cooldown = Runner.Ballistics.cooldown_ticks(body.weapon)
 	return false

@@ -2,6 +2,7 @@ extends SceneTree
 ## Full 30v30 client presentation without sockets, external input or devices.
 const Run = preload("res://logic/dust_run.gd")
 const Rival = preload("res://logic/rival.gd")
+const Ballistics = preload("res://logic/ballistics.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Sound = preload("res://logic/sound.gd")
 const DT := 1.0 / Wire.HZ
@@ -21,7 +22,8 @@ func _states(local: int) -> Array:
 	for slot in Wire.TEAM_SLOTS:
 		var pos := Vector3((slot % 5 - 2) * 1.3, 0, -1.5 * (slot + 1))
 		states.append({"tick": 100, "slot": slot, "team": Wire.side(slot), "bot": slot not in [0, 30, 59],
-			"life": 1 + slot, "hp": 100, "weapon": 1 + slot % 2, "crouched": false, "grounded": true,
+			"life": 1 + slot, "hp": 100, "weapon": 2 if slot == 59 else Ballistics.PISTOL,
+			"crouched": false, "grounded": true,
 			"position": Vector3.ZERO if slot == local else pos, "velocity": Vector3.ZERO,
 			"yaw": -PI / 2.0, "pitch": 0.0, "kills": 0, "deaths": 0, "respawn": 0.0, "ack": 0})
 	return states
@@ -43,6 +45,10 @@ func _distant(states: Array) -> void:
 	_check(foe._compact and not near._compact, "initial camera and distance")
 	_check(far_mesh.x == 6 and far_mesh.y > 2400 and far_mesh.y < 3000, "distant armour geometry")
 	_check(near_mesh.x >= 10 and near_mesh.y > far_mesh.y * 5, "retained original close-up rig")
+	_check(near._arm.mesh == run.avatars[3]._arm.mesh and near._guns.count(null) == Ballistics.WEAPON_COUNT - 1,
+		"shared pistol stance with only the starter gun mounted")
+	var distant_pistol := _geometry(run.avatars[58])
+	_check(distant_pistol.x == 6 and distant_pistol.y < 3000, "sidearm rig budget")
 	_check(foe._spine.mesh == run.avatars[58]._spine.mesh and foe._paint != run.avatars[58]._paint,
 		"shared geometry, independent impact effects")
 	_check(foe._marker == null and run.avatars[25]._marker.visible, "distant teams")
@@ -58,7 +64,8 @@ func _distant(states: Array) -> void:
 			_check(foe._compact and not foe._light, "enemy receding")
 		else:
 			_check(foe._compact == (state.tick == 102), "no toggling between thresholds")
-		_check(foe.is_visible_in_tree() and foe.alive and foe._guns[1].visible and not foe._guns[0].visible,
+		_check(foe.is_visible_in_tree() and foe.alive and foe._guns[1].visible
+			and (not foe._guns[0] or not foe._guns[0].visible),
 			"weapon and actor retained")
 		_check(foe.muzzle_position().distance_to(foe.position) > 1.0, "muzzle")
 	foe.fire()
@@ -143,7 +150,7 @@ func _drive() -> void:
 		run.connecting = true
 		run._snapshot(states)
 		_check(run.avatars.size() == 59 and run._steps.size() == 59 and run.sound.team_mix, "full roster")
-		_check(run.hud.roster_summary() == "HUMANS 3   BOTS 57" and run.hud._ally_points().size() == 29,
+		_check(run.hud.roster_summary() == "ИГРОКОВ 3   БОТОВ 57" and run.hud._ally_points().size() == 29,
 			"both teams and map")
 		for actor: Rival in run.avatars.values():
 			_check(actor.visible and actor._unit.visible and actor.is_processing(), "active actor")

@@ -56,12 +56,14 @@ class Leg:
 var slot := -1
 var team := -1
 var life := -1
-var weapon := 1
+var weapon := Ballistics.PISTOL
 var alive := false
 var _unit: Node3D
 var _hips: Node3D
 var _spine: Node3D
-var _arm: Node3D
+var _arm: MeshInstance3D
+var _rifle_arms: Mesh
+var _rack_home: Vector3
 var _head: Node3D
 var _rack: Node3D
 var _guns: Array[Node3D] = []
@@ -133,7 +135,7 @@ func _skin(node: Node3D, material: ShaderMaterial) -> void:
 		# Keep visors legible after weapon and body details are sub-pixel.
 		if team >= 0:
 			mesh.lod_bias = 0.25 if material == _paint else 0.15
-			if mesh.name.ends_with("_Head"):
+			if mesh.name.ends_with("_Head") or mesh.name == &"DartBolt":
 				mesh.lod_bias = 0.53
 
 func _update_detail(force := false) -> bool:
@@ -180,6 +182,8 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 	_head = _unit.find_child("*_Head", true, false)
 	_arm = _unit.find_child("*_Aim", true, false)
 	_rack = _unit.find_child("*_Rack", true, false)
+	_rifle_arms = _arm.mesh
+	_rack_home = _rack.position
 	for leg_side in [-1.0, 1.0]:
 		_legs.append(Leg.new(_unit, leg_side))
 	_magazine = null
@@ -187,16 +191,10 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 	_pulse_frame = null
 	_pulse_original = null
 	_guns.resize(GUNS.size())
+	_pump = null
 	if _compact:
 		for i in GUNS.size():
 			_guns[i] = _rack.get_node("Weapon%d" % (i + 1))
-		_pump = null
-	else:
-		# The two starter models are always available. Load the remaining
-		# assemblies only for nearby players who actually equip them.
-		_mount(0)
-		_mount(1)
-		_pump = _guns[1].find_child("Pump", true, false)
 	_flash = MeshInstance3D.new()
 	_flash.name = "Flash"
 	if not _flare:
@@ -225,12 +223,16 @@ func _mount(index: int) -> void:
 	_skin(gun, _steel)
 	_rack.add_child(gun)
 	_guns[index] = gun
+	if index == 1:
+		_pump = gun.find_child("Pump", true, false)
 
 func _show_weapon(id: int) -> void:
 	weapon = id
 	var index := weapon - 1
 	if not _guns[index]:
 		_mount(index)
+	var pistol := id == Ballistics.PISTOL
+	_rack.position = _rack_home + (Distant.PISTOL_OFFSET if pistol else Vector3.ZERO)
 	for i in _guns.size():
 		if _guns[i]:
 			_guns[i].visible = i == index
@@ -238,6 +240,7 @@ func _show_weapon(id: int) -> void:
 	if _light:
 		_light.position = _flash.position + Vector3.FORWARD * 0.055
 	if not _compact:
+		_arm.mesh = Distant.pistol_arms(_rifle_arms) if pistol else _rifle_arms
 		_magazine = _guns[index].find_child("*Magazine", true, false)
 		_bolt = _guns[index].find_child("*Bolt", true, false)
 
@@ -300,6 +303,8 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 		slot = state.slot
 		team = side
 		position = state.position
+		if fresh:
+			weapon = state.weapon
 		_update_detail(changed)
 		_pose_age = 0.0
 		_pose_offset = slot * 0.0113
@@ -410,7 +415,7 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	var aim := clampf(pitch, -1.08, 1.15) - lean + recoil - 0.40 * _swap
 	_arm.rotation = Vector3(aim - collapse * 0.44 - 0.32 * lift_weapon, 0.14 * lift_weapon,
 			-0.45 * collapse - 0.38 * lift_weapon)
-	_arm.position.z = -0.026 + 0.047 * _shot + 0.063 * lift_weapon
+	_arm.position.z = -0.026 + (0.021 if weapon == Ballistics.PISTOL else 0.047) * _shot + 0.063 * lift_weapon
 	for leg in _legs:
 		var q := cycle * leg.side
 		var stride := q * (0.296 - 0.139*crouch) * _motion
@@ -436,7 +441,8 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 			_light.visible = _flash.visible and _distance < 12.0
 	if flash > 0.01:
 		_flash.rotation.z = _time * 26.0
-		_flash.scale = Vector3.ONE * (1.55 if weapon == 2 else 1.08) * flash
+		var size := 1.55 if weapon == 2 else 1.08
+		_flash.scale = Vector3.ONE * (0.66 if weapon == Ballistics.PISTOL else size) * flash
 		if _light:
 			_light.light_energy = flash * 3.4
 	if not _compact:
@@ -466,6 +472,8 @@ func _action(t: float) -> void:
 	if not _magazine:
 		return
 	_bolt.position.z = Equipment.BOLT_TRAVEL[weapon - 1] * Equipment.pull(t)
+	if weapon == Ballistics.PISTOL:
+		_bolt.position.z = maxf(_bolt.position.z, Equipment.slide_travel(_since_fire))
 	_magazine.visible = t < 0.32 or t > 0.41
 	if t >= 0.18 and t < 0.35:
 		_magazine.transform = Equipment.departing_cell(weapon, t)

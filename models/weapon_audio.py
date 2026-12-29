@@ -1,4 +1,4 @@
-"""Rebuild the two original gun reports with Python's standard library."""
+"""Rebuild the original gun reports with Python's standard library."""
 from array import array
 from math import exp, sin, tanh, tau
 from pathlib import Path
@@ -51,6 +51,8 @@ def report(name, seed, length, pitch, tail, peak, reflections, action):
 
 
 if __name__ == "__main__":
+    report("dart", 431, 0.304, 156, 0.035, 0.46,
+           [(0.019, 0.21), (0.046, -0.15), (0.078, 0.08)], 0.068)
     report("viper", 251, 0.41, 126, 0.055, 0.52,
            [(0.017, 0.31), (0.043, -0.21), (0.073, 0.09)], 0.041)
     report("pike", 391, 0.91, 73, 0.124, 0.70,

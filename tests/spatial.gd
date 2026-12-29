@@ -75,10 +75,22 @@ func _run() -> void:
 	sound.gun(4, Vector3(-2, 0, -4))
 	var pike: Vector2 = await _read("pike left", 1.18)
 	_check(viper.y > viper.x and pike.x > pike.y, "panning of new weapons")
+	sound.gun(5, Vector3(3, 0, -2))
+	var dart: Vector2 = await _read("dart right", 0.72)
+	_check(dart.y > dart.x and dart.y > 0.01, "pistol report and pan")
 	for key in ["head", "release", "insert", "rack", "latch"]:
 		sound.play(key)
 		await _read(key, 0.26)
 	_check(sound.get_child_count() == 0, "finished voices")
+	sound.gun_level = 0.0
+	sound.effect_level = 0.0
+	sound.step_level = 0.0
+	sound.gun(5, Vector3.ONE)
+	sound.footfall(6, false, false, Vector3.ONE)
+	sound.play("head")
+	_check(sound.get_child_count() == 0, "muted volume groups")
+	sound.gun_level = 1.0
+	sound.step_level = 1.0
 	sound.muted = true
 	sound.gun(1, Vector3.ONE)
 	sound.footfall(6, false, false, Vector3.ONE)
@@ -87,7 +99,7 @@ func _run() -> void:
 	if "--audition" in OS.get_cmdline_user_args():
 		_save()
 	if not failed:
-		print("PASS: stereo steps, four weapons, reload, headshot, long range, cover and mute")
+		print("PASS: stereo steps, five weapons, reload, headshot, long range, cover and mute")
 	quit(1 if failed else 0)
 
 func _save() -> void:

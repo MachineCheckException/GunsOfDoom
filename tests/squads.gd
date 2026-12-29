@@ -116,15 +116,24 @@ func _obstructions(delta: float) -> void:
 			break
 		_check(fired, "failed to step past stationary teammate at %dm" % distance)
 
+func _loadout(actor: Runner, upgraded: bool) -> void:
+	actor.reset_inventory()
+	if upgraded:
+		actor.credits = Runner.Ballistics.price(1) + Runner.Ballistics.price(2)
+		_check(actor.purchase(1) and actor.purchase(2) and actor.credits == 0, "bot purchase")
+		actor.select(1, arena._sound)
+	actor.reset(Marks.feet(12))
+	actor.yaw = -PI / 2
+
 func _weapons(delta: float) -> void:
 	var brain := arena._brains[Wire.TEAM_SIZE - 1]
 	var actor := bodies[0]
 	var enemy := bodies[Wire.TEAM_SIZE]
 	var enemies: Array[Runner] = [enemy]
 	var allies: Array[Runner] = [actor]
-	for distance in [18, 3]:
-		actor.reset(Marks.feet(12))
-		actor.yaw = -PI / 2
+	for weapon: int in [Runner.Ballistics.PISTOL, 1, 2]:
+		var distance := 3 if weapon == 2 else 18
+		_loadout(actor, weapon != Runner.Ballistics.PISTOL)
 		enemy.reset(actor.position + Vector3.FORWARD * float(distance))
 		brain.reset(Wire.TEAM_SIZE - 1)
 		var shots: Array[int] = []
@@ -134,7 +143,7 @@ func _weapons(delta: float) -> void:
 			if not cmd.shoot:
 				continue
 			_check(actor.cooldown == 0 and tick * delta >= 0.32, "instant shot")
-			_check(actor.weapon == (2 if distance < 5 else 1), "wrong weapon")
+			_check(actor.weapon == weapon, "wrong weapon")
 			shots.append(tick)
 			actor.cooldown = Runner.Ballistics.cooldown_ticks(actor.weapon)
 			actor.kick_weapon()
@@ -142,23 +151,23 @@ func _weapons(delta: float) -> void:
 				break
 		_check(not shots.is_empty(), "never engaged at %dm" % distance)
 		if distance > 5:
-			_check(shots.size() == 4 and shots[1] - shots[0] == Runner.Ballistics.PULSE_COOLDOWN
-					and shots[3] - shots[0] >= 2 * Runner.Ballistics.PULSE_COOLDOWN + 28,
+			var cadence := 17 if weapon == Runner.Ballistics.PISTOL else Runner.Ballistics.PULSE_COOLDOWN
+			_check(shots.size() == 4 and shots[1] - shots[0] == cadence
+					and shots[3] - shots[0] >= 2 * cadence + 28,
 					"missing short burst or recoil recovery %s" % [shots])
 
-func _reload(delta: float) -> void:
+func _reload(delta: float, upgraded: bool) -> void:
 	var brain := arena._brains[0]
 	var actor := bodies[0]
 	var enemy := bodies[Wire.TEAM_SIZE]
 	var enemies: Array[Runner] = [enemy]
 	var allies: Array[Runner] = [actor]
 	var cmd := arena._commands[0]
-	var duration := Runner.Ballistics.reload_duration(1)
-	actor.reset_inventory()
-	actor.reset(Marks.feet(12))
+	_loadout(actor, upgraded)
+	var duration := Runner.Ballistics.reload_duration(actor.weapon)
 	enemy.reset(Marks.feet(6))
 	brain.reset(0)
-	actor.magazines[0] = 4
+	actor.magazines[actor.weapon - 1] = 4
 	var top_ups := 0
 	for tick in duration + 80:
 		brain.decide(actor, enemies, allies, delta, cmd)
@@ -170,7 +179,7 @@ func _reload(delta: float) -> void:
 	# back out. Swapping halfway would cancel the reload and strand the bot.
 	actor.reset(Marks.feet(12))
 	actor.yaw = -PI / 2
-	actor.magazines[0] = 1
+	actor.magazines[actor.weapon - 1] = 1
 	brain.reset(0)
 	var shots := 0
 	var busy := 0
@@ -206,7 +215,8 @@ func _physics_process(delta: float) -> bool:
 	_attention()
 	_obstructions(delta)
 	_weapons(delta)
-	_reload(delta)
+	_reload(delta, false)
+	_reload(delta, true)
 	if failures == 0:
 		print("PASS squads: waves, hearing, sight, muzzle safety, flanking, weapon choice, bursts and reloads")
 	quit(1 if failures else 0)

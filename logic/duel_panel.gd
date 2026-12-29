@@ -1,143 +1,106 @@
 extends "res://logic/pixel_canvas.gd"
-## A small numeric keypad avoids the Android keyboard covering a landscape game.
-signal requested(address: String)
-signal team_requested(address: String, team: int)
+## Team choice is explicit. Connecting to the configured host is DustRun's job.
+signal team_requested(team: int)
 signal canceled
 const Wire = preload("res://logic/net_wire.gd")
+const FrontMenu = preload("res://logic/front_menu.gd")
 const TEAM_FORMAT := "%dV%d" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE]
-const KEYS := ["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "<"]
-const CARD := Rect2(-181, -106, 362, 212)
-const JOIN := Rect2(-165, 15, 175, 37)
-const RED := Rect2(-165, -16, 175, 32)
-const YELLOW := Rect2(-165, 21, 175, 32)
 const TEAM_COLORS := [Color("ff474b"), Color("ffdb39")]
-const CLEAR := Rect2(-165, 58, 84, 31)
-const BACK := Rect2(-75, 58, 85, 31)
-var address := ""
-var teams := false
-var _replace := false
-var _error := false
+const CARD := Rect2(-172, -109, 344, 218)
+const RED := Rect2(-160, -52, 156, 95)
+const YELLOW := Rect2(4, -52, 156, 95)
+const BACK := Rect2(-70, 65, 140, 34)
+const TEAM_KEYS := [KEY_R, KEY_Y]
+const SEARCHING := "ПОИСК СЕРВЕРА"
+const CONNECTING := "ПОДКЛЮЧЕНИЕ"
+var message := ""
+var _buttons := FrontMenu.Buttons.new()
 
 func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	resized.connect(_reset)
+	visibility_changed.connect(_reset)
 
-func edit(host: String, select_team := false) -> void:
-	address = host
-	teams = select_team
-	_replace = true
-	_error = false
+func edit(status := "") -> void:
+	message = status.strip_edges().to_upper().left(32)
+	_reset()
+
+func _reset() -> void:
+	_buttons.reset()
 	queue_redraw()
-
-func handle(event: InputEvent) -> void:
-	if not event.is_pressed() or event.is_echo():
-		return
-	if event is InputEventScreenTouch:
-		if not event.canceled:
-			_click(event.position)
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_click(event.position)
-	elif event is InputEventKey:
-		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
-		match code:
-			KEY_ESCAPE:
-				canceled.emit()
-			KEY_ENTER, KEY_KP_ENTER:
-				_join()
-			KEY_R, KEY_Y:
-				if teams:
-					_join(0 if code == KEY_R else 1)
-			KEY_BACKSPACE:
-				_type("<")
-			KEY_DELETE:
-				_type("")
-			KEY_PERIOD, KEY_KP_PERIOD, KEY_COMMA:
-				_type(".")
-			_:
-				if code >= KEY_0 and code <= KEY_9:
-					_type(str(code - KEY_0))
-				elif code >= KEY_KP_0 and code <= KEY_KP_9:
-					_type(str(code - KEY_KP_0))
-
-func _key_rect(i: int) -> Rect2:
-	return Rect2(26 + (i % 3) * 48, -83 + floori(i / 3.0) * 44, 43, 40)
 
 func team_button(team: int) -> Rect2:
 	return RED if team == 0 else YELLOW
 
-func _click(pos: Vector2) -> void:
+func _target(pos: Vector2) -> int:
 	var local := pos - (size * 0.5).round()
-	if teams:
-		for team in 2:
-			if team_button(team).has_point(local):
-				_join(team)
-				return
-	if not teams and JOIN.has_point(local):
-		_join()
-	elif BACK.has_point(local):
-		canceled.emit()
-	elif CLEAR.has_point(local):
-		_type("")
-	else:
-		for i in KEYS.size():
-			if _key_rect(i).grow(2).has_point(local):
-				_type(KEYS[i])
-				return
+	if BACK.has_point(local):
+		return 2
+	for i in 2:
+		if team_button(i).has_point(local):
+			return i
+	return FrontMenu.Buttons.NONE
 
-func _type(ch: String) -> void:
-	if ch.is_empty():
-		address = ""
-	elif ch == "<":
-		address = address.left(-1)
-	else:
-		if _replace:
-			address = ""
-		if address.length() < 15:
-			address += ch
-	_replace = false
-	_error = false
-	queue_redraw()
-
-func _join(team := -1) -> void:
-	if address.count(".") != 3 or not address.is_valid_ip_address():
-		_error = true
-		queue_redraw()
+func handle(event: InputEvent) -> void:
+	if not visible:
 		return
-	if not teams:
-		requested.emit(address)
-	elif team in [0, 1]:
-		team_requested.emit(address, team)
-
-func _button(box: Rect2, title: String, bg: Color, fg: Color, scale_px := 1) -> void:
-	draw_rect(box, bg)
-	var center := box.get_center()
-	centered(int(center.x), int(center.y) - floori(3.5 * scale_px), title, fg, scale_px)
+	var choice := _buttons.handle(event, self, _target, 3, TEAM_KEYS)
+	if choice in [0, 1]:
+		team_requested.emit(choice)
+	elif choice == 2 or choice == FrontMenu.Buttons.BACK:
+		canceled.emit()
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color("061422ad"))
+	draw_rect(Rect2(Vector2.ZERO, size), Color("061422ac"))
 	draw_set_transform((size * 0.5).round())
-	draw_rect(CARD, DARK)
-	bar(-181, -106, 362, 2, AQUA)
-	if teams:
-		label(-165, -92, "TEAMS " + TEAM_FORMAT, PAPER, 2)
-		label(-30, -88, "DUST II", AQUA)
+	draw_rect(CARD, Color("0b121af7"))
+	bar(-172, -109, 344, 2, AQUA)
+	centered(0, -94, "ВЫБЕРИТЕ СТОРОНУ", PAPER, 2)
+	centered(0, -71, "DUST II   /   %d НА %d" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], AQUA)
+	for team in 2:
+		_team(team)
+	if not message.is_empty():
+		var pending := message == SEARCHING or message == CONNECTING
+		centered(0, 51, message, AQUA if pending else Color("ff896b"))
+	var back := _buttons.focus == 2
+	draw_rect(BACK, AQUA if back else FrontMenu.STEEL)
+	centered(0, 75, "НАЗАД", DARK if back else PAPER, 2)
+
+func _team(team: int) -> void:
+	var box := team_button(team)
+	var x := int(box.get_center().x)
+	var color: Color = TEAM_COLORS[team]
+	if _buttons.held == team:
+		color = color.lightened(0.35)
+	draw_rect(box, color)
+	slant(x+48, x+77, -52, x-6, x+77, 42, Color(DARK, 0.075))
+	slant(x+39, x+42, -52, x-15, x-12, 42, Color(DARK, 0.075))
+	bar(x-78, 40, 156, 3, Color(DARK, 0.25))
+	label(x-69, -44, "1 / R" if team == 0 else "2 / Y", DARK)
+	if team == 0:
+		_wings(x, -19)
 	else:
-		label(-165, -86, "DEATHMATCH", PAPER, 2)
-		label(-165, -61, "DUST II  /  1 V 1", AQUA)
-	var y := -55 if teams else -25
-	label(-165, y - 13, "ENTER A VALID IPV4" if _error else "SERVER IP", CORAL if _error else MUTED)
-	var zoom := 2 if address.length() <= 13 else 1
-	bar(-165, y, 175, 32, INK)
-	bar(-165, y + 30, 175, 2, CORAL if _error else AQUA)
-	label(-157, y + (9 if zoom == 2 else 13), address, PAPER, zoom)
-	if not _replace:
-		bar(-157 + address.length() * 6 * zoom, y + 9, 1, 14, AQUA)
-	if teams:
-		_button(RED, "RED     /   T", TEAM_COLORS[0], DARK, 2)
-		_button(YELLOW, "YELLOW  /  CT", TEAM_COLORS[1], DARK, 2)
-	else:
-		_button(JOIN, "JOIN MATCH", AQUA, DARK, 2)
-	_button(CLEAR, "CLEAR", Color("203440"), PAPER)
-	_button(BACK, "BACK", Color("203440"), MUTED)
-	for i in KEYS.size():
-		var ink := GOLD if KEYS[i] == "<" else PAPER
-		_button(_key_rect(i), KEYS[i], Color("203440"), ink, 2)
+		_bolt(x, -19, color)
+	centered(x, 15, "КРАСНЫЕ" if team == 0 else "ЖЁЛТЫЕ", DARK, 2)
+	if _buttons.focus == team:
+		draw_rect(box.grow(-1), PAPER, false, 2)
+
+func _wings(x: int, y: int) -> void:
+	for i in 3:
+		var w := 29 - i * 5
+		slant(x-w, x-9, y-13+i*8, x-w+5, x-6, y-8+i*8, DARK)
+		slant(x+9, x+w, y-13+i*8, x+6, x+w-5, y-8+i*8, DARK)
+	slant(x-7, x+7, y-17, x-3, x+3, y+12, DARK)
+	slant(x-8, x+8, y+10, x, x, y+18, DARK)
+
+func _bolt(x: int, y: int, color: Color) -> void:
+	for i in 4:
+		diamond(x, y, 22-i, DARK)
+	slant(x, x+14, y-21, x-15, x-1, y+2, color)
+	slant(x-14, x+14, y-2, x-14, x+14, y+2, color)
+	slant(x+1, x+15, y-2, x-14, x, y+21, color)
+	slant(x+2, x+12, y-19, x-11, x, y+2, DARK)
+	slant(x-10, x+10, y-2, x-10, x+10, y+2, DARK)
+	slant(x, x+11, y-2, x-12, x-2, y+19, DARK)

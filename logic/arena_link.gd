@@ -16,8 +16,9 @@ signal lost(reason: String)
 signal snapshot(players: Array)
 signal shot(slot: int, origin: Vector3, end: Vector3, weapon: int)
 signal volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int)
+signal receipt(item: int, granted: bool)
 signal hurt(victim: int, attacker: int, amount: int, source: Vector3)
-signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool)
+signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool, shield: int)
 
 var _peer: ENetMultiplayerPeer
 var _meter := Meter.new()
@@ -189,16 +190,20 @@ func _dispatch(data: PackedByteArray) -> void:
 					var start := Wire.vector(data, 3)
 					shot.emit(data[1], start, ends[0], data[2])
 					volley.emit(data[1], start, ends, data[2])
+		Wire.Kind.RECEIPT:
+			if _slot >= 0 and data.size() == 7 and data.decode_u32(1) == _life \
+					and Wire.Ballistics.valid_item(data[5]) and data[6] <= 1:
+				receipt.emit(data[5], bool(data[6]))
 		Wire.Kind.HURT:
 			if _slot >= 0 and data.size() == 17 and data[1] < limit and data[2] < limit \
-					and data[3] > 0 and data[3] <= 100 and data[16] <= 6 and (data[16] & 3) < 3:
+					and Wire.valid_hurt(data[3], data[16]):
 				var p := Wire.vector(data, 4)
 				if p.is_finite() and p.length() < 250:
 					hurt.emit(data[1], data[2], data[3], p)
-					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4))
+					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4), data[16] >> 3)
 
 func buy_weapon(which: int) -> bool:
-	if not _peer or _slot < 0 or _life == 0 or not Wire.Ballistics.valid_weapon(which):
+	if not _peer or _slot < 0 or _life == 0 or not Wire.Ballistics.valid_item(which):
 		return false
 	if _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return false

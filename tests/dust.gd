@@ -81,6 +81,7 @@ func _run() -> void:
 	_check(level.find_children("*", "CharacterBody3D").size() == 1, "unexpected other character")
 	await _capture("ready")
 	_key(KEY_ENTER)
+	_key(KEY_3)
 	await _capture("spawn")
 	_key(KEY_TAB)
 	level.step(Command.new(), 1.0 / 70.0)

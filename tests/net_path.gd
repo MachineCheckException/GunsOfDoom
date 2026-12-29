@@ -163,6 +163,14 @@ func _physics_process(_dt: float) -> bool:
 			_fail("no first frame")
 		return false
 	frame += 1
+	# Cover the new starter in all runs. In the automatic-fire test,
+	# fund two purchases server-side and send both orders over lossy ENet.
+	if burst and not old_build and frame == 1:
+		var account: Runner = host.teams.fighters.values()[0].body
+		account.credits = Wire.Ballistics.price(1) + Wire.Ballistics.price(2)
+		if runner.weapon != Wire.Ballistics.PISTOL or not link.buy_weapon(1) or not link.buy_weapon(2):
+			_fail("starter or order")
+			return false
 	var cmd := Command.new()
 	if frame <= DURATION - 70:
 		var phase := frame % 112
@@ -171,8 +179,8 @@ func _physics_process(_dt: float) -> bool:
 		cmd.jump = frame in [18, 243, 470]
 		cmd.shoot = frame % 81 in [14, 35]
 		if burst:
-			cmd.switch_to = 2 if frame == 260 else 1 if frame == 472 else 0
-			cmd.shoot = (frame >= 16 and frame < 245) or (frame >= 290 and frame < 461) or (frame >= 505 and frame < 625)
+			cmd.switch_to = 2 if frame == 260 else 1 if frame in [48, 472] else 0
+			cmd.shoot = (frame >= 16 and frame < 45) or (frame >= 70 and frame < 245) or (frame >= 290 and frame < 461) or (frame >= 505 and frame < 625)
 			if not old_build:
 				cmd.aim = (frame >= 66 and frame < 206) or (frame >= 310 and frame < 440) or (frame >= 520 and frame < 600)
 				if cmd.aim:

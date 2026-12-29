@@ -37,8 +37,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>org.duskrelay.spillway</string>
   <key>CFBundleIconFile</key><string>Dusk.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.8.0</string>
-  <key>CFBundleVersion</key><string>9</string>
+  <key>CFBundleShortVersionString</key><string>0.9.0</string>
+  <key>CFBundleVersion</key><string>10</string>
   <key>NSLocalNetworkUsageDescription</key><string>Connect to a Dusk Relay match on your local network.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -50,7 +50,7 @@ codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 # Running outside the project proves that the executable can find its own pack.
 (cd "$tmp" && "$app/Contents/MacOS/DuskRelay" --headless --verbose --quit-after 3 > check.log 2>&1)
-if ! grep -q 'res://logic/game' "$tmp/check.log" || grep -qE 'ERROR:|SCRIPT ERROR:' "$tmp/check.log"; then
+if ! grep -q 'res://logic/dust_run' "$tmp/check.log" || grep -qE 'ERROR:|SCRIPT ERROR:' "$tmp/check.log"; then
     cat "$tmp/check.log" >&2
     exit 1
 fi
@@ -84,6 +84,14 @@ if ! grep -q '^PASS: .* ADS checks' "$tmp/aim.log" || grep -q 'ERROR:' "$tmp/aim
     exit 1
 fi
 grep '^PASS: .* ADS checks' "$tmp/aim.log"
+for section in menu settings; do
+    (cd "$tmp" && "$app/Contents/MacOS/DuskRelay" --headless --fixed-fps 70 --script "$root/tests/$section.gd" -- --mute > "$section.log" 2>&1)
+    if ! grep -q '^PASS' "$tmp/$section.log" || grep -qE 'ERROR:|^FAIL' "$tmp/$section.log"; then
+        cat "$tmp/$section.log" >&2
+        exit 1
+    fi
+    grep '^PASS' "$tmp/$section.log"
+done
 if [ -e "$destination" ]; then
     mv "$destination" "$tmp/previous.app"
 fi

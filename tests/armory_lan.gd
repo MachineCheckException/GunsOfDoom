@@ -3,7 +3,8 @@ extends SceneTree
 ## comes from confirmed hits on the other client. Optional GPU captures.
 const Host = preload("res://logic/arena_server.gd")
 const Run = preload("res://logic/dust_run.gd")
-const Command = preload("res://logic/controls.gd")
+const Ballistics = preload("res://logic/ballistics.gd")
+const Runner = preload("res://logic/runner.gd")
 const Hit = preload("res://logic/hit_zones.gd")
 const Scene := preload("res://scenes/dust_run.tscn")
 const PORT := 31847
@@ -82,55 +83,82 @@ func _stage() -> void:
 	_check(a.runner.hp == 100 and b.runner.hp == 100, "fresh duelists")
 	_check(a.runner.position.distance_to(first.body.position) < 0.03 and b.runner.position.distance_to(second.body.position) < 0.03, "positions settled")
 
-func _buy(weapon: int, before: int, after: int) -> void:
+func _starter(body: Runner, balance: int) -> bool:
+	return body.owned_mask == 16 and body.weapon == 5 and body.ammo() == 30 \
+		and body.armor == 0 and body.reload_ticks == 0 and body.credits == balance
+
+func _buy(item: int, before: int, after: int, shield := 0) -> void:
+	var equipped := a.runner.weapon
+	var old_shield := a.runner.armor
 	_tap(a.touch.armory.get_center())
-	_check(a.mode == Run.Mode.ARMORY and a.armory.credits == before, "shop opened at authoritative balance")
+	_check(a.mode == Run.Mode.ARMORY and a.armory.credits == before and a.armory.armor == old_shield, "shop opened at authoritative balance")
 	await _step(3)
-	await _capture("store_%d" % weapon)
-	_tap((a.armory.size * 0.5).round() + a.armory.weapon_button(weapon).get_center())
-	_check(a.mode == Run.Mode.PLAY and not a.runner.has_weapon(weapon) and a.runner.credits == before, "no local grant")
+	await _capture("store_%d" % item)
+	_tap((a.armory.size * 0.5).round() + a.armory.weapon_button(item).get_center())
+	_check(a.mode == Run.Mode.PLAY and not a.runner.has_weapon(item) and a.runner.armor == old_shield and a.runner.credits == before, "no local grant")
 	# Simulate a duplicate tap in transit, still one purchase.
-	_check(a.arena.buy_weapon(weapon), "duplicate request sent")
+	_check(a.arena.buy_weapon(item), "duplicate request sent")
 	await _step(31)
 	var auth := host.fighters[a.arena._peer.get_unique_id()].body
-	_check(a.runner.has_weapon(weapon) and a.runner.weapon == weapon and a.runner.credits == after and auth.credits == after, "single debit and equip")
-	_check(b.rival.weapon == weapon and auth.weapon == weapon and b.runner.credits == 0, "observer sees equipped weapon")
-	await _capture("equipped_%d" % weapon)
+	_check(a.runner.credits == after and auth.credits == after and a.hud._inventory.x == after, "single debit %d" % item)
+	if shield:
+		_check(a.runner.armor == shield and auth.armor == shield and a.hud._vitals.z == shield, "shield equipped and shown")
+	else:
+		equipped = item
+		_check(a.runner.has_weapon(item) and auth.has_weapon(item) and a.runner.armor == old_shield, "purchased weapon keeps shield")
+	_check(a.runner.weapon == equipped and b.rival.weapon == equipped and auth.weapon == equipped and b.runner.credits == 0, "equipped weapon %d replicated" % item)
+	await _capture("equipped_%d" % item)
 
-func _run() -> void:
-	_world().add_child(host)
-	host._rng.seed = 7115
-	_check(host.listen("127.0.0.1", PORT) == OK, "server listen")
-	a = _client(root)
-	b = _client(_world())
-	await _step(40)
-	_check(a.online and b.online and a.arena._packed and b.arena._packed, "both clients ready")
-	_check(a.arena.aim_enabled and b.arena.aim_enabled, "both clients negotiated aim")
+func _earn_pike() -> void:
 	var auth := host.fighters[a.arena._peer.get_unique_id()].body
-	_check(a.runner.owned_mask == 3 and a.runner.credits == 0 and b.runner.owned_mask == 3, "new wallets")
-	_check(a.arena.buy_weapon(4), "unfunded request sent")
-	await _stage()
-	_check(not a.runner.has_weapon(4) and not auth.has_weapon(4), "server refused unfunded order")
 	for n in 3:
 		if n:
 			await _stage()
-		await _step(12, a)
-		_check(b.runner.hp == 45 and a.hit_zone == Hit.HEAD and a.hit_damage == 55 and a.hit_time > 0, "head damage feedback")
-		if n == 0:
-			await _capture("headshot")
-		await _step(12, a)
-		_check(b.runner.hp == 0 and a.hit_zone == Hit.HEAD and a.hit_damage == 45 and a.note.begins_with("HEADSHOT"), "head kill")
-		_check(a.runner.credits == (n + 1) * 150 and auth.credits == a.runner.credits, "actual damage and kill reward")
+		if n == 2:
+			await _step(20, a, 1.12)
+			_check(b.runner.hp == 91 and a.hit_zone == Hit.BODY and a.hit_damage == 9, "DART body")
+			await _step(20, a, 0.42)
+			_check(b.runner.hp == 85 and a.hit_zone == Hit.LEGS and a.hit_damage == 6, "DART legs")
+		# Six headshots cost exactly six rounds. Only the remaining 15 HP
+		# count on the last hit. In round three 9 + 6 + 5 * 17 = 100.
+		var remaining := b.runner.hp
+		while remaining > 0:
+			var damage := mini(17, remaining)
+			if n == 0:
+				var rounds := a.runner.ammo()
+				await _step(17, a, 1.60, true)
+				_check(a.runner.ammo() == rounds - 1 and auth.ammo() == rounds - 1, "one held DART shot every 17 ticks")
+			else:
+				await _step(20, a)
+			remaining -= damage
+			_check(b.runner.hp == remaining and a.hit_zone == Hit.HEAD and a.hit_damage == damage and a.hit_time > 0, "DART head feedback at %d HP" % remaining)
+			var wallet := n * 150 + 100 - remaining + (50 if remaining == 0 else 0)
+			_check(a.runner.credits == wallet and auth.credits == wallet, "actual damage and kill reward")
+			if n == 0 and remaining == 83:
+				await _capture("headshot")
+		_check(a.note.begins_with("HEADSHOT") and a.kills == n + 1, "DART head kill")
 		await _step(181)
 	await _stage()
-	_check(a.runner.ammo() == 24 and auth.ammo() == 24, "no magazine reset on opponent respawn")
+	_check(a.runner.ammo() == 11 and auth.ammo() == 11, "no magazine reset on opponent respawn")
+
+func _reload_in_aim() -> void:
+	var auth := host.fighters[a.arena._peer.get_unique_id()].body
+	_tap(a.touch.aim_button)
+	await _step(18)
+	_check(a.runner.aim_blend == 1.0 and auth.aim_blend == 1.0, "DART aim raised")
 	_tap(a.touch.reload_button)
-	await _step(50, a, 1.12, true)
+	await _step(40, a, 1.12, true)
 	_check(a.runner.reload_ticks > 0 and auth.reload_ticks > 0 and b.rival._reload_ticks > 0 and b.runner.hp == 100, "reload shown to both peers, firing locked")
+	_check(a.waiting_for_aim() and a.hud._reload_aim and a.runner.aim_blend == 0.0 and auth.aim_blend == 0.0, "reload lowers aim, HUD promises return")
 	await _capture("reload")
-	await _step(85)
+	await _step(54)
 	_check(a.runner.ammo() == 30 and auth.ammo() == 30, "manual reload replicated")
+	_check(not a.waiting_for_aim() and not a.hud._reload_aim and a.runner.aim_blend == 1.0 and auth.aim_blend == 1.0, "manual reload restored aim on both sides")
+
+func _pike_and_shields() -> void:
+	var auth := host.fighters[a.arena._peer.get_unique_id()].body
 	await _buy(4, 450, 100)
+	_check(not a.touch.aim_requested() and auth.aim_blend == 0.0 and a.runner.aim_blend == 0.0, "shop drops aim on both sides")
 	a.runner.yaw = -PI * 0.5
 	a.runner.pitch = 0.0
 	_tap(a.touch.aim_button)
@@ -143,8 +171,24 @@ func _run() -> void:
 	await _step(12, a)
 	_check(b.runner.hp == 0 and a.runner.credits == 250 and a.hit_damage == 100, "marksman headshot")
 	_check(b.defeat_detail == "PIKE  /  HEADSHOT  /  9 M", "replicated weapon, zone and distance")
-	await _buy(3, 250, 50)
-	_check(not a.touch._aiming() and auth.aim_blend == 0.0 and a.runner.aim_blend == 0.0, "shop drops aim on both sides")
+	_tap(a.touch.reload_button)
+	await _step(34)
+	_check(a.waiting_for_aim() and not a.scope_active() and not a.hud._optic.visible and auth.aim_blend == 0.0, "PIKE optic lowered while reloading")
+	await _step(147)
+	_check(a.scope_active() and a.hud._optic.visible and auth.aim_blend == 1.0 and a.runner.ammo() == 30, "PIKE scope returned after manual reload")
+	await _stage()
+	await _step(12, a)
+	_check(b.runner.hp == 0 and a.runner.credits == 400, "second PIKE headshot funds equipment")
+	await _buy(Ballistics.LIGHT_SHIELD, 400, 325, 25)
+	await _buy(Ballistics.HEAVY_SHIELD, 325, 200, 50)
+	_check(a.arena.buy_weapon(Ballistics.LIGHT_SHIELD), "downgrade request sent")
+	await _step(10)
+	_check(a.runner.armor == 50 and a.runner.credits == 200 and auth.credits == 200, "server refused shield downgrade")
+
+func _viper() -> void:
+	var auth := host.fighters[a.arena._peer.get_unique_id()].body
+	await _buy(3, 200, 0)
+	_check(a.runner.owned_mask == 28 and auth.owned_mask == 28, "PIKE, VIPER and DART only")
 	await _step(155)
 	await _stage()
 	_check(b.defeat_detail.is_empty(), "old defeat details cleared on respawn")
@@ -160,28 +204,66 @@ func _run() -> void:
 	await _step(93, a, 90.0, true)
 	await _step(12)
 	_check(a.runner.ammo() > 0 and a.runner.ammo() < 30 and auth.ammo() == a.runner.ammo(), "auto reload and resume on held trigger")
+
+func _shield_and_death() -> void:
+	var auth := host.fighters[a.arena._peer.get_unique_id()].body
 	var life := a.life
 	a.runner.yaw = -PI * 0.5 + 0.25
 	a.runner.pitch = -0.07
 	_tap(a.touch.aim_button)
 	await _step(15)
-	await _step(12, b)
+	await _step(20, b)
 	_check(a.incoming_ticks > 0 and a.incoming.is_equal_approx(Vector2.UP), "incoming fire points to shooter")
+	_check(a.runner.hp == 100 and a.runner.armor == 33 and auth.armor == 33 and a.hud._vitals.z == 33, "shield absorbs first hit")
+	_check(b.runner.credits == 17 and b.hit_shield == Host.Wire.SHIELD_HIT and b.hud._hit_shield == Host.Wire.SHIELD_HIT, "shield hit marker and reward")
 	await _capture("threat")
-	await _step(12, b)
-	_check(a.runner.hp == 0 and b.runner.credits == 150, "other player earned separate wallet")
-	_check(a.runner.aim_blend == 0.0 and not a.touch._aiming(), "death clears the lens and touch latch")
+	await _step(20, b)
+	_check(a.runner.hp == 100 and a.runner.armor == 16 and b.runner.credits == 34, "shield absorbs second hit")
+	await _step(20, b)
+	_check(a.runner.hp == 99 and a.runner.armor == 0 and auth.armor == 0 and a.note == "ЩИТ ПРОБИТ", "break spills one point into HP")
+	_check(b.runner.credits == 51 and b.hit_shield == Host.Wire.SHIELD_BROKEN and b.hud._hit_shield == Host.Wire.SHIELD_BROKEN, "shield break marker and reward")
+	for i in 6:
+		await _step(20, b)
+	_check(a.runner.hp == 0 and b.runner.credits == 200 and b.hit_damage == 14, "reward capped at 50 shield + 100 HP + kill")
+	_check(_starter(a.runner, 24) and _starter(auth, 24), "death strips purchases immediately and preserves wallet")
+	_check(a.runner.aim_blend == 0.0 and not a.touch.aim_requested(), "death clears the lens and touch latch")
 	await _capture("defeat")
 	await _step(181)
-	_check(a.life != life and a.runner.hp == 100 and a.runner.weapon == 3 and a.runner.ammo() == 30 and a.runner.credits == 74 and a.runner.owned_mask == 15, "respawn keeps wallet and purchases")
+	_check(a.life != life and a.runner.hp == 100 and _starter(a.runner, 24) and _starter(auth, 24), "respawn keeps wallet and DART only")
+	_tap(a.touch.armory.get_center())
+	_check(a.mode == Run.Mode.ARMORY and a.armory.owned_mask == 16 and a.armory.armor == 0 and a.armory.credits == 24, "shop after death")
+	_tap((a.armory.size * 0.5).round() + a.armory.weapon_button(3).get_center())
+	_check(a.mode == Run.Mode.ARMORY and a._awaiting_weapon == 0, "unaffordable VIPER is disabled")
+	a.navigate_back()
+
+func _run() -> void:
+	_world().add_child(host)
+	host._rng.seed = 7115
+	_check(host.listen("127.0.0.1", PORT) == OK, "server listen")
+	a = _client(root)
+	b = _client(_world())
+	await _step(40)
+	_check(a.online and b.online and a.arena._packed and b.arena._packed, "both clients ready")
+	_check(a.arena.aim_enabled and b.arena.aim_enabled, "both clients negotiated aim")
+	var auth := host.fighters[a.arena._peer.get_unique_id()].body
+	_check(_starter(a.runner, 0) and _starter(b.runner, 0) and _starter(auth, 0), "DART only on join")
+	_check(Ballistics.cooldown_ticks(5) == 17, "DART fire interval")
+	_check(a.arena.buy_weapon(4), "unfunded request sent")
+	await _stage()
+	_check(not a.runner.has_weapon(4) and not auth.has_weapon(4), "server refused unfunded order")
+	await _earn_pike()
+	await _reload_in_aim()
+	await _pike_and_shields()
+	await _viper()
+	await _shield_and_death()
 	a.leave_match()
 	await _step(22)
 	_check(a.begin_match("127.0.0.1", PORT) == OK, "rejoin")
 	await _step(34)
-	_check(a.online and a.runner.owned_mask == 3 and a.runner.credits == 0 and a.runner.weapon == 1, "new session resets purchase state")
+	_check(a.online and _starter(a.runner, 0), "new session resets wallet")
 	a.leave_match()
 	b.leave_match()
 	await _step(8)
 	if not failed:
-		print("PASS: real ENet shop, four kills, head/body/leg feedback, replicated reloads, purchases, death and reconnect")
+		print("PASS: ENet duel, six kills, DART hits, aim after reload, PIKE/VIPER, shield upgrades and break, loss on death and reconnect")
 	quit(1 if failed else 0)

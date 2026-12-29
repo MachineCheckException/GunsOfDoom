@@ -31,6 +31,8 @@ func _damage(p: Player) -> void:
 		bar(i, i+1, 1, 268-i*2, Color(red, a * (1.0 - p.hit_side * 0.5)))
 		bar(479-i, i+1, 1, 268-i*2, Color(red, a * (1.0 + p.hit_side * 0.5)))
 
+var reticle_color := PAPER
+
 func _crosshair_radius(p: Player) -> int:
 	if p is RunnerType:
 		var radius := 211.9 * tan(p.ballistics.deviation())
@@ -40,7 +42,7 @@ func _crosshair_radius(p: Player) -> int:
 func _crosshair(p: Player) -> void:
 	var r := _crosshair_radius(p)
 	bar(239, 134, 3, 3, DARK)
-	bar(240, 135, 1, 1, CORAL if p.mark > 0.0 else PAPER)
+	bar(240, 135, 1, 1, CORAL if p.mark > 0.0 else reticle_color)
 	for s in [-1, 1]:
 		if p.mark > 0.0:
 			for z in [-1, 1]:
@@ -49,9 +51,9 @@ func _crosshair(p: Player) -> void:
 					bar(240+s*i, 135+z*i, 1, 1, CORAL)
 		else:
 			bar(238+s*r, 134, 5, 3, DARK)
-			bar(239+s*r, 135, 3, 1, PAPER)
+			bar(239+s*r, 135, 3, 1, reticle_color)
 			bar(239, 133+s*r, 3, 5, DARK)
-			bar(240, 134+s*r, 1, 3, PAPER)
+			bar(240, 134+s*r, 1, 3, reticle_color)
 
 func _gauges(p: Player, unlimited := false) -> void:
 	slant(10, 111, 225, 10, 101, 259, INK)

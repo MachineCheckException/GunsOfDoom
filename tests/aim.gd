@@ -62,7 +62,7 @@ func _step(count: int) -> void:
 
 func _profiles() -> void:
 	var p := run.runner
-	for gun in range(1, 5):
+	for gun in range(1, Guns.WEAPON_COUNT + 1):
 		p.reset(Vector3(36.5, 0.005, -25))
 		p.yaw = -PI / 2
 		p.pitch = 0.0
@@ -107,8 +107,40 @@ func _profiles() -> void:
 		run.request_reload()
 		_step(10)
 		_check(p.reload_ticks > 0 and not run.take_command().aim and p.aim_blend == 0.0, "no sticky ADS after reload")
-		_step(Guns.reload_duration(gun))
-		_check(p.ammo() == 30 and p.aim_blend == 0.0, "reload finished")
+		_check(run.waiting_for_aim(), "manual reload remembers original aim")
+		_step(p.reload_ticks + Guns.AIM_TICKS[gun - 1])
+		_check(p.ammo() == 30 and p.aim_blend == 1.0, "manual reload restores ADS")
+		_focus(false)
+		_step(p.LOWER_TICKS)
+		_check(p.aim_blend == 0.0, "release after auto restore")
+		# Last bullet, held aim, automatic reload.
+		p.magazines[gun - 1] = 1
+		_focus(true)
+		_step(20)
+		run._pending.shoot = true
+		_step(1)
+		_check(p.ammo() == 0 and run.waiting_for_aim(), "last round captured aim")
+		_step(Guns.reload_duration(gun) + Guns.AIM_TICKS[gun - 1])
+		_check(p.ammo() == 30 and p.aim_blend == 1.0, "empty magazine restores ADS")
+		# A release or another tap while reloading overrides restoration.
+		p.magazines[gun - 1] = 12
+		run.request_reload()
+		_step(9)
+		_focus(false)
+		_step(Guns.reload_duration(gun) + 10)
+		_check(p.aim_blend == 0 and not run.waiting_for_aim(), "cancel while reloading")
+		run.restore_aim = false
+		_focus(true)
+		_step(22)
+		p.magazines[gun - 1] = 1
+		run._pending.shoot = true
+		_step(Guns.reload_duration(gun) + 25)
+		_check(p.ammo() == 30 and not run.take_command().aim and p.aim_blend == 0, "disabled restore")
+		run.restore_aim = true
+		p.magazines[gun - 1] = 4
+		run.request_reload()
+		_step(Guns.reload_duration(gun) + 15)
+		_check(p.aim_blend == 0.0 and not run.take_command().aim, "hip reload keeps gun down")
 
 func _cancel() -> void:
 	var p := run.runner
@@ -143,7 +175,7 @@ func _cancel() -> void:
 
 func _rules() -> void:
 	var p := run.runner
-	for weapon in range(1, 5):
+	for weapon in range(1, Guns.WEAPON_COUNT + 1):
 		var hip := Guns.new()
 		var aim := Guns.new()
 		aim.steady = 1.0
@@ -192,6 +224,18 @@ func _wire() -> void:
 	_check(reader.unpack(batch, 18) == 0 and reader.unpack(batch, 18, true) == 5, "negotiate before accepting packed flag")
 	for i in 5:
 		_check(reader.command(i).aim == (i in [1, 2, 3]) and reader.command(i).switch_to == 4, "preserve aim edges during packet loss")
+	p.weapon = Guns.PISTOL
+	cmd.aim = true
+	var dart := Wire.input_frame(cmd, p, 24, true)
+	_check(Wire.decode_input(dart, 0, true).switch_to == 5, "full DART input")
+	writer.clear()
+	for i in 6:
+		p.weapon = 5 if i % 2 else 1
+		writer.push(cmd, p, 24 + i, true)
+	var switched := writer.encode(1, 6)
+	_check(reader.unpack(switched, 30, true) == 6, "compressed sidearm history")
+	for i in 6:
+		_check(reader.command(i).switch_to == (5 if i % 2 else 1), "weapon survives identical movement")
 	var option := Wire.aim_option()
 	_check(Wire.supports_aim(option) and not Wire.supports_aim(Wire.options()), "feature records")
 	for length in option.size():

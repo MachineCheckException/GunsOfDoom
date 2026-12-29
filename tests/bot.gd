@@ -43,6 +43,10 @@ func _advance(count: int, fire := false) -> void:
 		await physics_frame
 		var cmd := level.take_command()
 		cmd.shoot = fire
+		if fire:
+			var bot := level.bot_match.fighters[2].body
+			var head := (bot.eye() - level.runner.eye()).normalized()
+			cmd.look = Vector2(atan2(head.z, head.x) - level.runner.yaw, asin(head.y) - level.runner.pitch)
 		level.step(cmd, DT)
 
 func _heard(voice: Node) -> void:
@@ -54,6 +58,7 @@ func _heard(voice: Node) -> void:
 
 func _run() -> void:
 	await physics_frame
+	level.reset()
 	_check(level.mobile, "use --touch")
 	var pad = level.touch
 	_tap(pad.pause)
@@ -77,13 +82,23 @@ func _run() -> void:
 	_check(level.mode == Run.Mode.MAP and level.bot_match.tick == frozen, "map freeze")
 	_tap(pad.map.get_center())
 	var old_life: int = level.rival.life
+	# Stage a close duel on Long A. The target still moves and shoots
+	# through its normal AI after the opening reaction delay.
+	var opponent := level.bot_match.fighters[2].body
+	opponent.position = level.runner.position + Vector3.FORWARD * 4.0
+	level.bot_match._brain._rng.seed = 7519
+	_check(level.runner.weapon == 5 and opponent.weapon == 5 and level.runner.ammo() == 30, "pistol start")
 	_tap(pad.aim_button)
 	await _advance(15)
 	_check(level.runner.aim_blend == 1.0 and level.bot_match.fighters[1].body.aim_blend == 1.0, "offline aim prediction")
 	await _advance(3, true)
 	await _capture("shot")
-	await _advance(63, true)
+	await _advance(67, true) # Five shots by the end of the first second.
+	_check(opponent.hp == 15 and level.combat.hits == 5, "five pistol headshots")
+	await _advance(17, true)
 	_check(level.kills == 1 and not level.rival.alive and level.runner.hp == 100, "player shot bot")
+	_check(level.combat.hits == 6 and level.runner.ammo() == 24 and level.runner.credits == 150,
+		"lethal headshot and reward")
 	await _advance(185)
 	_check(level.rival.alive and level.rival.life != old_life, "bot respawn")
 	_tap(pad.pause)
@@ -112,6 +127,8 @@ func _run() -> void:
 	level.sound.stop_all()
 	await _advance(194)
 	_check(level.runner.hp == 100 and level.runner.position.distance_to(spawn) >= 10, "new position after death")
+	_check(level.runner.weapon == 5 and level.runner.ammo() == 30 and level.runner.owned_mask == 16,
+		"pistol-only respawn")
 	level.leave_match()
 	await _advance(3)
 	_check(level.get_node_or_null("PracticeMatch") == null and level.runner.is_on_floor(), "session cleanup")

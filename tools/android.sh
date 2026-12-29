@@ -103,14 +103,16 @@ for resource in logic/touch_panel.gdc logic/runner.gdc logic/arena_link.gdc logi
     logic/armory_panel.gdc logic/hit_zones.gdc logic/optic.gdc shaders/optic.gdshader \
     logic/ballistics.gdc logic/view_weapon.gdc logic/rival.gdc logic/operator_lod.gdc logic/tracers.gdc \
     logic/bot_match.gdc logic/arena_match.gdc logic/net_spawns.gdc logic/arena_bot.gdc logic/footsteps.gdc \
+    logic/front_menu.gdc logic/lan_room.gdc logic/arena_options.gdc logic/settings_panel.gdc \
+    logic/hud_editor.gdc logic/touch_layout.gdc \
     logic/duel_panel.gdc logic/dust_run.gdc logic/dust_hud.gdc logic/team_spawns.gdc \
     art/dust_ii/courtyards.res art/dust_ii/collision.res; do
     grep -Fxq "assets/$resource" "$stage/files" || fail "Missing $resource"
 done
-for gun in pulse scatter viper pike; do
+for gun in pulse scatter viper pike dart; do
     grep -Fxq "assets/art/arsenal/$gun.glb.import" "$stage/files" || fail "Missing $gun model"
 done
-for clip in pulse scatter viper pike land step_01 step_02 step_03 step_04 step_05 step_06 step_07 step_08; do
+for clip in pulse scatter viper pike dart land step_01 step_02 step_03 step_04 step_05 step_06 step_07 step_08; do
     grep -Fxq "assets/art/effects/$clip.wav.import" "$stage/files" || fail "Missing $clip"
 done
 mv "$apk" "$dest"

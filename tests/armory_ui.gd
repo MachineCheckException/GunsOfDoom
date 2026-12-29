@@ -65,12 +65,13 @@ func _panel() -> void:
 		var frame := Rect2(-center, size)
 		_check(frame.encloses(panel.CARD), "armory clipped")
 		var buttons: Array[Rect2] = [panel.BACK]
-		for which in range(1, Ballistics.WEAPON_COUNT + 1):
+		for which in range(1, Ballistics.ITEM_COUNT + 1):
 			buttons.append(panel.weapon_button(which))
 		_layout(panel.CARD, buttons)
 		_tap(panel.handle, center + panel.BACK.get_center())
-		_tap(panel.handle, center + panel.weapon_button(2).get_center())
-		_check(choices == [2], "missed starter on %s" % size)
+		for which in range(1, Ballistics.WEAPON_COUNT + 1):
+			_tap(panel.handle, center + panel.weapon_button(which).get_center())
+		_check(choices == [Ballistics.PISTOL], "starter or unaffordable gun on %s" % size)
 		choices.clear()
 	_check(canceled == SIZES.size(), "close button")
 	var origin := (panel.size * 0.5).round()
@@ -87,7 +88,7 @@ func _panel() -> void:
 	_press(panel.handle, pike, false)
 	if mobile:
 		_press(panel.handle, viper, true, 1)
-		_tap(panel.handle, origin + panel.weapon_button(1).get_center())
+		_tap(panel.handle, origin + panel.weapon_button(Ballistics.PISTOL).get_center())
 		var drag := InputEventScreenDrag.new()
 		drag.index = 1
 		drag.position = pike
@@ -99,7 +100,20 @@ func _panel() -> void:
 		cancel.position = viper
 		panel.handle(cancel)
 		_press(panel.handle, viper, false)
-	_check(choices.is_empty(), "swipe or canceled finger purchased a weapon")
+	else:
+		_press(panel.handle, viper, true)
+		var move := InputEventMouseMotion.new()
+		move.position = pike
+		panel.handle(move)
+		_press(panel.handle, viper, false)
+		_press(panel.handle, viper, true)
+		var cancel := InputEventMouseButton.new()
+		cancel.canceled = true
+		cancel.button_index = MOUSE_BUTTON_LEFT
+		cancel.position = viper
+		panel.handle(cancel)
+		_press(panel.handle, viper, false)
+	_check(choices.is_empty(), "swipe or canceled pointer purchased a weapon")
 	_tap(panel.handle, viper)
 	_check(choices == [3] and panel.credits == Ballistics.price(3)
 		and panel.owned_mask == Ballistics.STARTER_MASK, "local purchase changed the inventory")
@@ -117,7 +131,70 @@ func _panel() -> void:
 	_key(panel.handle, KEY_B)
 	_key(panel.handle, KEY_ESCAPE)
 	_check(choices == [3, 3, 4, 4] and canceled == SIZES.size() + 2, "free roam and back")
+	_shortcuts(panel)
+	_shields(panel, origin)
 	viewport.free()
+
+func _shortcuts(panel: Armory) -> void:
+	panel.free_roam = true
+	panel.current_weapon = Ballistics.PISTOL
+	panel.armor = 0
+	for first in [KEY_1, KEY_KP_1]:
+		choices.clear()
+		for i in Ballistics.ITEM_COUNT:
+			_key(panel.handle, first + i)
+		_check(choices == [1, 2, 3, 4, 5, 6, 7], "number row and keypad")
+	choices.clear()
+	for arrow in [KEY_RIGHT, KEY_DOWN, KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_UP, KEY_LEFT]:
+		_key(panel.handle, arrow)
+		_key(panel.handle, KEY_ENTER)
+	_check(choices == [1, 6, 1, 6, 7, 4, 3], "keyboard traversal across both rows")
+	var echo := InputEventKey.new()
+	echo.pressed = true
+	echo.echo = true
+	echo.keycode = KEY_6
+	choices.clear()
+	panel.handle(echo)
+	_key(panel.handle, KEY_8)
+	_check(choices.is_empty(), "repeated or invalid shortcut")
+
+func _shields(panel: Armory, origin: Vector2) -> void:
+	var light := Ballistics.LIGHT_SHIELD
+	var heavy := Ballistics.HEAVY_SHIELD
+	var small := origin + panel.weapon_button(light).get_center()
+	var large := origin + panel.weapon_button(heavy).get_center()
+	panel.free_roam = false
+	panel.credits = Ballistics.price(light) - 1
+	_tap(panel.handle, small)
+	_key(panel.handle, KEY_7)
+	_check(choices.is_empty(), "bought an unaffordable shield")
+	panel.credits += 1
+	_tap(panel.handle, small)
+	_check(choices == [light] and panel.credits == Ballistics.price(light) and panel.armor == 0,
+			"shield selection mutated inventory")
+	panel.armor = Ballistics.shield_capacity(light)
+	panel.credits = Ballistics.price(heavy)
+	_tap(panel.handle, small)
+	_press(panel.handle, large, true)
+	_key(panel.handle, KEY_7)
+	panel.armor = Ballistics.shield_capacity(heavy)
+	_press(panel.handle, large, false)
+	_tap(panel.handle, small)
+	_check(choices == [light], "equal, stale, overlapping or weaker selection")
+	panel.armor -= 1
+	_tap(panel.handle, large)
+	_check(choices == [light, heavy], "replenish damaged shield")
+	panel.armor = Ballistics.shield_capacity(light) - 1
+	panel.credits = 1
+	_tap(panel.handle, small)
+	_check(choices == [light, heavy], "replacement charged only the difference")
+	panel.free_roam = true
+	_tap(panel.handle, small)
+	_tap(panel.handle, large)
+	panel.armor = Ballistics.shield_capacity(heavy)
+	_key(panel.handle, KEY_6)
+	_key(panel.handle, KEY_7)
+	_check(choices == [light, heavy, light, heavy], "free shields or downgrade in practice")
 
 func _controls(pad: Pad) -> void:
 	pad.set_anchors_preset(Control.PRESET_TOP_LEFT, true)
@@ -167,7 +244,15 @@ func _input_routes(run: Run) -> void:
 	else:
 		_key(run._input, KEY_Q)
 	_check(run.take_command().switch_to == -1, "quick swap")
+	var prior := run.runner.weapon
+	for shield in [Ballistics.LIGHT_SHIELD, Ballistics.HEAVY_SHIELD]:
+		run.open_armory()
+		_tap(run._input, center + run.armory.weapon_button(shield).get_center())
+		_check(run.mode == Run.Mode.PLAY and run.runner.armor == Ballistics.shield_capacity(shield)
+				and run.runner.weapon == prior and run.runner.credits == 0, "free shield and weapon")
 	run.open_armory()
+	_key(run._input, KEY_6)
+	_check(run.mode == Run.Mode.ARMORY and run.armory.armor == Ballistics.MAX_SHIELD, "downgraded in training")
 	run.navigate_back()
 	_check(not run.armory.visible and run.mode == Run.Mode.PLAY, "back to game")
 
@@ -185,7 +270,7 @@ func _cache(run: Run) -> void:
 	await process_frame
 	await process_frame
 	draws = Vector2i.ZERO
-	runner.magazines[0] -= 1
+	runner.magazines[runner.weapon - 1] -= 1
 	await _expect_draws("one round", not mobile, true)
 	_check(run.hud._vitals.w == Ballistics.MAG_SIZE - 1, "magazine count")
 	runner.tick_reload(true)
@@ -193,7 +278,7 @@ func _cache(run: Run) -> void:
 	_check(run.hud._reload_width == 0, "start progress")
 	runner.tick_reload(false)
 	await _expect_draws("same progress pixel", false, false)
-	runner.reload_ticks = Ballistics.reload_duration(1) >> 1
+	runner.reload_ticks = Ballistics.reload_duration(runner.weapon) >> 1
 	await _expect_draws("half magazine swap", true, false)
 	_check(run.hud._reload_width == run.hud.RELOAD_WIDTH >> 1, "half progress")
 	while runner.reload_ticks > 0:
@@ -223,7 +308,14 @@ func _purchase(run: Run) -> void:
 	# The local bot room uses the same server inventory and snapshots, with
 	# all transport confined to in-process signals.
 	run.begin_bot()
-	_check(run.online and run.bot_mode and not run.runner.has_weapon(3), "VS BOT inventory")
+	_check(run.online and run.bot_mode and run.runner.weapon == Ballistics.PISTOL
+			and run.runner.owned_mask == Ballistics.STARTER_MASK and run.runner.armor == 0
+			and run.runner.credits == 0, "VS BOT inventory")
+	_key(run._input, KEY_1)
+	_check(run.mode == Run.Mode.ARMORY, "locked rifle shortcut")
+	_key(run._input, KEY_5)
+	_check(run.mode == Run.Mode.PLAY and run.take_command().switch_to == Ballistics.PISTOL,
+			"could not return to starter")
 	run.armory.draw.connect(func(): shop_draws += 1)
 	_key(run._input, KEY_3)
 	_check(run.mode == Run.Mode.ARMORY and not run.armory.free_roam, "locked shortcut bypassed shop")
@@ -249,6 +341,26 @@ func _purchase(run: Run) -> void:
 		run.step(run.take_command(), 1.0 / Wire.HZ)
 	_check(run.runner.has_weapon(3) and run.runner.weapon == 3 and run.runner.credits == 0,
 		"purchase did not equip once")
+	var light := Ballistics.LIGHT_SHIELD
+	var heavy := Ballistics.HEAVY_SHIELD
+	run.bot_match.fighters[1].body.credits = Ballistics.price(light) + Ballistics.price(heavy)
+	for tick in 3:
+		run.step(run.take_command(), 1.0 / Wire.HZ)
+	run.open_armory()
+	_tap(run._input, (run.armory.size * 0.5).round() + run.armory.weapon_button(light).get_center())
+	for tick in 3:
+		run.step(run.take_command(), 1.0 / Wire.HZ)
+	_check(run.runner.armor == Ballistics.shield_capacity(light)
+			and run.runner.credits == Ballistics.price(heavy) and run.runner.weapon == 3, "light shield purchase")
+	run.open_armory()
+	_key(run._input, KEY_6)
+	_check(run.mode == Run.Mode.ARMORY and run.armory.armor == Ballistics.shield_capacity(light),
+			"equal shield was purchased twice")
+	_key(run._input, KEY_7)
+	for tick in 3:
+		run.step(run.take_command(), 1.0 / Wire.HZ)
+	_check(run.mode == Run.Mode.PLAY and run.runner.armor == Ballistics.shield_capacity(heavy)
+			and run.runner.credits == 0 and run.runner.weapon == 3, "shield replacement stacked or changed weapon")
 	run.leave_match()
 
 func _run() -> void:
@@ -260,5 +372,5 @@ func _run() -> void:
 	_input_routes(run)
 	await _cache(run)
 	await _purchase(run)
-	print("PASS" if failures == 0 else "FAIL", " armory, purchase, HUD, reload and hit zones, mobile=", mobile)
+	print("PASS" if failures == 0 else "FAIL", " armory, 5 weapons, 2 shields, HUD, reload and hit zones, mobile=", mobile)
 	quit(1 if failures else 0)

@@ -47,6 +47,19 @@ func _advance(data := PackedByteArray()) -> void:
 	arena.tick += 1
 	arena._advance(DT)
 
+func _burst(weapon: int, cooldown: int, minimum: int, maximum: int) -> void:
+	_check(player.body.weapon == weapon, "wrong weapon before burst")
+	var shoot := Command.new()
+	shoot.shoot = true
+	var first := fire_ticks.size()
+	for i in 100:
+		var batch := _write(shoot)
+		_advance(PackedByteArray() if i in [13, 14, 50, 51, 52] else batch)
+	var count := fire_ticks.size() - first
+	_check(count >= minimum and count <= maximum, "weapon %d shot count %d" % [weapon, count])
+	for i in range(first + 1, fire_ticks.size()):
+		_check(fire_ticks[i] - fire_ticks[i-1] >= cooldown, "burst bypassed cooldown")
+
 func _pacing() -> void:
 	var walk := Command.new()
 	walk.move.x = 1.0
@@ -67,14 +80,16 @@ func _pacing() -> void:
 		_check(player.ack <= arena.tick and player.ack - before <= 2, "unbounded recovery")
 		_check(player.body.position.x - start.x <= (i + 1) * DT * Match.Runner.RUN + 0.0001, "speed budget exceeded")
 	_check(player.ack == sequence and player.skipped == 0, "outage permanently added latency")
-	var shoot := Command.new()
-	shoot.shoot = true
-	for i in 100:
-		batch = _write(shoot)
-		_advance(PackedByteArray() if i in [13, 14, 50, 51, 52] else batch)
-	_check(fire_ticks.size() >= 9 and fire_ticks.size() <= 10, "automatic shot count")
-	for i in range(1, fire_ticks.size()):
-		_check(fire_ticks[i] - fire_ticks[i-1] >= Match.Ballistics.cooldown_ticks(1), "burst bypassed cooldown")
+	_burst(Match.Ballistics.PISTOL, 17, 6, 6)
+	for i in 18:
+		_advance()
+	_check(player.queue.is_empty() and player.body.ammo() == 24, "pistol backlog or extra shot")
+	player.body.credits = Match.Ballistics.price(1)
+	_check(player.body.purchase(1), "pulse purchase")
+	player.body.select(1, arena._sound)
+	for i in 22:
+		_advance(_write(Command.new()))
+	_burst(1, Match.Ballistics.PULSE_COOLDOWN, 9, 10)
 	for i in 18:
 		_advance()
 	_check(player.queue.is_empty() and player.skipped == 0 and player.body.velocity.is_zero_approx(), "brake and cancel old credit")
@@ -84,6 +99,8 @@ func _pacing() -> void:
 		_advance(_write(neutral))
 	_check(sequence - first < 110 and sequence - first > 65, "rest cadence")
 	var shots := fire_ticks.size()
+	var shoot := Command.new()
+	shoot.shoot = true
 	_advance(_write(shoot))
 	_check(player.ack == sequence and fire_ticks.size() == shots + 1, "instant fire after idle")
 	_advance(_write(neutral))

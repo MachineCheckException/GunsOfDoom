@@ -57,6 +57,7 @@ class Client:
 				body.pitch = state.pitch
 			else:
 				link.reconcile(body, state)
+			link.reconcile_gear(body, state)
 			last = state
 			body.hp = state.hp
 
@@ -142,6 +143,9 @@ func _run() -> void:
 	_check(extra.reason == "ROOM FULL" and server.fighters.size() == 2, "third player response: " + extra.reason)
 	var first := _fighter(a)
 	var second := _fighter(b)
+	for client in [a, b]:
+		_check(client.body.weapon == 5 and client.body.owned_mask == Runner.Ballistics.STARTER_MASK
+			and client.body.ammo() == 30, "pistol start")
 	_stage(a, first, LONG_SOUTH, -PI * 0.5)
 	_stage(b, second, LONG_NORTH, PI * 0.5)
 	await _ticks(10)
@@ -180,6 +184,9 @@ func _run() -> void:
 	await _ticks(9)
 	_check(second.body.hp == 100 and second.body.crouched, "crouch cover")
 	b.cmd.crouch = false
+	# Keep the rifle burst regression at the original 21.5 m range. DART
+	# fired the preceding wall and crouch checks with the starter loadout.
+	await _buy(a, first, 1)
 	# Lower the sight to torso height to leave room for the burst to climb.
 	a.body.pitch = -0.035
 	await _ticks(40)
@@ -198,9 +205,11 @@ func _run() -> void:
 	print("PASS: walls, crouch, weapon cadence, damage, frags and death")
 	await _ticks(185)
 	_check(b.last.hp == 100 and b.last.life != life and second.last_spawn != spawn, "new life and random spawn")
+	_check(b.body.weapon == 5 and b.body.ammo() == 30, "respawn equips full pistol")
 	_check(first.body.position.distance_to(second.body.position) >= Spawns.MIN_SEPARATION, "respawn distance")
 	_check(not Spawns.exposed(server._space, first.body.eye(), second.body.position), "respawn behind cover")
 	# Stage the same shooter at three distances down the unobstructed lane.
+	await _buy(b, second, 2)
 	await _scatter_at(first, second, 21.5)
 	_check(a.last.hp == 100 and first.body.hp == 100, "scatter beyond range caused damage")
 	_check(a.last_volley.size() == 9 and a.last_volley == b.last_volley, "both clients see all nine pellets")
@@ -221,10 +230,23 @@ func _run() -> void:
 	print("PASS: capped scatter, nine synchronized trajectories, half damage at ten metres")
 	await _scatter_at(first, second, 2.9)
 	_check(a.last.hp == 0 and b.last.kills == 1 and b.last.weapon == 2, "shotgun and switch")
+	_check(a.body.weapon == 5 and a.body.owned_mask == Runner.Ballistics.STARTER_MASK
+		and a.body.ammo() == 30 and a.body.credits == 150, "death clears purchase but preserves earnings")
 	_check(a.volleys == a.shots and b.volleys == b.shots, "missing volley")
 	_check(a.pellets == a.shots + 3 * 8 and b.pellets == a.pellets, "missing shotgun pellets")
 	print("PASS: random respawn and point blank shotgun return kill")
 	await _disconnect()
+
+func _buy(client: Client, fighter: Server.Fighter, weapon: int) -> void:
+	# Only grant money in the fixture. The real BUY and subsequent weapon
+	# change must travel over ENet and come back in the authoritative gear.
+	fighter.body.credits = Runner.Ballistics.price(weapon)
+	_check(client.link.buy_weapon(weapon), "send purchase")
+	await _ticks(10)
+	_check(client.body.has_weapon(weapon) and client.body.credits == 0, "purchase confirmed")
+	client.cmd.switch_to = weapon
+	await _ticks(Runner.SWAP_TICKS + 7)
+	_check(client.body.weapon == weapon and fighter.body.weapon == weapon, "server accepted switch")
 
 func _scatter_at(first: Server.Fighter, second: Server.Fighter, distance: float) -> void:
 	_stage(a, first, LONG_SOUTH, -PI * 0.5)

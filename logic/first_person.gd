@@ -6,7 +6,7 @@ const Command = preload("res://logic/controls.gd")
 const Sound = preload("res://logic/sound.gd")
 const Combat = preload("res://logic/combat.gd")
 
-enum Mode { TITLE, PLAY, MAP, PAUSE, DEAD, WON, NETWORK, ARMORY }
+enum Mode { TITLE, PLAY, MAP, PAUSE, DEAD, WON, NETWORK, ARMORY, SETTINGS, HUD_EDIT }
 var mode := Mode.TITLE
 var ticks := 0
 var seconds := 0.0
@@ -78,10 +78,13 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_request_exit()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
-		if mode in [Mode.MAP, Mode.PLAY, Mode.ARMORY]:
-			change_mode(Mode.PAUSE)
+		_focus_lost()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and mobile:
 		navigate_back()
+
+func _focus_lost() -> void:
+	if mode in [Mode.MAP, Mode.PLAY, Mode.ARMORY]:
+		change_mode(Mode.PAUSE)
 
 func navigate_back() -> void:
 	match mode:

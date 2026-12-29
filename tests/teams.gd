@@ -102,6 +102,7 @@ func _run() -> void:
 		slots[c.link._slot] = c
 		_check(c.roster.size() == TOTAL and c.bots() == 0 and c.roster[c.link._slot].team == c.link._team, "roster and side")
 	_check(slots.size() == TOTAL, "slot aliased")
+	_check(red.roster[LAST].weapon == 5 and yellow.roster[0].weapon == 5, "pistol start across teams")
 	var snapshot := Wire.state(host.tick, host.teams.fighters.values(), host.teams.scores)
 	_check(snapshot.size() == Wire.TEAM_STATE_BYTES and Wire.players(snapshot).size() == TOTAL, "state size")
 	snapshot[5 + LAST * Wire.PLAYER_BYTES] = snapshot[5 + 3 * Wire.PLAYER_BYTES]
@@ -120,17 +121,20 @@ func _run() -> void:
 	var old_life := closest.life
 	var cmd := Command.new()
 	cmd.shoot = true
-	for tick in 49:
+	# Twelve close torso hits at 9 each. Stop well before a thirteenth
+	# could travel through the dead defender and hit the fighter behind.
+	for tick in 11 * 17 + 6:
 		await physics_frame
 		shooter.link.submit(cmd, shooter_body.body)
 	await _wait_ticks(14)
 	_check(duel.shots == 0 and duel.hurts == 0, "team traffic leaked into duel")
 	_check(closest.body.hp == 0 and teammate.body.hp == 100 and rear.body.hp == 100, "friendly fire or pass-through")
 	for c: Client in clients:
-		_check(c.shots == 5 and c.hurts == 5 and c.link.team_scores == [0, 1], "reliable shot events and score")
+		_check(c.shots == 12 and c.hurts == 12 and c.link.team_scores == [0, 1], "reliable shot events and score")
 		_check(c.roster[LAST].kills == 1 and c.roster[0].deaths == 1, "personal score")
 	await _wait_ticks(179)
 	_check(red.roster[0].life != old_life and red.roster[0].hp == 100 and _on_base(red.roster[0]), "return to T spawn")
+	_check(red.roster[0].weapon == 5 and closest.body.ammo() == 30, "pistol and full magazine after respawn")
 	if not failed:
 		print("PASS: slot 59 firing, nearest enemy, no friendly fire, personal and team scores, base respawn")
 	var retired: int = yellow.roster[LAST].life

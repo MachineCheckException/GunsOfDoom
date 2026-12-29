@@ -48,13 +48,19 @@ func _drag(id: int, pos: Vector2) -> void:
 	root.push_input(event, true)
 
 func _run() -> void:
-	change_scene_to_file("res://scenes/main.tscn")
+	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	for i in 12:
 		await process_frame
 	if not current_scene is Run:
 		_check(false, "direct start on Dust II")
 		return
 	var dust: Run = current_scene
+	_check(dust.mode == Run.Mode.TITLE and dust.ticks == 0 and not dust.hands.visible and not dust.connecting, "menu before gameplay")
+	await _capture("menu")
+	_tap(dust.front.button("play").get_center())
+	_check(dust.front.modes, "game modes")
+	await _capture("modes")
+	_tap(dust.front.button("roam").get_center())
 	var panel: Pad = dust.touch
 	var p := dust.runner
 	_check(dust.mode == Run.Mode.PLAY and panel.visible, "spawn and game controls")
@@ -108,24 +114,25 @@ func _run() -> void:
 	_tap(panel._area(2).get_center())
 	for i in 8:
 		await process_frame
-	if not current_scene is Game:
-		_check(false, "no touch title")
-		return
+	_check(current_scene == dust and dust.mode == Run.Mode.TITLE and not dust.front.modes, "return to main menu")
+	_tap(dust.front.button("play").get_center())
+	_tap(dust.front.button("campaign").get_center())
+	for i in 6:
+		await process_frame
 	var main: Game = current_scene
 	var controls: Pad = main.touch
-	await _capture("menu")
-	_tap(controls._title_button(1).get_center())
-	for i in 3:
-		await physics_frame
 	_check(main.mode == Game.Mode.PLAY, "start campaign")
 	_tap(controls.jump)
 	_check(main.take_command().interact, "campaign use button")
 	await _capture("mission")
 	_tap(controls.pause)
 	_tap(controls._area(2).get_center())
-	_tap(controls._title_button(0).get_center())
 	for i in 7:
 		await process_frame
+	dust = current_scene
+	_check(dust.mode == Run.Mode.TITLE and not dust.front.modes, "campaign returns to menu")
+	_tap(dust.front.button("play").get_center())
+	_tap(dust.front.button("roam").get_center())
 	_check(current_scene is Run and current_scene.mode == Run.Mode.PLAY, "back to Dust II")
 	if not failed:
 		print("PASS: touch controls, multi-finger run and fire, camera, jump, crouch, weapon, pause, map and both scenes")

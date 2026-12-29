@@ -6,6 +6,6 @@ The optional 256-color display uses a lookup texture in `art/ui/palette.png` gen
 
 The Dust II training, bot, duel and team modes use map geometry and 34 textures supplied by the user in `de_dust2-cs-map.zip`. The converted mesh, collision data, baked lighting, floor plan and textures are in `art/dust_ii/`. Dust II images in the documentation show this content. The map and its textures are third-party material. The Dusk Relay source license does not grant redistribution rights for them. The supplied map is included in this repository and in the local test builds.
 
-The Tide and Ember models, Pulse, Scatter, Viper and Pike equipment, first-person arms and the accompanying Blender construction scripts were made for Dusk Relay. The gunshot, footstep and landing samples in `art/effects/` are original generated sound effects edited for this game.
+The Tide and Ember models, Pulse, Scatter, Viper, Pike and DART equipment, first-person arms and the accompanying Blender construction scripts were made for Dusk Relay. The gunshot, footstep and landing samples in `art/effects/` are original generated sound effects edited for this game.
 
 [Godot Engine](https://godotengine.org/license/) is distributed separately. The local macOS development bundle includes a copy of the user's Godot executable. Its credits and third-party notices are generated from the local engine into `Contents/Resources/Licenses`.

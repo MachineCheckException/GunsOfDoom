@@ -18,43 +18,9 @@ func _ready() -> void:
 		if actor.enemy:
 			enemies += 1
 	configure()
-	var args := OS.get_cmdline_user_args()
-	var direct_dust := mobile or "--dust" in args or "--connect" in args or "--bot" in args or "--team" in args
-	if direct_dust and not automated and not get_tree().has_meta("dust_started"):
-		get_tree().set_meta("dust_started", true)
-		get_tree().set_meta("bot_dust", "--bot" in args)
-		get_tree().set_meta("deploy_dust", mobile)
-		hud.hide()
-		set_physics_process(false)
-		switch_scene("res://scenes/dust_run.tscn")
-		return
-	reset(Mode.PLAY if "--play" in args and not get_tree().has_meta("dust_started") else Mode.TITLE)
+	reset()
 
-func title_input(key: int, left: bool, accept: bool, event: InputEvent) -> void:
-	if key == KEY_5 or (left and hud.teams_button.has_point(event.position)):
-		start_teams()
-	elif key == KEY_4 or (left and hud.bot_button.has_point(event.position)):
-		start_bot()
-	elif key == KEY_3 or (left and hud.duel_button.has_point(event.position)):
-		start_dust(true)
-	elif key == KEY_2 or (left and hud.dust_button.has_point(event.position)):
-		start_dust(false)
-	elif accept or left or key in [KEY_1, KEY_SPACE]:
-		reset(Mode.PLAY)
-	elif key == KEY_ESCAPE:
-		_request_exit()
-
-func start_bot() -> void:
-	get_tree().set_meta("bot_dust", true)
-	start_dust(false)
-
-func start_teams() -> void:
-	get_tree().set_meta("teams_dust", true)
-	start_dust(false)
-
-func start_dust(duel: bool) -> void:
-	get_tree().set_meta("deploy_dust", true)
-	get_tree().set_meta("join_dust", duel)
+func return_to_title() -> void:
 	switch_scene("res://scenes/dust_run.tscn")
 
 func play_key(key: int) -> void:
@@ -83,11 +49,7 @@ func reset(next := Mode.PLAY) -> void:
 	refresh_view()
 
 func _physics_process(delta: float) -> void:
-	if mode == Mode.TITLE:
-		seconds += delta
-		station.animate(seconds, delta)
-		refresh_view()
-	elif mode == Mode.PLAY:
+	if mode == Mode.PLAY:
 		step(take_command(), delta)
 
 func step(cmd: Command, delta: float) -> void:
@@ -115,11 +77,7 @@ func step(cmd: Command, delta: float) -> void:
 	refresh_view()
 
 func refresh_view() -> void:
-	if mode == Mode.TITLE:
-		player.camera.global_position = Vector3(9.55, 0.66, 17.35)
-		player.camera.rotation = Vector3(0.06, -PI / 2.0 + 0.17 - sin(seconds * 0.24) * 0.065, 0)
-	else:
-		player.update_camera()
+	player.update_camera()
 	for actor in actors:
 		actor.animate(seconds, player.camera.global_position)
 	fuse_light.visible = not mission.fuse

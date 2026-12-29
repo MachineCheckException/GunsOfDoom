@@ -193,10 +193,10 @@ func _track(actor: Runner, visible: Vector3, delta: float) -> Vector2:
 	return Vector2(atan2(bearing.z, bearing.x), clampf(asin(bearing.y), -1.45, 1.45)) + _error
 
 func _attack(actor: Runner, cmd: Command, distance: float, aim_error: float) -> void:
-	if distance < 4.1 and actor.shotgun and actor.weapon == 1:
+	if distance < 4.1 and actor.has_weapon(2) and actor.weapon == 1:
 		cmd.switch_to = 2
 		_reaction = maxf(0, _reaction) + 0.22
-	elif distance > 6.5 and actor.weapon == 2:
+	elif distance > 6.5 and actor.weapon == 2 and actor.has_weapon(1):
 		cmd.switch_to = 1
 	if _reaction > 0 or _pause > 0 or distance > 25 or aim_error > 0.024:
 		return
@@ -204,7 +204,7 @@ func _attack(actor: Runner, cmd: Command, distance: float, aim_error: float) -> 
 		return
 	cmd.shoot = true
 	if _rounds == 0:
-		_rounds = _rng.randi_range(2, 3) if actor.weapon == 1 else 1
+		_rounds = _rng.randi_range(2, 3) if actor.weapon in [1, Runner.Ballistics.PISTOL] else 1
 	_rounds -= 1
 	if _rounds == 0:
 		_pause = _rng.randf_range(0.64, 0.96)

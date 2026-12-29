@@ -9,6 +9,7 @@ const DOT := Color("ff592e")
 const RADIUS := 0.428
 var _lens := ColorRect.new()
 var _glass := ShaderMaterial.new()
+var dot_color := DOT
 var _meters := 0
 var _spread := 0
 
@@ -64,7 +65,7 @@ func _draw() -> void:
 			draw_line(Vector2(x, -3), Vector2(x, 3), Color(DARK, 0.85), 2.4)
 			draw_line(Vector2(x, -3), Vector2(x, 3), GOLD, 1.0)
 	draw_circle(Vector2.ZERO, 1.85, INK_LINE, true, -1.0, true)
-	draw_circle(Vector2.ZERO, 1.04, DOT, true, -1.0, true)
+	draw_circle(Vector2.ZERO, 1.04, dot_color, true, -1.0, true)
 	var row := roundi(r * 0.65)
 	bar(-41, row - 4, 82, 15, Color(DARK, 0.84))
 	centered(-21, row, "%.1fX" % Guns.ZOOM[3], AQUA)

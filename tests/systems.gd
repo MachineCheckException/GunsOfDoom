@@ -42,9 +42,11 @@ func _physics_process(delta: float) -> bool:
 	var cmd := Command.new()
 	match phase:
 		0:
-			check(game.sound.clips.size() == game.sound.VOICES.size() and game.sound.STEPS.size() == 8 and game.sound.GUNS.size() == 4, "effects bank")
+			check(game.sound.clips.size() == game.sound.VOICES.size() and game.sound.STEPS.size() == 8 and game.sound.GUNS.size() == 5, "effects bank")
 			for key in ["pulse", "burst", "blast", "hit", "hurt", "bolt", "item", "hatch", "switch", "splash", "empty", "charge", "head", "release", "insert", "rack", "latch"]:
 				check(game.sound.clips.has(key), "missing effect " + key)
+			for shot: AudioStreamWAV in game.sound.GUNS:
+				check(shot.get_length() > 0.06, "gunfire sample")
 			for key in game.sound.clips:
 				var clip: AudioStreamWAV = game.sound.clips[key]
 				check(clip.get_length() > 0.06 and clip.data.decode_s16(240) != 0, "PCM " + key)
@@ -52,7 +54,7 @@ func _physics_process(delta: float) -> bool:
 			for actor in game.actors:
 				check(game.station.room_at(actor.position) != null, "object in wall " + actor.name)
 				check(absf(game.station.ground(actor.position) - actor.position.y) < 0.001, "floating " + actor.name)
-			press(KEY_SPACE)
+			check(game.mode == Game.Mode.PLAY, "campaign deploy")
 			press(KEY_M)
 			check(not game.sound.muted, "unmute")
 			press(KEY_2)
@@ -69,9 +71,8 @@ func _physics_process(delta: float) -> bool:
 			game._physics_process(delta)
 			check(player.yaw > 0.045 and player.pitch > 0.02, "mouse motion")
 			press(KEY_ESCAPE)
-			press(KEY_Q)
-			check(game.mode == Game.Mode.TITLE, "return to title")
-			press(KEY_ENTER)
+			check(game.mode == Game.Mode.PAUSE, "campaign pause")
+			press(KEY_R)
 			check(player.cells == 64 and game.combat.shots == 0, "fresh deploy")
 			next()
 		1:

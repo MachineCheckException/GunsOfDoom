@@ -34,8 +34,9 @@ func _frames() -> void:
 			f.body.velocity.y = -31.992
 			f.body.crouched = true
 		f.body.owned_mask = Wire.Ballistics.ALL_WEAPONS
-		f.body.weapon = 1 + (i & 3)
-		f.body.magazines = PackedInt32Array([0, 7, 30, 11])
+		f.body.weapon = 1 + i % Wire.Ballistics.WEAPON_COUNT
+		f.body.magazines = PackedInt32Array([0, 7, 30, 11, 23])
+		f.body.armor = 0 if f.bot else (i % 51)
 		f.body.credits = 145006
 		f.body.cooldown = 42
 		var phase := float(i) / (Wire.TEAM_SLOTS - 1)
@@ -47,7 +48,7 @@ func _frames() -> void:
 		f.deaths = f.kills
 		f.body.hp = 0 if i in [3, 5] else 100 - i
 		f.respawn = 1.857 if f.body.hp == 0 else 0.0
-		f.body.reload_ticks = 83 if f.body.hp > 0 and i % 4 != 2 else 0
+		f.body.reload_ticks = 69 if f.body.hp > 0 and i % 4 != 2 else 0
 	var frame := Frame.encode(7654321, actors, scores)
 	var recovered := Frame.players(frame)
 	_check(frame[0] == Wire.Kind.FRAME and frame.size() < 33 * Wire.TEAM_SLOTS

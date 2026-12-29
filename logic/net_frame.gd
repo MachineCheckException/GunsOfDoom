@@ -5,7 +5,7 @@ const Wire = preload("res://logic/net_wire.gd")
 const Runner = preload("res://logic/runner.gd")
 const HEADER := 6
 const BASE := 15
-const MAX_RECORD := 40
+const MAX_RECORD := 42
 const SCALE := 256.0
 const YAW := 32767.0 / PI
 const PITCH := 32767.0 / (PI * 0.5)
@@ -13,7 +13,7 @@ const PLANAR := 1
 const VERTICAL := 2
 const STATS := 4
 const WIDE_STATS := 8
-const WIDE_LIFE := 16
+const PISTOL := 16
 const SLOT_HIGH := 96
 const TEAMS := 128
 # Leave room for ENet and UDP overhead. Only unusually large rosters, such
@@ -41,9 +41,12 @@ static func encode(tick: int, fighters: Array, scores: Array[int]) -> PackedByte
 		data[i] = ((f.slot & 15) << 4) | int(body.crouched) | (int(body.is_on_floor()) << 1) | (((body.weapon - 1) & 1) << 2) | (int(bot) << 3)
 		data[i + 1] = body.hp | (128 if body.reload_ticks else 0)
 		var flags_at := i + 2
-		# Bits 5–6 extend the slot, bit 7 extends the weapon ID.
+		# Bits 5–6 extend the slot. The sidearm gets its own flag.
 		var flags: int = ((f.slot >> 4) << 5) | (((body.weapon - 1) & 2) << 6)
-		data.encode_u16(i + 3, f.life & 0xffff)
+		if body.weapon == Wire.Ballistics.PISTOL:
+			flags |= PISTOL
+		# Life zero is reserved as the escape for long matches.
+		data.encode_u16(i + 3, f.life if f.life <= 65535 else 0)
 		data.encode_s16(i + 5, roundi(p.x * SCALE))
 		data.encode_s16(i + 7, roundi(p.y * SCALE))
 		data.encode_s16(i + 9, roundi(p.z * SCALE))
@@ -51,13 +54,11 @@ static func encode(tick: int, fighters: Array, scores: Array[int]) -> PackedByte
 		data.encode_s16(i + 13, roundi(body.pitch * PITCH))
 		i += BASE
 		if f.life > 65535:
-			flags |= WIDE_LIFE
-			data.encode_u16(i, f.life >> 16)
-			i += 2
+			data.encode_u32(i, f.life)
+			i += 4
 		if not bot:
 			data.encode_u32(i, f.ack)
-			data.encode_u32(i + 4, body.gear())
-			data.encode_u32(i + 8, body.credits)
+			Wire.write_gear(data, i + 4, body)
 			i += 12
 		if body.reload_ticks:
 			data[i] = body.reload_ticks
@@ -115,6 +116,10 @@ static func players(data: PackedByteArray) -> Array:
 		var slot := (tag >> 4) | ((flags & SLOT_HIGH) >> 1)
 		var bot := bool(tag & 8)
 		var weapon := 1 + ((tag >> 2) & 1) + ((flags >> 6) & 2)
+		if flags & PISTOL:
+			if weapon != 1:
+				return []
+			weapon = Wire.Ballistics.PISTOL
 		var hp := data[i + 1] & 127
 		var reloading := bool(data[i + 1] & 128)
 		if slot >= limit or (seen & (1 << slot)) or (bot and not teams) or hp > 100:
@@ -123,27 +128,29 @@ static func players(data: PackedByteArray) -> Array:
 			return []
 		seen |= 1 << slot
 		# Validate the complete variable tail BEFORE decoding any optional field.
+		var life := data.decode_u16(i + 3)
 		var extra := 0 if bot else 12
-		extra += int(hp == 0 or reloading) + (2 if flags & WIDE_LIFE else 0)
+		extra += int(hp == 0 or reloading) + (4 if life == 0 else 0)
 		extra += (4 if flags & WIDE_STATS else 2 if flags & STATS else 0)
 		extra += (4 if flags & PLANAR else 0) + (2 if flags & VERTICAL else 0)
 		if i + BASE + extra > end:
 			return []
-		var life := data.decode_u16(i + 3)
 		var pos := Vector3(data.decode_s16(i + 5), data.decode_s16(i + 7), data.decode_s16(i + 9)) / SCALE
 		var yaw := data.decode_s16(i + 11) / YAW
 		var pitch := data.decode_s16(i + 13) / PITCH
 		i += BASE
-		if flags & WIDE_LIFE:
-			life |= data.decode_u16(i) << 16
-			i += 2
+		if life == 0:
+			life = data.decode_u32(i)
+			if life <= 65535:
+				return []
+			i += 4
 		var ack := 0
 		var gear := 0
 		var credits := 0
 		if not bot:
 			ack = data.decode_u32(i)
-			gear = data.decode_u32(i + 4)
-			credits = data.decode_u32(i + 8)
+			gear = Wire.read_gear(data, i + 4)
+			credits = Wire.read_credits(data, i + 4)
 			if not Wire.valid_gear(gear, credits, weapon):
 				return []
 			i += 12

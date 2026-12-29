@@ -43,7 +43,7 @@ func _fire_at(weapon: int, height: float, distance := 8.0, hp := 100, low := fal
 	body.ballistics.profile = weapon
 	body.pitch = atan((height - Runner.EYE) / distance)
 	var feet := Vector3.RIGHT * distance
-	enemy.body.reset(feet)
+	enemy.body.position = feet
 	enemy.body.hp = hp
 	enemy.history.record(room.tick, feet, low)
 	shooter.view_tick = room.tick + Wire.VIEW_TICKS
@@ -58,6 +58,7 @@ func _damage() -> void:
 		[1, 1.60, 55, Hit.HEAD], [1, 1.10, 22, Hit.BODY], [1, 0.43, 15, Hit.LEGS],
 		[3, 1.60, 28, Hit.HEAD], [3, 1.10, 14, Hit.BODY], [3, 0.43, 10, Hit.LEGS],
 		[4, 1.60, 100, Hit.HEAD], [4, 1.10, 43, Hit.BODY], [4, 0.43, 30, Hit.LEGS],
+		[5, 1.60, 17, Hit.HEAD], [5, 1.10, 9, Hit.BODY], [5, 0.43, 6, Hit.LEGS],
 	]
 	for sample in cases:
 		var before := body.credits
@@ -89,34 +90,60 @@ func _economy() -> void:
 	var body := shooter.body
 	body.reset_inventory()
 	body.reset(Vector3.ZERO)
+	_check(body.owned_mask == Guns.STARTER_MASK and body.weapon == Guns.PISTOL and body.ammo() == 30, "pistol start")
+	for gun in range(1, Guns.PISTOL):
+		_check(not body.has_weapon(gun) and not room.buy(shooter, Wire.buy(shooter.life, gun)), "no free primary")
 	var buy := Wire.buy(shooter.life, 3)
 	body.credits = 199
 	_check(not room.buy(shooter, buy) and not body.has_weapon(3), "insufficient funds")
 	body.select(3, room._sound)
-	_check(body.weapon == 1 and body.credits == 199, "cannot equip before purchase")
-	body.credits = 550
+	_check(body.weapon == Guns.PISTOL and body.credits == 199, "cannot equip before purchase")
+	body.credits = 675
 	for n in buy.size():
 		_check(not room.buy(shooter, buy.slice(0, n)), "truncated order")
 	_check(not room.buy(shooter, Wire.buy(shooter.life + 1, 3)), "stale order")
 	_check(not room.buy(shooter, Wire.buy(shooter.life, 255)), "unknown gun")
-	_check(room.buy(shooter, buy) and body.credits == 350 and body.has_weapon(3), "server charges exact cost")
+	_check(room.buy(shooter, buy) and body.credits == 475 and body.has_weapon(3), "server charges exact cost")
+	_check(room.buy(shooter, Wire.buy(shooter.life, Guns.HEAVY_SHIELD)) and body.armor == 50, "weapon and heavy shield")
 	_check(not room.buy(shooter, buy) and body.credits == 350, "repeat cannot charge twice")
 	body.select(3, room._sound)
 	body.magazines[2] = 4
 	body.tick_reload(true)
 	room._die(shooter, null)
 	_check(body.reload_ticks == 0 and not room.buy(shooter, Wire.buy(shooter.life, 4)), "death cancels reload and blocks purchase")
+	_check(body.armor == 0 and not body.has_weapon(3) and body.weapon == Guns.PISTOL, "death clears all paid equipment")
 	var stale := Wire.buy(shooter.life, 4)
 	room._start_life(shooter, 0, Vector3.ZERO, 0.0)
-	_check(not room.buy(shooter, stale) and body.has_weapon(3) and body.weapon == 3 and body.ammo() == 30, "new life keeps unlocks and refills")
+	_check(not room.buy(shooter, stale) and body.owned_mask == Guns.STARTER_MASK and body.weapon == Guns.PISTOL and body.ammo() == 30 and body.armor == 0, "respawn only with a fresh pistol")
 	_check(body.credits == 350 and room.buy(shooter, Wire.buy(shooter.life, 4)) and body.credits == 0, "wallet across respawn")
 	body.reset_inventory()
-	_check(body.owned_mask == Guns.STARTER_MASK and body.weapon == 1 and body.credits == 0, "clean handoff")
+	_check(body.owned_mask == Guns.STARTER_MASK and body.weapon == Guns.PISTOL and body.credits == 0, "clean handoff")
+
+func _shields() -> void:
+	var body := enemy.body
+	var light := Wire.buy(enemy.life, Guns.LIGHT_SHIELD)
+	var heavy := Wire.buy(enemy.life, Guns.HEAVY_SHIELD)
+	body.reset_inventory()
+	body.reset(Vector3.RIGHT * 8.0)
+	body.credits = 74
+	_check(not room.buy(enemy, light) and body.armor == 0 and body.credits == 74, "shield is not free")
+	body.credits = 400
+	_check(room.buy(enemy, light) and body.armor == 25 and body.credits == 325, "light shield price")
+	_check(not room.buy(enemy, light) and not room.buy(enemy, Wire.buy(enemy.life + 1, Guns.HEAVY_SHIELD)), "duplicate and stale shield requests")
+	_check(_fire_at(Guns.PISTOL, 1.10) == 0 and body.armor == 16 and hurt[3] == 9 and (hurt[16] >> 3) == Wire.SHIELD_HIT, "absorb pistol hit")
+	_check(_fire_at(Guns.PISTOL, 1.60) == 1 and body.armor == 0 and hurt[3] == 17 and (hurt[16] >> 3) == Wire.SHIELD_BROKEN, "rest of headshot reaches health")
+	_check(room.buy(enemy, heavy) and body.armor == 50 and body.credits == 200, "heavy shield price")
+	_check(not room.buy(enemy, heavy) and not room.buy(enemy, light) and body.credits == 200, "no stacking, downgrade or duplicate charge")
+	_check(_fire_at(4, 1.60) == 50 and body.hp == 50 and body.armor == 0 and hurt[3] == 100, "survive high damage headshot")
+	_check(room.buy(enemy, light) and body.take_hit(13) == 13 and room.buy(enemy, heavy) and body.credits == 0 and body.armor == 50, "replace, never stack")
+	var old := shooter.body.credits
+	_check(_fire_at(4, 1.60, 8.0, 3) == 3 and hurt[3] == 53 and shooter.body.credits == old + 103, "combined damage and kill payout exclude overkill")
+	_check(not room.buy(enemy, light) and body.take_hit(4) == 0 and body.hp == 0, "dead players cannot buy or take extra damage")
 
 func _reloads() -> void:
 	var body := shooter.body
 	body.reset_inventory(true)
-	for weapon in range(1, 5):
+	for weapon in range(1, Guns.WEAPON_COUNT + 1):
 		body.weapon = weapon
 		body.reset(Vector3.ZERO)
 		var total := Guns.reload_duration(weapon)
@@ -142,6 +169,7 @@ func _reloads() -> void:
 			for i in total:
 				body.replay_equipment(weapon, false, false)
 			_check(body.ammo() == 30, "unlimited reserve")
+	body.weapon = 4
 	body.magazines[3] = 6
 	body.tick_reload(true)
 	body.select(1, room._sound)
@@ -155,7 +183,9 @@ func _reloads() -> void:
 
 func _codec() -> void:
 	var body := shooter.body
-	body.credits = 377
+	body.credits = Guns.MAX_CREDITS
+	body.armor = 49
+	body.magazines[Guns.PISTOL - 1] = 19
 	var cmd := Command.new()
 	cmd.reload = true
 	var input := Wire.input_frame(cmd, body, 3)
@@ -169,8 +199,8 @@ func _codec() -> void:
 	var b := Frame.players(packed)
 	_check(a.size() == 1 and b.size() == 1, "decode both records")
 	for state: Dictionary in a + b:
-		_check(state.weapon == 4 and state.gear == body.gear() and state.credits == 377 and state.reload_ticks == 147, "both gear formats")
-	for field in [5 + 49, 5 + 50, 5 + 53, 5 + 57]:
+		_check(state.weapon == 4 and state.gear == body.gear() and state.credits == Guns.MAX_CREDITS and state.reload_ticks == 147, "both gear formats")
+	for field in [5 + 49, 5 + 50, 5 + 52, 5 + 54]:
 		var broken := full.duplicate()
 		broken[field] = 255
 		_check(Wire.players(broken).is_empty(), "reject malformed full inventory")
@@ -201,6 +231,7 @@ func _run() -> void:
 	enemy = room._create_fighter(2)
 	_damage()
 	_economy()
+	_shields()
 	_reloads()
 	_codec()
 	if not failed:

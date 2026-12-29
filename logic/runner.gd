@@ -16,8 +16,7 @@ const WALK := 5.2
 const RUN := 7.6
 const DUCK := 2.45
 var ballistics := Ballistics.new()
-# Match inventory survives a respawn. A replacement controller always starts
-# with a fresh wallet. Free roam uses the same guns with the whole rack open.
+# Credits persist for this connection. Purchases belong to just one life.
 var credits := 0
 var owned_mask := Ballistics.ALL_WEAPONS
 var magazines := PackedInt32Array()
@@ -67,7 +66,7 @@ func _ready() -> void:
 	light.omni_range = 6.3
 
 func reset(spawn: Vector3) -> void:
-	var equipped := weapon if has_weapon(weapon) else 1
+	var equipped := weapon if has_weapon(weapon) else Ballistics.PISTOL
 	ballistics.reset()
 	clear_aim()
 	magazines.fill(Ballistics.MAG_SIZE)
@@ -84,16 +83,35 @@ func reset(spawn: Vector3) -> void:
 	shells = 12
 
 func reset_inventory(free_roam := false) -> void:
-	clear_aim()
 	aim_rules = true
 	credits = 0
-	owned_mask = Ballistics.ALL_WEAPONS if free_roam else Ballistics.STARTER_MASK
-	weapon = 1
-	reload_ticks = 0
+	lose_loadout()
+	if free_roam:
+		owned_mask = Ballistics.ALL_WEAPONS
+		weapon = 1
+		ballistics.profile = weapon
 
-# Four 5-bit magazines, 6-bit trigger cooldown and a 4-bit ownership mask.
+func lose_loadout() -> void:
+	clear_aim()
+	owned_mask = Ballistics.STARTER_MASK
+	weapon = Ballistics.PISTOL
+	armor = 0
+	reload_ticks = 0
+	cooldown = 0
+	swap = 0.0
+	magazines.fill(Ballistics.MAG_SIZE)
+	ballistics.reset()
+	ballistics.profile = weapon
+
+# Five 5-bit magazines, 6-bit trigger cooldown, 5 ownership bits and
+# 6 shield bits. NetWire keeps the remaining 22 bits for the wallet.
+const TIMER_SHIFT := 25
+const OWNED_SHIFT := 31
+const SHIELD_SHIFT := 36
+const GEAR_BITS := 42
+
 func gear() -> int:
-	var packed := (owned_mask << 26) | (cooldown << 20)
+	var packed := (armor << SHIELD_SHIFT) | (owned_mask << OWNED_SHIFT) | (cooldown << TIMER_SHIFT)
 	for i in Ballistics.WEAPON_COUNT:
 		packed |= magazines[i] << (5 * i)
 	return packed
@@ -102,8 +120,9 @@ func restore_gear(state: Dictionary) -> void:
 	var packed: int = state.gear
 	for i in Ballistics.WEAPON_COUNT:
 		magazines[i] = (packed >> (5 * i)) & 31
-	owned_mask = (packed >> 26) & 15
-	cooldown = (packed >> 20) & 63
+	owned_mask = (packed >> OWNED_SHIFT) & Ballistics.ALL_WEAPONS
+	cooldown = (packed >> TIMER_SHIFT) & 63
+	armor = (packed >> SHIELD_SHIFT) & 63
 	weapon = state.weapon
 	reload_ticks = state.reload_ticks
 	credits = state.credits
@@ -111,15 +130,30 @@ func restore_gear(state: Dictionary) -> void:
 func has_weapon(which: int) -> bool:
 	return Ballistics.valid_weapon(which) and bool(owned_mask & (1 << (which - 1)))
 
-func purchase(which: int) -> bool:
-	if hp <= 0 or not Ballistics.valid_weapon(which) or has_weapon(which):
+func purchase(which: int, free := false) -> bool:
+	if hp <= 0 or not Ballistics.valid_item(which) or has_weapon(which):
 		return false
-	var cost := Ballistics.price(which)
-	if credits < cost:
+	var shield := Ballistics.shield_capacity(which)
+	var cost := 0 if free else Ballistics.price(which)
+	if credits < cost or (shield > 0 and armor >= shield):
 		return false
 	credits -= cost
-	owned_mask |= 1 << (which - 1)
+	if shield > 0:
+		armor = shield
+	else:
+		owned_mask |= 1 << (which - 1)
 	return true
+
+# Shield points absorb damage before health. Return only actual damage,
+# including the part spent on the shield, so overkill never earns credits.
+func take_hit(damage: int) -> int:
+	if hp <= 0 or damage <= 0:
+		return 0
+	var blocked := mini(armor, damage)
+	var injury := mini(hp, damage - blocked)
+	armor -= blocked
+	hp -= injury
+	return blocked + injury
 
 func ammo() -> int:
 	return magazines[weapon - 1] if Ballistics.valid_weapon(weapon) and not magazines.is_empty() else 0

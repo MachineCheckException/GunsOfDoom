@@ -97,8 +97,27 @@ func _run() -> void:
 				and clients.all(func(client): return client.generation > 0):
 			break
 	_check(host.teams.humans == TOTAL and host.fighters.size() == 2, "capacity")
+	# Keep the original high shot rate under load. Grant only the cost
+	# on the authoritative host and exercise 62 purchases over ENet.
+	for fighter in host.fighters.values() + host.teams.fighters.values():
+		fighter.body.credits = Server.Ballistics.price(1)
 	for client in clients:
 		_check(client.generation != 0 and client.reason.is_empty(), "first snapshot")
+		_check(client.body.weapon == Server.Ballistics.PISTOL and client.buy_weapon(1), "starter and rifle order")
+	for i in 100:
+		await physics_frame
+		if clients.all(func(client): return client.body.has_weapon(1)):
+			break
+	for client in clients:
+		_check(client.body.has_weapon(1) and client.body.credits == 0, "rifle received")
+		var equip := Command.new()
+		equip.switch_to = 1
+		client.body.run_tick(equip, 1.0 / 70, host._sound)
+		client.submit(equip, client.body)
+	for i in 24:
+		await physics_frame
+	for client in clients:
+		_check(client.body.weapon == 1 and client.body.can_fire(), "rifle ready")
 		client.updates = 0
 		client.payload = 0
 		client.shots = 0

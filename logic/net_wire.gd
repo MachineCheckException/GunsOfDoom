@@ -6,11 +6,11 @@ const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 
 enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
-	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM }
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
-# Both arena modes require per-life gun state and four weapon IDs.
-const REVISION := 6
+# Version 7 adds a fifth gun, shields and purchases that expire on death.
+const REVISION := 7
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
@@ -20,7 +20,11 @@ const STATE_TICKS := 2
 const VIEW_TICKS := 3
 const TEAM_SIZE := 30
 const TEAM_SLOTS := TEAM_SIZE * 2
-const INPUT_BYTES := 21
+const INPUT_BYTES := 22
+const CREDITS_SHIFT := Runner.GEAR_BITS - 32
+const GEAR_HIGH_MASK := (1 << CREDITS_SHIFT) - 1
+const SHIELD_HIT := 1
+const SHIELD_BROKEN := 2
 const PLAYER_BYTES := 58
 const TEAM_STATE_BYTES := 5 + TEAM_SLOTS * PLAYER_BYTES + 8
 const MAX_REDUNDANCY := 3
@@ -65,7 +69,7 @@ static func events(data: PackedByteArray) -> Array[PackedByteArray]:
 		if length < 16 or index + length > data.size():
 			return []
 		if data[index] == Kind.HURT:
-			if length != 17 or data[index + 16] > 6 or (data[index + 16] & 3) == 3:
+			if length != 17 or not valid_hurt(data[index + 3], data[index + 16]):
 				return []
 		elif data[index] == Kind.SHOT:
 			var weapon := data[index + 2]
@@ -104,8 +108,7 @@ static func options() -> PackedByteArray:
 static func supports_packed(data: PackedByteArray) -> bool:
 	return data.size() == 6 and data[0] == Kind.OPTIONS and data[5] == PACKED_REVISION and data.decode_u32(1) == MAGIC
 
-# A separate reliable handshake leaves the 0.7 greeting, compact codecs and
-# record lengths intact. Old hosts ignore AIM and see ordinary controls.
+# Aim remains a separate capability, independent of the snapshot codec.
 static func aim_option() -> PackedByteArray:
 	var data := packet(Kind.AIM, 6)
 	data.encode_u32(1, MAGIC)
@@ -148,14 +151,17 @@ static func endpoints(data: PackedByteArray) -> PackedVector3Array:
 		ends.append(end)
 	return ends
 
-static func hurt(victim: int, attacker: int, amount: int, origin: Vector3, zone := 0, lethal := false) -> PackedByteArray:
+static func hurt(victim: int, attacker: int, amount: int, origin: Vector3, zone := 0, lethal := false, shield := 0) -> PackedByteArray:
 	var data := packet(Kind.HURT, 17)
 	data[1] = victim
 	data[2] = attacker
 	data[3] = amount
 	_put_vector(data, 4, origin)
-	data[16] = zone | (int(lethal) << 2)
+	data[16] = zone | (int(lethal) << 2) | (shield << 3)
 	return data
+
+static func valid_hurt(amount: int, flags: int) -> bool:
+	return amount > 0 and amount <= 100 + Ballistics.MAX_SHIELD and (flags & 3) < 3 and (flags >> 3) <= SHIELD_BROKEN
 
 static func buy(life: int, weapon: int) -> PackedByteArray:
 	var data := packet(Kind.BUY, 6)
@@ -163,11 +169,35 @@ static func buy(life: int, weapon: int) -> PackedByteArray:
 	data[5] = weapon
 	return data
 
+# A shield can break between two snapshots. A receipt still confirms
+# the purchase without letting the client predict points or protection.
+static func receipt(request: PackedByteArray, granted: bool) -> PackedByteArray:
+	var data := packet(Kind.RECEIPT, 7)
+	data.encode_u32(1, request.decode_u32(1))
+	data[5] = request[5]
+	data[6] = int(granted)
+	return data
+
+# Both formats carry the same eight bytes. No signed 64-bit shift is
+# needed for wallets with their high bit set.
+static func write_gear(data: PackedByteArray, offset: int, body: Runner) -> void:
+	var gear := body.gear()
+	data.encode_u32(offset, gear & 0xffffffff)
+	data.encode_u32(offset + 4, (gear >> 32) | (body.credits << CREDITS_SHIFT))
+
+static func read_gear(data: PackedByteArray, offset: int) -> int:
+	return data.decode_u32(offset) | ((data.decode_u32(offset + 4) & GEAR_HIGH_MASK) << 32)
+
+static func read_credits(data: PackedByteArray, offset: int) -> int:
+	return data.decode_u32(offset + 4) >> CREDITS_SHIFT
+
 static func valid_gear(gear: int, credits: int, weapon: int) -> bool:
-	var owned := gear >> 26
-	if owned > Ballistics.ALL_WEAPONS or credits > Ballistics.MAX_CREDITS:
+	if not Ballistics.valid_weapon(weapon) or gear < 0 or credits < 0 or credits > Ballistics.MAX_CREDITS:
 		return false
-	if (owned & Ballistics.STARTER_MASK) != Ballistics.STARTER_MASK or not (owned & (1 << (weapon - 1))):
+	var owned := (gear >> Runner.OWNED_SHIFT) & Ballistics.ALL_WEAPONS
+	if (gear >> Runner.SHIELD_SHIFT) > Ballistics.MAX_SHIELD:
+		return false
+	if not (owned & Ballistics.STARTER_MASK) or not (owned & (1 << (weapon - 1))):
 		return false
 	for i in Ballistics.WEAPON_COUNT:
 		if ((gear >> (5 * i)) & 31) > Ballistics.MAG_SIZE:
@@ -176,7 +206,7 @@ static func valid_gear(gear: int, credits: int, weapon: int) -> bool:
 
 static func input_flags(cmd: Command, body: Runner, allow_aim: bool) -> int:
 	var flags := int(cmd.shoot) | (int(cmd.crouch) << 1) | (int(cmd.jump) << 2) | (int(cmd.sprint) << 3)
-	return flags | ((body.weapon - 1) << 4) | (int(cmd.reload) << 6) | (int(allow_aim and cmd.aim) << 7)
+	return flags | (((body.weapon - 1) & 3) << 4) | (int(cmd.reload) << 6) | (int(allow_aim and cmd.aim) << 7)
 
 static func input_frame(cmd: Command, body: Runner, seen_tick: int, allow_aim := false) -> PackedByteArray:
 	var data := packet(input_flags(cmd, body, allow_aim), INPUT_BYTES)
@@ -186,6 +216,7 @@ static func input_frame(cmd: Command, body: Runner, seen_tick: int, allow_aim :=
 	data.encode_float(9, body.yaw)
 	data.encode_float(13, body.pitch)
 	data.encode_u32(17, seen_tick)
+	data[21] = (body.weapon - 1) >> 2
 	return data
 
 static func inputs(life: int, sequence: int, frames: Array[PackedByteArray]) -> PackedByteArray:
@@ -197,7 +228,12 @@ static func inputs(life: int, sequence: int, frames: Array[PackedByteArray]) -> 
 	return data
 
 static func decode_input(data: PackedByteArray, offset: int, allow_aim := false) -> Command:
+	if offset < 0 or offset + INPUT_BYTES > data.size():
+		return null
 	var flags := data[offset]
+	var weapon := 1 + ((flags >> 4) & 3) + (data[offset + 21] << 2)
+	if not Ballistics.valid_weapon(weapon):
+		return null
 	var move := Vector2(data.decode_float(offset + 1), data.decode_float(offset + 5))
 	var angles := Vector2(data.decode_float(offset + 9), data.decode_float(offset + 13))
 	if (not allow_aim and flags > 127) or not move.is_finite() or not angles.is_finite():
@@ -208,7 +244,7 @@ static func decode_input(data: PackedByteArray, offset: int, allow_aim := false)
 	cmd.move = move.limit_length()
 	# Absolute view and weapon choice survive lost packets and rapid turns.
 	cmd.look = angles
-	cmd.switch_to = 1 + ((flags >> 4) & 3)
+	cmd.switch_to = weapon
 	cmd.reload = bool(flags & 64)
 	cmd.aim = bool(flags & 128)
 	cmd.shoot = bool(flags & 1)
@@ -227,7 +263,7 @@ static func state(tick: int, fighters: Array, scores: Array[int] = []) -> Packed
 		data[i] = fighter.slot
 		data[i + 1] = int(body.crouched) | (int(body.is_on_floor()) << 1) | ((body.weapon - 1) << 2)
 		if teams and fighter.bot:
-			data[i + 1] |= 16
+			data[i + 1] |= 32
 		data[i + 2] = body.hp
 		data.encode_u16(i + 3, mini(fighter.kills, 65535))
 		data.encode_u16(i + 5, mini(fighter.deaths, 65535))
@@ -239,8 +275,7 @@ static func state(tick: int, fighters: Array, scores: Array[int] = []) -> Packed
 		data.encode_float(i + 41, body.yaw)
 		data.encode_float(i + 45, body.pitch)
 		data[i + 49] = body.reload_ticks
-		data.encode_u32(i + 50, body.gear())
-		data.encode_u32(i + 54, body.credits)
+		write_gear(data, i + 50, body)
 		i += PLAYER_BYTES
 	if teams:
 		data.encode_u32(i, scores[0])
@@ -264,14 +299,14 @@ static func players(data: PackedByteArray) -> Array:
 		var pitch := data.decode_float(i + 45)
 		var flags := data[i + 1]
 		var slot := data[i]
-		if slot >= limit or flags > (31 if teams else 15) or data[i + 2] > 100 or not pos.is_finite() or not vel.is_finite():
+		if slot >= limit or flags > (63 if teams else 31) or data[i + 2] > 100 or not pos.is_finite() or not vel.is_finite():
 			return []
 		if not is_finite(yaw) or not is_finite(pitch) or pos.length() > 250 or vel.length() > 100:
 			return []
-		var weapon := 1 + ((flags >> 2) & 3)
+		var weapon := 1 + ((flags >> 2) & 7)
 		var remaining := data[i + 49]
-		var gear := data.decode_u32(i + 50)
-		var credits := data.decode_u32(i + 54)
+		var gear := read_gear(data, i + 50)
+		var credits := read_credits(data, i + 50)
 		if not valid_gear(gear, credits, weapon) or remaining > Ballistics.reload_duration(weapon) or (data[i + 2] == 0 and remaining):
 			return []
 		if seen & (1 << slot):
@@ -279,7 +314,7 @@ static func players(data: PackedByteArray) -> Array:
 		seen |= 1 << slot
 		result.append({
 			"tick": data.decode_u32(1),
-			"slot": slot, "team": side(slot) if teams else -1, "bot": bool(flags & 16),
+			"slot": slot, "team": side(slot) if teams else -1, "bot": bool(flags & 32),
 			"crouched": bool(flags & 1), "grounded": bool(flags & 2),
 			"weapon": weapon, "reload_ticks": remaining, "gear": gear, "credits": credits,
 			"hp": data[i + 2], "kills": data.decode_u16(i + 3),

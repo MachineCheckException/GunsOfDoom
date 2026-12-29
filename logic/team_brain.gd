@@ -43,9 +43,9 @@ class SquadPilot extends Pilot:
 		return point
 
 	func _attack(actor: Runner, cmd: Command, distance: float, aim_error: float) -> void:
-		if distance < 4.4 and actor.shotgun and actor.weapon == 1:
+		if distance < 4.4 and actor.has_weapon(2) and actor.weapon == 1:
 			cmd.switch_to = 2
-		elif distance > 6 and actor.weapon == 2:
+		elif distance > 6 and actor.weapon == 2 and actor.has_weapon(1):
 			cmd.switch_to = 1
 		if cmd.switch_to:
 			_rounds = 0
@@ -61,7 +61,7 @@ class SquadPilot extends Pilot:
 		# Only count an actual shot. An ally crossing the muzzle must not
 		# consume a round or put the bot into a full burst recovery.
 		if _rounds == 0:
-			_rounds = _rng.randi_range(2, Runner.Ballistics.PRECISE_ROUNDS) if actor.weapon == 1 else 1
+			_rounds = _rng.randi_range(2, 3) if actor.weapon in [1, Runner.Ballistics.PISTOL] else 1
 		_rounds -= 1
 		if _rounds == 0:
 			_pause = _rng.randf_range(0.52, 0.76)

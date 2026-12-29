@@ -1,37 +1,18 @@
 extends "res://logic/visor.gd"
 
 const Game = preload("res://logic/game.gd")
-const TeamPanel = preload("res://logic/duel_panel.gd")
-const LOGO := preload("res://art/ui/title.png")
 @onready var game: Game = $"../.."
-var _shade: GradientTexture2D
-var dust_button := Rect2(24, 144, 192, 20)
-var duel_button := Rect2(24, 167, 192, 20)
-var bot_button := Rect2(24, 190, 192, 20)
-var teams_button := Rect2(24, 213, 192, 20)
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_shade = GradientTexture2D.new()
-	_shade.width = 480
-	_shade.height = 270
-	_shade.fill_from = Vector2(0.17, 0.0)
-	_shade.fill_to = Vector2(0.67, 0.036)
-	_shade.gradient = Gradient.new()
-	_shade.gradient.colors = PackedColorArray([Color("091623ed"), Color("09162300")])
 
 func _draw() -> void:
 	if not game.is_node_ready():
 		return
 	if game.mobile:
-		if game.mode == Game.Mode.TITLE:
-			return
 		if game.mode == Game.Mode.MAP:
 			draw_rect(Rect2(Vector2.ZERO, size), Color("08141df4"))
 		draw_set_transform(((size - Vector2(480, 270)) * 0.5).round())
-	if game.mode == Game.Mode.TITLE:
-		_title()
-		return
 	var p := game.player
 	_weapon(p, game.seconds)
 	if p.hurt > 0.025:
@@ -51,27 +32,6 @@ func _draw() -> void:
 		_map(p)
 	elif game.mode != Game.Mode.PLAY:
 		_overlay()
-
-func _title() -> void:
-	draw_texture(_shade, Vector2.ZERO)
-	bar(24, 10, 27, 3, GOLD)
-	label(60, 8, "STATION  /  09")
-	draw_texture(LOGO, Vector2(24, 21))
-	var pulse := 0.078 * sin(game.seconds * 3.0)
-	_choice(121, "ENTER   /   THE SPILLWAY", Color(1.0, GOLD.g + pulse, GOLD.b + pulse))
-	_choice(int(dust_button.position.y), "2       /   DUST II  ROAM", PAPER)
-	_choice(int(duel_button.position.y), "3       /   DEATHMATCH  1V1", AQUA)
-	_choice(int(bot_button.position.y), "4       /   VS BOT  OFFLINE", GOLD)
-	var teams_y := int(teams_button.position.y)
-	_choice(teams_y, "5       /   TEAMS  " + TeamPanel.TEAM_FORMAT, TeamPanel.TEAM_COLORS[1])
-	slant(185, 215, teams_y, 179, 209, teams_y + 19, TeamPanel.TEAM_COLORS[0])
-	bar(24, 237, 186, 27, Color(DARK, 0.78))
-	label(26, 241, "WASD   MOVE     MOUSE   AIM")
-	label(26, 253, "LMB    FIRE     ESC     QUIT", MUTED)
-
-func _choice(y: int, text: String, accent: Color) -> void:
-	slant(24, 215, y, 24, 209, y + 19, accent)
-	label(34, y + 7, text, DARK)
 
 func _instruments(p: Player) -> void:
 	var gc := game.mission.color()

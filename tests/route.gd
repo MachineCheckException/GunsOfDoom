@@ -76,11 +76,9 @@ func _physics_process(delta: float) -> bool:
 		phase += 1
 		match phase:
 			0:
-				if game.mode != Game.Mode.TITLE or game.enemies != 11 or game.station.gates.size() != 4 or game.hud.get_script() == null:
+				if game.mode != Game.Mode.PLAY or game.enemies != 11 or game.station.gates.size() != 4 or game.hud.get_script() == null:
 					fail("scene setup")
-				snap("title")
 			1:
-				key(KEY_ENTER)
 				if game.mode != Game.Mode.PLAY or game.player.hp != 100:
 					fail("deploy")
 				if not game.sight(game.player.eye(), Vector3(13.0, 0.61, 17.5)):

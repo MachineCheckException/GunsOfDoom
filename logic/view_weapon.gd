@@ -1,26 +1,30 @@
 extends Node3D
-## Rigid, camera-relative assemblies from models/arsenal.py and loadout.py.
+## Rigid, camera-relative assemblies from models/arsenal.py, loadout.py and dart.py.
 ## All movement is driven by the gameplay tick so a local pause also freezes the rig.
 const Flash = preload("res://logic/muzzle.gd")
+const Ballistics = preload("res://logic/ballistics.gd")
 const PULSE := preload("res://art/arsenal/pulse.glb")
 const SCATTER := preload("res://art/arsenal/scatter.glb")
 const VIPER := preload("res://art/arsenal/viper.glb")
 const PIKE := preload("res://art/arsenal/pike.glb")
-const GUNS := [PULSE, SCATTER, VIPER, PIKE]
+const DART := preload("res://art/arsenal/dart.glb")
+const GUNS := [PULSE, SCATTER, VIPER, PIKE, DART]
 const MUZZLES := [Vector3(0, 0.002, -0.665), Vector3(0, 0.009, -0.665),
-	Vector3(0, 0.002, -0.448), Vector3(0, 0.005, -0.955)]
+	Vector3(0, 0.002, -0.448), Vector3(0, 0.005, -0.955), Vector3(0, 0.014, -0.191)]
 # Camera-space rests for each sight. Viper's eye line passes through the
 # hood, while Pike's eyepiece is centred just before the scope takes over.
 const SIGHT_RESTS := [Vector3(0, -0.101, -0.390), Vector3(0, -0.101, -0.371),
-	Vector3(0, -0.077, -0.322), Vector3(0, -0.099, -0.235)]
-const SIGHT_PITCH := [0.014, 0.010, -0.044, 0.0]
-const SCOPE_IN := preload("res://logic/ballistics.gd").SCOPE_IN
+	Vector3(0, -0.077, -0.322), Vector3(0, -0.099, -0.235), Vector3(0, -0.075, -0.315)]
+const SIGHT_PITCH := [0.014, 0.010, -0.044, 0.0, 0.025]
+const SCOPE_IN := Ballistics.SCOPE_IN
 const MAG_GRIPS := [Vector3(0, -0.119, -0.143), Vector3(0, -0.085, -0.115),
-	Vector3(0, -0.127, -0.142), Vector3(0, -0.103, -0.147)]
+	Vector3(0, -0.127, -0.142), Vector3(0, -0.103, -0.147), Vector3(0, -0.168, 0.046)]
 const HAND_STOP := Vector3(0, -0.062, -0.304)
+const PISTOL_GRIP := Vector3(0.009, -0.103, -0.014)
+const PISTOL_WRIST := Vector3(0.26, 0.018, 0.07)
 const BOLT_GRIPS := [Vector3(-0.083, 0.010, 0.079), HAND_STOP,
-	Vector3(-0.097, 0.010, -0.102), Vector3(-0.122, -0.015, -0.050)]
-const BOLT_TRAVEL := [0.072, 0.097, 0.081, 0.111]
+	Vector3(-0.097, 0.010, -0.102), Vector3(-0.122, -0.015, -0.050), Vector3(-0.034, 0.018, 0.034)]
+const BOLT_TRAVEL := [0.072, 0.097, 0.081, 0.111, 0.052]
 const GRIP := preload("res://art/arsenal/grip.glb")
 const PAINT := preload("res://shaders/view_weapon.gdshader")
 
@@ -47,6 +51,14 @@ var _eject_at := -1.0
 var _port := Transform3D.IDENTITY
 var _carry := Vector3.ZERO
 var _ejecting := false
+var _dart_shot := -1.0
+var _brass: Array[Brass] = []
+var _round := 0
+
+class Brass extends MeshInstance3D:
+	var born := -1.0
+	var port: Transform3D
+	var flight: Vector3
 
 func _ready() -> void:
 	_rig = Node3D.new()
@@ -79,6 +91,17 @@ func _ready() -> void:
 		spent.top_level = true
 		_cases.append(spent)
 		_loading.append(_prop(shell))
+	# Two short flights can overlap at the sidearm's fastest cadence.
+	var brass := _casing_mesh(true)
+	for i in 2:
+		var spent := Brass.new()
+		spent.mesh = brass
+		spent.material_override = _steel
+		spent.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		spent.top_level = true
+		spent.hide()
+		_rig.add_child(spent)
+		_brass.append(spent)
 
 func _prop(geometry: Mesh) -> MeshInstance3D:
 	var part := MeshInstance3D.new()
@@ -157,6 +180,7 @@ func muzzle_position() -> Vector3:
 
 func _select(id: int) -> void:
 	_reset_action()
+	_dart_shot = -1.0
 	_shown = id
 	for i in _weapons.size():
 		_weapons[i].visible = i + 1 == id
@@ -191,6 +215,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	if _shown != runner.weapon and (_shown == 0 or swap < 0.5):
 		_select(runner.weapon)
 	var twin := _shown == 2
+	var pistol := _shown == Ballistics.PISTOL
 	var progress := 0.0
 	if _shown == runner.weapon and runner.get("reload_ticks"):
 		progress = runner.reload_progress()
@@ -207,8 +232,11 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	if twin and runner.cooldown > 12 and runner.cooldown < 36 and swap <= 0.0 and progress <= 0.0:
 		stroke = pow(sin((36.0 - runner.cooldown) * PI / 24.0), 1.55)
 	_pump.position.z = stroke * 0.097
-	_support.position.z = _pump.position.z
-	_support.position.x = -0.008 if twin else 0.0
+	if pistol:
+		_support.transform = _pivot(HAND_STOP, PISTOL_GRIP, PISTOL_WRIST)
+	else:
+		_support.position.z = _pump.position.z
+		_support.position.x = -0.008 if twin else 0.0
 	position = Vector3(0.211, -0.197, -0.444)
 	position.x += sin(bob) * gait * 0.017 - lean * 0.018 + lower * 0.035
 	position.y += lift * 0.0026 - (1.0 - cos(bob * 2.0)) * gait * 0.0065
@@ -222,6 +250,9 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		position += Vector3(-0.014, -0.010, 0.040)
 	elif _shown == 4:
 		position += Vector3(0.016, -0.022, -0.027)
+	elif pistol:
+		position += Vector3(-0.066, 0.087, 0.064)
+		rotation += Vector3(0.019 + 0.088 * kick, 0.064, -0.044)
 	var blend = runner.get("aim_blend")
 	var aim := clampf(float(blend), 0.0, 1.0) if blend != null else 0.0
 	# The owner controls visibility on death. Hide only the meshes so the
@@ -229,9 +260,20 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	_rig.visible = _shown != 4 or aim < SCOPE_IN
 	if aim > 0.0:
 		_sight(aim, kick, stroke)
+	if pistol and runner.muzzle >= 0.99 and _light < 0.99:
+		_dart_shot = seconds
+		_eject_brass(seconds, runner.velocity)
 	if progress > 0.0:
 		_reload(progress)
-	elif _shown >= 3:
+	if pistol:
+		var age := seconds - _dart_shot
+		if age < 0.0 or age > 0.103:
+			_dart_shot = -1.0
+		# The final shot starts an automatic reload on the very next tick.
+		# Finish its opening stroke even while the support hand is moving.
+		var rack := _bolt.position.z if progress > 0.0 else 0.0
+		_bolt.position.z = maxf(rack, slide_travel(age))
+	elif _shown >= 3 and progress <= 0.0:
 		# The slide rides back with the shot and springs home before the
 		# next round. The long receiver has a heavier, slower return.
 		_bolt.position.z = kick * (0.028 if _shown == 3 else 0.049)
@@ -240,7 +282,15 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		_ejecting = false
 	if _eject_at >= 0.0:
 		_eject_cases(seconds, runner.velocity)
+	for spent in _brass:
+		if spent.born >= 0.0:
+			_fly_brass(spent, seconds)
 	_flash(runner.muzzle, twin, seconds, aim)
+
+static func slide_travel(age: float) -> float:
+	# The slide clears the chamber in two 70 Hz ticks and returns under spring force.
+	var stroke := smoothstep(-0.012, 0.026, age) * (1.0 - smoothstep(0.032, 0.103, age))
+	return BOLT_TRAVEL[Ballistics.PISTOL - 1] * stroke
 
 func _sight(aim: float, kick: float, stroke: float) -> void:
 	var t := aim
@@ -274,6 +324,8 @@ static func departing_cell(id: int, t: float) -> Transform3D:
 	var released := smoothstep(0.18, 0.285, t)
 	var drop := clampf((t - 0.285) / 0.17, 0, 1)
 	var shift := Vector3(-0.027, -0.164, -0.033 if id != 4 else -0.006) * released
+	if id == Ballistics.PISTOL:
+		shift = Vector3(0, -0.164, 0.041) * released
 	shift += Vector3(-0.148 * drop, -0.18 * drop - 0.42 * drop * drop, 0.07 * drop)
 	return _pivot(anchor, anchor + shift, Vector3(1.7, -0.63, -1.32) * drop)
 
@@ -283,6 +335,8 @@ static func arriving_cell(id: int, t: float) -> Transform3D:
 	var seat := 1.0 - smoothstep(0.54, 0.60, t)
 	var shift := Vector3(-0.15, -0.33, 0.079) * reach
 	shift += Vector3(0, -0.115, -0.022 if id != 4 else -0.005) * seat
+	if id == Ballistics.PISTOL:
+		shift = Vector3(-0.180, -0.211, 0.017) * reach + Vector3(0, -0.137, 0.034) * seat
 	return _pivot(anchor, anchor + shift, Vector3(0.23, -0.14, 0.17) * reach)
 
 func _reload(t: float) -> void:
@@ -295,12 +349,21 @@ func _reload(t: float) -> void:
 	var rack := pull(t)
 	var twirl := sin(PI * smoothstep(0.18, 0.63, t))
 	position += Vector3(0.042, 0.107, -0.091) * lift
+	if _shown == Ballistics.PISTOL:
+		# Expose the magazine well, then lower the slide under the sight
+		# line so the support arm doesn't sweep across the target.
+		var level := smoothstep(0.60, 0.725, t) * (1.0 - smoothstep(0.816, 0.978, t))
+		position += Vector3(-0.004, 0.051, -0.080) * lift + Vector3(0.017, -0.107, -0.020) * level
+		rotation += Vector3(0.045, 0.125, -0.135) * lift
+		rotation.z += 0.25 * level
 	position += Vector3(0.009, 0.015, -0.009) * seat + Vector3(0.012, -0.012, 0.031) * rack
 	rotation += Vector3(0.063, 0.345, -0.62) * lift
 	rotation += Vector3(-0.072, -0.091, -0.115) * twirl + Vector3(0.042, 0, 0.063) * seat
 	rotation += Vector3(-0.039, 0.062, 0.092) * rack
 	var anchor: Vector3 = MAG_GRIPS[index]
 	var home := HAND_STOP + Vector3.LEFT * (0.008 if _shown == 2 else 0.0)
+	if _shown == Ballistics.PISTOL:
+		home = PISTOL_GRIP
 	var target := anchor
 	var tilt := Vector3(0.93, 0.025, 0.08)
 	if _shown == 2:
@@ -344,8 +407,34 @@ func _reload(t: float) -> void:
 	grip += Vector3(-0.052, -0.042, 0) * sin(PI * reach)
 	grip += Vector3(-0.079, -0.013, 0) * (sin(PI * latch) + sin(PI * back))
 	var action := Vector3.ZERO if _shown == 2 else Vector3(0.82, -0.04, 0.16)
-	var angles := (tilt * reach).lerp(action, latch) * (1.0 - back)
+	if _shown == Ballistics.PISTOL:
+		action = Vector3(0.96, -0.05, 0.68)
+	var rest := PISTOL_WRIST if _shown == Ballistics.PISTOL else Vector3.ZERO
+	var angles := rest.lerp(tilt, reach).lerp(action, latch).lerp(rest, back)
 	_support.transform = _pivot(HAND_STOP, grip, angles)
+
+func _eject_brass(seconds: float, velocity: Vector3) -> void:
+	var spent := _brass[_round]
+	_round = (_round + 1) % _brass.size()
+	spent.born = seconds + 0.019
+	spent.port = global_transform.translated_local(Vector3(0.028, 0.025, -0.042))
+	spent.flight = velocity + global_basis * Vector3(1.41, 1.08 + 0.16 * _round, -0.27)
+
+func _fly_brass(spent: Brass, seconds: float) -> void:
+	var t := seconds - spent.born
+	if t < 0.0:
+		if t < -0.020:
+			spent.born = -1.0 # New match clock.
+		spent.hide()
+		return
+	var point := spent.port.origin + spent.flight * t + Vector3.DOWN * (4.905 * t * t)
+	if t > 0.39 or get_parent_node_3d().to_local(point).z > -0.20:
+		spent.hide()
+		spent.born = -1.0
+		return
+	var spin := Basis.from_euler(Vector3(32.0 * t, -28.0 * t, 14.0 * t))
+	spent.global_transform = Transform3D(spent.port.basis * spin, point)
+	spent.show()
 
 func _eject_cases(seconds: float, velocity: Vector3) -> void:
 	# Two pooled meshes fly independently of the camera as the fore-end cycles.
@@ -390,14 +479,20 @@ func _flash(power: float, twin: bool, seconds: float, aim: float) -> void:
 		if jet.visible:
 			jet.rotation.z = seconds * 27.1 + i * 0.7
 			var size := (0.21 + power * 0.64) * (0.83 if twin else 1.0)
+			if _shown == Ballistics.PISTOL:
+				size *= 0.56
 			jet.scale = Vector3.ONE * size * lerpf(1.0, 0.65, aim)
 
-func _casing_mesh() -> ArrayMesh:
+func _casing_mesh(pistol := false) -> ArrayMesh:
 	# Hollow lacquered case, brass rim and darkened primer.
 	var rings := [Vector2(0, -0.033), Vector2(0.011, -0.033), Vector2(0.012, -0.031),
 		Vector2(0.012, 0.019), Vector2(0.013, 0.020), Vector2(0.013, 0.031),
 		Vector2(0.014, 0.031), Vector2(0.014, 0.034), Vector2(0.005, 0.034), Vector2(0, 0.034)]
 	var paint := ["311919", "bc4720", "db4717", "a24f14", "edab50", "fbd88c", "be7c2d", "d59839", "5a4122"]
+	if pistol:
+		for i in rings.size():
+			rings[i] *= Vector2(0.51, 0.41)
+		paint = ["503623", "e8ac4c", "e7ad4a", "bf7e35", "ffd780", "ebae60", "bd7938", "ffd780", "815536"]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for r in range(rings.size() - 1):

@@ -111,10 +111,12 @@ func _poll() -> void:
 				elif teams.fighters.has(id):
 					teams._inputs(teams.fighters[id], data)
 			Wire.Kind.BUY:
-				if fighters.has(id):
-					buy(fighters[id], data)
-				elif teams.fighters.has(id):
-					teams.buy(teams.fighters[id], data)
+				if data.size() != 6 or not Wire.Ballistics.valid_item(data[5]):
+					continue
+				var room: Node = teams if teams.fighters.has(id) else self
+				if room.fighters.has(id):
+					var granted: bool = room.buy(room.fighters[id], data)
+					Wire.send(_peer, id, Wire.receipt(data, granted))
 			Wire.Kind.LEAVE:
 				if fighters.has(id) or teams.fighters.has(id) or _pending.has(id):
 					_drop(id)

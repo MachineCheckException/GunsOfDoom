@@ -29,7 +29,7 @@ func _models() -> void:
 	_check(Hands._pulse_parts[1].surface_get_array_index_len(0) == 564 * 3 and
 		Hands._pulse_parts[2].surface_get_array_index_len(0) == 216 * 3, "pulse cell and lug isolated")
 	pulse.free()
-	for id in [3, 4]:
+	for id in [3, 4, Ballistics.PISTOL]:
 		var gun := hands._weapons[id - 1]
 		var frame := gun.find_child("*Frame", true, false) as MeshInstance3D
 		var cell := gun.find_child("*Magazine", true, false) as MeshInstance3D
@@ -37,11 +37,44 @@ func _models() -> void:
 		_check(frame and cell and bolt, "rigid assemblies")
 		var bounds := frame.mesh.get_aabb()
 		_check(absf(bounds.position.z - Hands.MUZZLES[id - 1].z) < 0.004, "flash aligned to barrel")
-		_check(bounds.size.z < 0.68 if id == 3 else bounds.size.z > 1.15 and bounds.end.y > 0.15,
-			"compact receiver or long optic")
+		if id == Ballistics.PISTOL:
+			_check(bounds.size.z < 0.28 and cell.mesh.get_aabb().get_center().z > 0.0, "grip magazine")
+		else:
+			_check(bounds.size.z < 0.68 if id == 3 else bounds.size.z > 1.15 and bounds.end.y > 0.15,
+				"compact receiver or long optic")
 		for part in [frame, cell, bolt]:
 			_check(part.mesh.get_surface_count() == 1 and part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] != null,
 				"single painted surface per part")
+
+func _pistol() -> void:
+	player.weapon = Ballistics.PISTOL
+	hands.pose(player, 0.0, 0)
+	var wrist := hands._support.transform * Hands.HAND_STOP
+	_check(wrist.is_equal_approx(Hands.PISTOL_GRIP), "support hand on grip")
+	var cadence := Ballistics.cooldown_ticks(player.weapon) / float(Wire.HZ)
+	for shot in 2:
+		var start := cadence * shot
+		player.muzzle = 1.0
+		hands.pose(player, start, 0)
+		_check(hands._bursts[0].visible and hands._bursts[0].scale.x < 0.5, "short pistol flash")
+		player.muzzle = 0.0
+		if shot == 1:
+			# Auto-reload must not cancel the final casing or slam the slide shut.
+			player.reload_ticks = Ballistics.reload_duration(player.weapon) - 2
+		hands.pose(player, start + 0.030, 0)
+		var spent := hands._brass[shot]
+		_check(spent.visible and hands._bolt.position.z > 0.050, "ejection at full slide travel")
+		var shell := spent.global_transform
+		player.camera.position.x += 0.01
+		hands.pose(player, start + 0.030, 0)
+		_check(shell.is_equal_approx(spent.global_transform), "case independent of camera")
+		player.camera.position.x -= 0.01
+		hands.pose(player, start + 0.12, 0)
+		_check(is_zero_approx(hands._bolt.position.z), "spring return before next shot")
+	player.reload_ticks = 0
+	_check(hands._brass[0].visible and hands._brass[1].visible, "overlapping ejections")
+	hands.pose(player, 1.0, 0)
+	_check(not hands._brass[0].visible and not hands._brass[1].visible, "spent cases retired")
 
 func _cycle(id: int) -> void:
 	player.weapon = id
@@ -86,7 +119,7 @@ func _cycle(id: int) -> void:
 	_check(not hands._reloading and player.reload_ticks == 0 and player.ammo() == Ballistics.MAG_SIZE, "ready")
 	player.reload_ticks = total / 2
 	hands.pose(player, 0.0, 0, 0)
-	player.select(id % 4 + 1, null)
+	player.select(id % Ballistics.WEAPON_COUNT + 1, null)
 	hands.pose(player, 0.0, 0, 0)
 	_check(not hands._spare.visible and not hands._loading[0].visible and not hands._reloading, "cancel by swap")
 
@@ -99,7 +132,7 @@ func _remote() -> void:
 		"position": Vector3.ZERO, "velocity": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0}
 	for depth in [6.0, 55.0, 6.0]:
 		state.position = player.camera.to_global(Vector3(0, -1.6, -depth))
-		for id in [1, 2, 3, 4, 1]:
+		for id in [Ballistics.PISTOL, 1, 2, 3, 4, Ballistics.PISTOL, 1]:
 			state.weapon = id
 			state.tick += 2
 			state.life += 1
@@ -107,6 +140,10 @@ func _remote() -> void:
 			actor.sync(state, 0)
 			_check(actor._compact == (depth > 20.0), "LOD selection")
 			_check(actor.weapon == id and actor._guns[id - 1].visible, "remote weapon")
+			var pistol: bool = id == Ballistics.PISTOL
+			var offset := actor._rack.position - actor._rack_home
+			_check(offset.is_equal_approx(Rival.Distant.PISTOL_OFFSET if pistol else Vector3.ZERO),
+				"remote grip offset")
 			_check(actor._rack.to_local(actor.muzzle_position()).is_equal_approx(Hands.MUZZLES[id - 1]),
 				"remote muzzle")
 			for i in actor._guns.size():
@@ -122,12 +159,17 @@ func _remote() -> void:
 			else:
 				var action := actor._pump if id == 2 else actor._bolt
 				_check(action.position.z > 0.05, "remote action")
+				_check((actor._arm.mesh != actor._rifle_arms) == pistol, "two-handed grip selection")
 			state.erase("reload_ticks")
 			state.tick += 2
 			actor.sync(state, 0)
 			for i in 12:
 				actor._process(1.0 / Wire.HZ)
 			_check(is_zero_approx(actor._arm.rotation.z), "no stale reload")
+			if pistol:
+				actor.fire()
+				actor._process(2.0 / Wire.HZ)
+				_check(actor._flash.visible and (actor._compact or actor._bolt.position.z > 0.05), "pistol fire")
 	actor.free()
 
 func _drive() -> void:
@@ -140,10 +182,11 @@ func _drive() -> void:
 	hands = Hands.new()
 	player.camera.add_child(hands)
 	_models()
+	_pistol()
 	for id in range(1, Ballistics.WEAPON_COUNT + 1):
 		_cycle(id)
 	_remote()
 	await process_frame
 	if not failed:
-		print("PASS: Pulse, Scatter, Viper, Pike rigs, animated reload phases, cancellation, muzzle alignment and remote LOD")
+		print("PASS: five weapon rigs, animated reload phases, cancellation, muzzle alignment and remote LOD")
 	quit(1 if failed else 0)

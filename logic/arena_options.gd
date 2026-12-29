@@ -1,0 +1,134 @@
+extends RefCounted
+## Local choices only. Match rules and inventory never come from this file.
+const FILE := "user://arena_options.cfg"
+const TOGGLE := ["OFF", "ON"]
+const LOOK := ["НИЗКАЯ", "ОБЫЧНАЯ", "ВЫСОКАЯ", "МАКС"]
+const SPEED := [0.72, 1.0, 1.35, 1.7]
+const ZOOM_SPEED := [0.50, 0.65, 0.80, 0.90, 1.0, 1.15, 1.30, 1.50]
+const FRAME_LIMIT := [30, 45, 60, 90, 120, 144, 0]
+const SCALE := [0.60, 0.70, 0.80, 0.90, 1.0]
+const LEVEL := [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+const TINT := [Color("ffad43"), Color("58f3e5"), Color("ceff59"), Color("fff0cf")]
+const OPACITY := [0.4, 0.55, 0.7, 0.85, 1.0]
+# Each value is an index. A malformed entry cannot disable the other options.
+const CHOICES := {
+	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
+	"fps": FRAME_LIMIT, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
+	"sound": TOGGLE, "gun": LEVEL, "step": LEVEL, "effects": LEVEL,
+	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
+}
+const DEFAULTS := {
+	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
+	"fps": 2, "scale": 4, "palette": 0, "fullscreen": 0, "opacity": 4,
+	"sound": 1, "gun": 5, "step": 5, "effects": 5,
+	"damage": 1, "threat": 1, "stats": 0, "dot": 0
+}
+var values := DEFAULTS.duplicate()
+var mobile := false
+var _config := ConfigFile.new()
+var _path := ""
+var _base_sensitivity := 0.0025
+
+func read(path: String, on_phone: bool) -> void:
+	mobile = on_phone
+	_path = path
+	values = DEFAULTS.duplicate()
+	if not mobile:
+		values.fps = FRAME_LIMIT.size() - 1
+	_config.clear()
+	if path.is_empty() or _config.load(path) != OK:
+		return
+	for key: String in values:
+		var value: Variant = _config.get_value("arena", key, values[key])
+		if value is int and value >= 0 and value < CHOICES[key].size():
+			values[key] = value
+
+func bind(game) -> void:
+	var local: bool = not game.automated and DisplayServer.get_name() != "headless"
+	read(FILE if local else "", game.mobile)
+	_base_sensitivity = game.sensitivity
+	var args := OS.get_cmdline_user_args()
+	# Keep explicit launch flags and the existing campaign audio toggle.
+	values.touch = game.touch.look_index()
+	if "--mute" in args or game.automated or game.get_tree().has_meta("muted"):
+		values.sound = int(not game.sound.muted)
+	if "--indexed" in args or game.get_tree().has_meta("indexed"):
+		values.palette = int(game.indexed)
+	if "--fullscreen" in args:
+		values.fullscreen = 1
+	elif not _config.has_section_key("arena", "fullscreen"):
+		values.fullscreen = int(DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN) if local else 0
+	if "--sensitivity" in args:
+		values.mouse = 1
+	for key: String in values:
+		if key != "touch":
+			apply(game, key)
+
+func rows(tab: int) -> Array:
+	match tab:
+		0: return ["restore", "touch" if mobile else "mouse", "ads", "invert"]
+		1: return ["damage", "threat", "dot", "stats"]
+		2: return ["fps", "scale", "palette", "opacity" if mobile else "fullscreen"]
+		_: return ["sound", "gun", "step", "effects"]
+
+func display(key: String) -> String:
+	var choice: Variant = CHOICES[key][values[key]]
+	if key == "fps":
+		return str(choice) if choice else "БЕЗ ЛИМ"
+	if choice is float:
+		return "%d%%" % roundi(choice * 100.0)
+	return str(choice)
+
+func change(game, key: String, index: int) -> bool:
+	if not CHOICES.has(key) or index < 0 or index >= CHOICES[key].size():
+		return false
+	values[key] = index
+	apply(game, key)
+	# The touch controller stores its look speed together with its layout.
+	if _path.is_empty() or key == "touch":
+		return true
+	_config.set_value("arena", key, index)
+	return _config.save(_path) == OK
+
+func reset_page(game, page: int) -> bool:
+	var saved := true
+	for key: String in rows(page):
+		var value: int = FRAME_LIMIT.size() - 1 if key == "fps" and not mobile else DEFAULTS[key]
+		saved = change(game, key, value) and saved
+	return saved
+
+func apply(game, key: String) -> void:
+	var value: int = values[key]
+	var enabled := value != 0
+	var local: bool = not game.automated and DisplayServer.get_name() != "headless"
+	match key:
+		"restore": game.restore_aim = enabled
+		"touch": game.touch.set_look_index(value)
+		"mouse": game.sensitivity = _base_sensitivity * SPEED[value]
+		"ads": game.ads_sensitivity = ZOOM_SPEED[value]
+		"invert": game.invert_y = enabled
+		"damage": game.show_damage = enabled
+		"threat": game.show_direction = enabled
+		"dot": game.hud.sight_color(TINT[value], value == 0)
+		"stats":
+			if game.hud.stats_enabled != enabled:
+				game.hud.toggle_stats()
+		"palette":
+			game.indexed = enabled
+			game.palette.visible = enabled
+		"fps":
+			if local:
+				Engine.max_fps = FRAME_LIMIT[value]
+		"scale":
+			if local:
+				game.get_viewport().scaling_3d_scale = SCALE[value]
+		"opacity":
+			if mobile and game.mode == game.Mode.PLAY:
+				game.touch.modulate.a = OPACITY[value]
+		"fullscreen":
+			if local and not mobile and (DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN) != enabled:
+				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if enabled else DisplayServer.WINDOW_MODE_WINDOWED)
+		"sound": game.sound.muted = not enabled
+		"gun": game.sound.gun_level = LEVEL[value]
+		"step": game.sound.step_level = LEVEL[value]
+		"effects": game.sound.effect_level = LEVEL[value]

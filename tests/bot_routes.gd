@@ -67,6 +67,16 @@ func _exposed() -> bool:
 func _duel(start: int, end: int, delta: float, moving := false) -> void:
 	brain.reset()
 	brain._rng.seed = 1101 + start * 100 + end
+	actor.reset_inventory()
+	if start == end:
+		# This encounter specifically checks the switch to a purchased
+		# shotgun when the opponent crosses the bot's path.
+		actor.credits = Ballistics.price(1) + Ballistics.price(2)
+		if not actor.purchase(1) or not actor.purchase(2):
+			printerr("FAIL bot loadout fixture")
+			failures += 1
+			return
+		actor.select(1, sound)
 	actor.reset(Spawns.feet(start))
 	actor.yaw = Spawns.POINTS[start].w
 	target.reset(Spawns.feet(end))

@@ -3,7 +3,6 @@ extends SceneTree
 ## a high client slot, a human teammate and one dead teammate.
 const Wire = preload("res://logic/net_wire.gd")
 const Run = preload("res://logic/dust_run.gd")
-const Game = preload("res://logic/game.gd")
 const TeamPanel = preload("res://logic/duel_panel.gd")
 
 var mobile := false
@@ -18,7 +17,6 @@ func _initialize() -> void:
 		captures = ProjectSettings.globalize_path(args[args.find("--photos") + 1])
 		DirAccess.make_dir_recursive_absolute(captures)
 	set_meta("dust_started", true)
-	set_meta("dust_autojoined", true)
 	_test.call_deferred()
 
 func _check(ok: bool, why: String) -> void:
@@ -61,31 +59,18 @@ func _select() -> void:
 	# Keep the real panel and input dispatch but intercept its requests.
 	for connection in panel.team_requested.get_connections():
 		panel.team_requested.disconnect(connection.callable)
-	for connection in panel.requested.get_connections():
-		panel.requested.disconnect(connection.callable)
-	panel.team_requested.connect(func(host, side): selections.append([host, side]))
-	panel.requested.connect(func(host): selections.append([host, -1]))
+	panel.team_requested.connect(func(side): selections.append(side))
 	var center := (panel.size * 0.5).round()
-	var buttons := [TeamPanel.RED, TeamPanel.YELLOW, TeamPanel.BACK, TeamPanel.CLEAR]
-	for i in TeamPanel.KEYS.size():
-		buttons.append(panel._key_rect(i))
-	_layout(buttons, TeamPanel.CARD)
-	_tap(run, center + TeamPanel.CLEAR.get_center())
-	_tap(run, center + TeamPanel.RED.get_center())
-	_check(selections.is_empty(), "empty IP accepted")
-	for ch in "127.0.0.1":
-		_tap(run, center + panel._key_rect(TeamPanel.KEYS.find(ch)).get_center())
+	_layout([TeamPanel.RED, TeamPanel.YELLOW, TeamPanel.BACK], TeamPanel.CARD)
 	_key(run, KEY_ENTER)
 	_check(selections.is_empty(), "Enter picked a team without a color selection")
 	for team in 2:
 		_tap(run, center + panel.team_button(team).get_center())
-	_check(selections == [["127.0.0.1", 0], ["127.0.0.1", 1]], "team routing")
+	_check(selections == [0, 1], "team only without address entry")
 	_tap(run, center + TeamPanel.BACK.get_center())
-	_check(run.mode == Run.Mode.PAUSE, "back to pause")
-	run.open_match_panel()
-	_tap(run, center + TeamPanel.JOIN.get_center())
-	_check(not panel.teams and selections.back() == [run.server_address, -1], "duel routing")
+	_check(run.mode == Run.Mode.TITLE and run.front.modes, "back to mode selection")
 	run.navigate_back()
+	_check(run.mode == Run.Mode.TITLE and not run.front.modes, "back to home")
 
 func _pause_entry() -> void:
 	for state in ["solo", "connecting", "duel", "bot", "teams"]:
@@ -97,7 +82,7 @@ func _pause_entry() -> void:
 		run.change_mode(Run.Mode.PAUSE)
 		if mobile:
 			var pad = run.touch
-			var buttons := [pad._area(0), pad._area(1), pad._area(2), pad._area(5), pad._option(0), pad._option(1)]
+			var buttons := [pad._area(0), pad._area(1), pad._area(2), pad._area(5), pad.settings_button()]
 			if not run.bot_mode:
 				buttons.append(pad._area(4))
 			if state == "solo":
@@ -110,7 +95,7 @@ func _pause_entry() -> void:
 			_key(run, KEY_F4)
 		else:
 			_tap(run, run.hud.teams_button.get_center())
-		_check(run.mode == Run.Mode.NETWORK and run.duel.teams, "pause -> teams from " + state)
+		_check(run.mode == Run.Mode.NETWORK and run.duel.visible, "pause -> teams from " + state)
 		run.navigate_back()
 		_check(run.mode == Run.Mode.PAUSE, "pause after cancel")
 	run.bot_mode = false
@@ -133,7 +118,7 @@ func _fixture() -> void:
 			allies.append(run.hud._project(point).round())
 	_check(TeamPanel.TEAM_FORMAT == "30V30", "team size")
 	_check(run.hud.side_name() == "YELLOW", "highest slot is yellow")
-	_check(run.hud.roster_summary() == "HUMANS 3   BOTS 57", "human and bot counts")
+	_check(run.hud.roster_summary() == "ИГРОКОВ 3   БОТОВ 57", "human and bot counts")
 	_check(run.hud._ally_points() == allies, "map must only show living teammates")
 	_check(run.hud._human_allies == PackedVector2Array([allies[0]]), "human ally icon")
 	run.peers[Wire.TEAM_SIZE].bot = true
@@ -141,32 +126,24 @@ func _fixture() -> void:
 	run.peers[Wire.TEAM_SIZE].bot = false
 
 func _test() -> void:
-	change_scene_to_file("res://scenes/main.tscn")
+	change_scene_to_file(ProjectSettings.get_setting("application/run/main_scene"))
 	for i in 6:
 		await process_frame
-	var main: Game = current_scene
-	mobile = main.mobile
-	await _capture("title")
-	if mobile:
-		var boxes := []
-		for i in 5:
-			boxes.append(main.touch._title_button(i))
-		_layout(boxes, Rect2(Vector2.ZERO, main.touch.size))
-		_tap(main, main.touch._title_button(4).get_center())
-	else:
-		_key(main, KEY_5)
-	_check(get_meta("teams_dust", false), "main menu selection")
-	for i in 6:
-		await process_frame
-	if not current_scene is Run:
-		printerr("FAIL team UI: did not open Dust II")
-		quit(1)
-		return
 	run = current_scene
+	mobile = run.mobile
+	_check(run.mode == Run.Mode.TITLE and run.front.visible and not run.connecting, "home first")
+	await _capture("title")
+	_tap(run, run.front.button("play").get_center())
+	_check(run.front.modes and not run.connecting and run.ticks == 0, "play opens modes")
+	await _capture("modes")
+	if mobile:
+		_tap(run, run.front.button("teams").get_center())
+	else:
+		_key(run, KEY_1)
 	run.automated = true
 	run.set_physics_process(false)
 	run.set_process_input(false)
-	_check(run.mode == Run.Mode.NETWORK and run.duel.teams, "main menu -> team selection")
+	_check(run.mode == Run.Mode.NETWORK and run.duel.visible, "main menu -> team selection")
 	await _capture("selection")
 	_select()
 	_pause_entry()
@@ -180,5 +157,5 @@ func _test() -> void:
 	await _capture("scores")
 	await process_frame
 	if not failed:
-		print("PASS: 30v30 menu, team colors, IP validation, pause modes and map privacy, mobile=", mobile)
+		print("PASS: 30v30 menu, team colors, no address entry, pause modes and map privacy, mobile=", mobile)
 	quit(1 if failed else 0)

@@ -1,5 +1,5 @@
 extends SceneTree
-## The 5v5 greeting must fail before claiming a bot. A 30v30 client can
+## Older revisions must fail before claiming a bot. Revision 7 clients can
 ## still use full-precision snapshots without the packed input extension.
 const Server = preload("res://logic/arena_server.gd")
 const Link = preload("res://logic/arena_link.gd")
@@ -116,7 +116,7 @@ func _move_both(old: Client, modern: Client) -> void:
 		yellow.submit(cmd, b.body)
 		var full := old._meter.outgoing - before_old
 		var packed := modern._meter.outgoing - before_new
-		_check(full == 9 + 21 * mini(i + 1, 3), "full INPUT length")
+		_check(full == 9 + Link.Wire.INPUT_BYTES * mini(i + 1, 3), "full INPUT length")
 		_check(packed > 0 and packed < full, "held movement should use smaller BATCH packets")
 	await _advance(5)
 	_check(host.teams.fighters[old._peer.get_unique_id()].body.aim_blend == 0.0, "legacy ignores unsupported aim input")
@@ -133,7 +133,8 @@ func _run() -> void:
 	root.add_child(red)
 	root.add_child(yellow)
 	_check(host.listen(LOOPBACK, PORT) == OK, "listen")
-	for revision in [2, 3, 5]:
+	_check(Link.Wire.REVISION == 7 and Link.Wire.INPUT_BYTES == 22, "revision 7 input layout")
+	for revision in [2, 3, 5, 6]:
 		var outdated := Client.new()
 		root.add_child(outdated)
 		outdated.old_revision = revision
@@ -159,7 +160,9 @@ func _run() -> void:
 	# Put one confirmed hit between this room and its first point.
 	var attacker := host.teams.fighters[red._peer.get_unique_id()]
 	var victim := host.teams.fighters[yellow._peer.get_unique_id()]
-	victim.body.hp = 22
+	_check(red.roster[0].weapon == 5 and yellow.roster[0].weapon == 5, "full and packed starter pistol")
+	victim.body.hp = 9
+	attacker.body.pitch = -0.05
 	var fire := Command.new()
 	fire.shoot = true
 	red.submit(fire, attacker.body)

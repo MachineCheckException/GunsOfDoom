@@ -1,6 +1,7 @@
 extends SceneTree
 ## Dedicated server entry. Run via Server.command or pass --bind and --port
 ## following Godot's "--" separator to override the local defaults.
+const LanRoom = preload("res://logic/lan_room.gd")
 const ArenaServer = preload("res://logic/arena_server.gd")
 const USAGE := "Usage: Server.command [--bind IPv4] [--port UDP_PORT] [--first-score RED:YELLOW]"
 
@@ -48,6 +49,12 @@ func _start() -> void:
 		printerr("Cannot start Dust II at ", address, ":", port, ": ", error_string(error))
 		quit(1)
 		return
+	var lobby := LanRoom.new()
+	stage.add_child(lobby)
+	if lobby.advertise(port, address) == OK:
+		print("DUST SERVER LAN UDP ", LanRoom.PORT)
+	else:
+		push_warning("LAN discovery unavailable, clients can still use their last server")
 	print("DUST SERVER VERSION ", ProjectSettings.get_setting("application/config/version"), " PROTOCOL ", ArenaServer.Wire.TEAM_REVISION, " DUEL ", ArenaServer.Wire.PACKED_REVISION)
 	print("DUST SERVER FIRST SCORE red=", arena.teams.scores[0], " yellow=", arena.teams.scores[1])
 	print("DUST SERVER PID ", OS.get_process_id())

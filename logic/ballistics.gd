@@ -17,29 +17,34 @@ const RESET_TIME := 0.40
 const BURST_DEGREES := 3.15
 const RUN_DEGREES := 2.55
 const JUMP_DEGREES := 4.15
-const WEAPON_COUNT := 4
+const PISTOL := 5
+const WEAPON_COUNT := PISTOL
+const LIGHT_SHIELD := 6
+const HEAVY_SHIELD := 7
+const ITEM_COUNT := HEAVY_SHIELD
+const MAX_SHIELD := 50
 const MAG_SIZE := 30
-const STARTER_MASK := 3
+const STARTER_MASK := 1 << (PISTOL - 1)
 const ALL_WEAPONS := (1 << WEAPON_COUNT) - 1
 const KILL_REWARD := 50
-const MAX_CREDITS := 0x7fffffff
+const MAX_CREDITS := (1 << 22) - 1
 # IDs are shared by the authoritative match, input, HUD and the two rigs.
-const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE"]
-const PRICES := [0, 0, 200, 350]
+const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART"]
+const PRICES := [150, 100, 200, 350, 0, 75, 125]
 # Zoom is optical magnification, relative to the 65-degree hip camera.
 # Settle time, movement and accuracy all use the same weapon index.
 const SCOPE_IN := 0.80
-const ZOOM := [1.45, 1.18, 1.32, 3.2]
-const AIM_TICKS := [12, 14, 9, 18]
-const AIM_SPEED := [3.45, 3.05, 4.1, 2.45]
-const AIM_SPREAD := [0.58, 0.75, 0.56, 0.49]
-const AIM_KICK := [0.72, 0.85, 0.70, 0.78]
-const RELOAD_TICKS := [126, 168, 98, 147]
-const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, 23]
-const REACH := [PULSE_RANGE, SCATTER_RANGE, 65.0, 225.0]
-const KICK := [1.0, 1.6, 0.61, 1.8]
+const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16]
+const AIM_TICKS := [12, 14, 9, 18, 8]
+const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55]
+const AIM_SPREAD := [0.58, 0.75, 0.56, 0.49, 0.72]
+const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8]
+const RELOAD_TICKS := [126, 168, 98, 147, 70]
+const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, 23, 17]
+const REACH := [PULSE_RANGE, SCATTER_RANGE, 65.0, 225.0, 42.0]
+const KICK := [1.0, 1.6, 0.61, 1.8, 0.52]
 # Per projectile, in HitZones order: torso, head, legs.
-const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30]]
+const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6]]
 var profile := 1
 var steady := 0.0
 var offset := Vector2.ZERO
@@ -55,6 +60,17 @@ var _rng := RandomNumberGenerator.new()
 
 static func valid_weapon(weapon: int) -> bool:
 	return weapon >= 1 and weapon <= WEAPON_COUNT
+
+static func valid_item(which: int) -> bool:
+	return which >= 1 and which <= ITEM_COUNT
+
+static func shield_capacity(which: int) -> int:
+	return 25 if which == LIGHT_SHIELD else (MAX_SHIELD if which == HEAVY_SHIELD else 0)
+
+static func item_name(which: int) -> String:
+	if valid_weapon(which):
+		return weapon_name(which)
+	return "ЛЁГКИЙ ЩИТ" if which == LIGHT_SHIELD else "ТЯЖЁЛЫЙ ЩИТ"
 
 static func weapon_name(weapon: int) -> String:
 	return NAMES[weapon - 1]
@@ -91,6 +107,8 @@ static func damage(weapon: int, distance: float, zone := 0) -> int:
 		return roundi(power * clampf(remaining, 0.0, 1.0))
 	if weapon == 3:
 		return roundi(power * lerpf(1.0, 0.55, smoothstep(11.0, 36.0, distance)))
+	if weapon == PISTOL:
+		return roundi(power * lerpf(1.0, 0.5, smoothstep(9.0, 30.0, distance)))
 	return power
 
 func end_burst() -> void:
@@ -134,6 +152,8 @@ func deviation() -> float:
 		degrees = 0.24 + 3.65 * heat + 1.56 * pace
 	elif profile == 4:
 		degrees = heat * 0.6 + 4.6 * pace
+	elif profile == PISTOL:
+		degrees = 0.32 + heat * 2.2 + 2.4 * pace
 	if _air:
 		degrees += JUMP_DEGREES
 	else:
@@ -157,6 +177,9 @@ func kick(heavy: bool) -> void:
 	elif profile == 4:
 		offset = Vector2(deg_to_rad(lateral * 0.6), 0.032) * control
 		heat = 0.5
+	elif profile == PISTOL:
+		offset = (offset + Vector2(deg_to_rad(lateral * 0.55), 0.0048) * control).limit_length(0.030)
+		heat = minf(1.0, heat + 0.22)
 	elif heavy or _burst >= PRECISE_ROUNDS:
 		var rise := 1.45 if heavy else 0.24 + 0.32 * heat
 		offset += Vector2(deg_to_rad(lateral), deg_to_rad(rise)) * control
@@ -167,6 +190,8 @@ func kick(heavy: bool) -> void:
 		_spring.y = 0.026 * control
 	elif profile == 3:
 		_spring *= 0.55
+	elif profile == PISTOL:
+		_spring.y = 0.0105 * control
 	_age = 0
 	_number += 1
 

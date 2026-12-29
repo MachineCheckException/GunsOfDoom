@@ -31,6 +31,7 @@ func _client(view: Viewport) -> Run:
 	var player: Run = Scene.instantiate()
 	player.automated = true
 	view.add_child(player)
+	player.reset()
 	player.server_address = "127.0.0.1"
 	player.server_port = PORT
 	return player
@@ -59,7 +60,7 @@ func _tap(game: Run, point: Vector2) -> void:
 func _choose(game: Run, side: int) -> void:
 	_tap(game, game.touch.pause)
 	_tap(game, game.touch._area(5).get_center())
-	_check(game.duel.visible and game.duel.teams, "team selector")
+	_check(game.duel.visible, "team selector")
 	var button := game.duel.team_button(side)
 	_tap(game, (game.duel.size * 0.5).round() + button.get_center())
 
@@ -89,13 +90,15 @@ func _run() -> void:
 	await _advance(32)
 	_check(red.online and red.team_mode and host.fighters.is_empty(), "exit duel to teams")
 	_check(red.local_slot == 0 and red.avatars.size() == 59 and red.hud.side_name() == "RED", "red actors")
-	_check(red.hud.roster_summary() == "HUMANS 1   BOTS 59", "single player with bots")
+	_check(red.hud.roster_summary() == "ИГРОКОВ 1   БОТОВ 59", "single player with bots")
 	await _snap("spawn")
 	_choose(yellow, 1)
 	await _advance(32)
 	_check(yellow.online and yellow.local_slot == 30 and not yellow.bot_mode and not yellow.bot_match, "offline to LAN")
 	for player: Run in [red, yellow]:
-		_check(player.hud.roster_summary() == "HUMANS 2   BOTS 58", "human replacement")
+		_check(player.runner.weapon == 5 and player.runner.owned_mask == 16 and player.runner.ammo() == 30,
+			"pistol-only team loadout")
+		_check(player.hud.roster_summary() == "ИГРОКОВ 2   БОТОВ 58", "human replacement")
 		_check(player.avatars.size() == 59 and player._steps.size() == 59 and not player.rival.visible, "59 remote actors")
 		_check(player.hud._ally_points().size() == 29, "29 allied icons")
 		_check(player.runner.camera == player.get_viewport().get_camera_3d(), "camera ownership")
@@ -111,33 +114,34 @@ func _run() -> void:
 	_tap(red, red.touch._area(0).get_center())
 	# Stage only the two human fighters. Every other actor keeps its AI.
 	host.teams.fighters[red.arena._peer.get_unique_id()].body.position = Vector3(36.5, 0.005, -25)
-	host.teams.fighters[yellow.arena._peer.get_unique_id()].body.position = Vector3(36.5, 0.005, -37)
+	host.teams.fighters[yellow.arena._peer.get_unique_id()].body.position = Vector3(36.5, 0.005, -31)
 	await _advance(25)
 	await _advance(4, true)
 	await _snap("shot")
-	await _advance(49, true)
+	await _advance(11 * 17, true)
 	await _advance(13)
 	_check(red.kills == 1 and yellow.deaths == 1 and yellow.runner.hp == 0, "kill between teams")
 	_check(red.team_scores == [1, 0] and yellow.team_scores == red.team_scores, "shared score")
-	_check(not red.avatars[30].alive and red.combat.hits == 5, "high slot damage feedback")
+	_check(not red.avatars[30].alive and red.combat.hits == 12 and red.runner.ammo() == 18, "high slot damage feedback")
 	_check(red.runner.credits == 150 and yellow.runner.credits == 0, "team damage and frag rewards")
 	await _advance(178)
 	_check(yellow.runner.hp == 100 and yellow.hud._location(yellow.runner.position) == "CT SPAWN", "CT return")
-	# A second exchange earns the last 50 points for VIPER. Exercise the
+	_check(yellow.runner.weapon == 5 and yellow.runner.ammo() == 30, "CT pistol respawn")
+	# Six further torso hits earn 54 points for VIPER. Exercise the
 	# team server's reliable BUY and its compressed roster, including slot 30.
 	host.teams.fighters[red.arena._peer.get_unique_id()].body.position = Vector3(36.5, 0.005, -25)
-	host.teams.fighters[yellow.arena._peer.get_unique_id()].body.position = Vector3(36.5, 0.005, -37)
+	host.teams.fighters[yellow.arena._peer.get_unique_id()].body.position = Vector3(36.5, 0.005, -31)
 	await _advance(23)
-	await _advance(23, true)
+	await _advance(5 * 17 + 4, true)
 	await _advance(9)
-	_check(red.runner.credits == 216 and yellow.runner.hp == 34, "further damage credits")
+	_check(red.runner.credits == 204 and yellow.runner.hp == 46, "further damage credits")
 	_tap(red, red.touch.armory.get_center())
 	_tap(red, (red.armory.size * 0.5).round() + red.armory.weapon_button(3).get_center())
 	await _advance(28)
-	_check(red.runner.weapon == 3 and red.runner.credits == 16 and yellow.avatars[0].weapon == 3, "team buy, wallet and remote model")
+	_check(red.runner.weapon == 3 and red.runner.credits == 4 and yellow.avatars[0].weapon == 3, "team buy, wallet and remote model")
 	_choose(red, 1)
 	await _advance(34)
-	_check(red.runner.owned_mask == 3 and red.runner.credits == 0 and red.runner.weapon == 1, "new team starts with a fresh inventory")
+	_check(red.runner.owned_mask == 16 and red.runner.credits == 0 and red.runner.weapon == 5, "new team starts with a fresh inventory")
 	_check(red.local_slot == 31 and red.local_team == 1 and red.avatars[30]._marker.visible, "join friend")
 	_check(yellow.avatars[31]._marker.visible and not yellow.avatars[0]._marker, "ally and restored bot")
 	_check(red.team_scores == yellow.team_scores and red.team_scores[0] >= 1 and red.kills == 0, "switch score")
@@ -148,7 +152,7 @@ func _run() -> void:
 	await _snap("friends")
 	yellow.leave_match()
 	await _advance(18)
-	_check(red.hud.roster_summary() == "HUMANS 1   BOTS 59" and red.avatars[30]._marker.visible, "friend replaced")
+	_check(red.hud.roster_summary() == "ИГРОКОВ 1   БОТОВ 59" and red.avatars[30]._marker.visible, "friend replaced")
 	_tap(red, red.touch.pause)
 	_tap(red, red.touch._area(4).get_center())
 	await _advance(25)
