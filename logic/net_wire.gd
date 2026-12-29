@@ -1,0 +1,274 @@
+extends RefCounted
+## Bounded little-endian records. The network never deserializes objects,
+## arbitrary RPCs, dictionaries, or user-supplied paths.
+const Command = preload("res://logic/controls.gd")
+const Runner = preload("res://logic/runner.gd")
+const Ballistics = preload("res://logic/ballistics.gd")
+
+enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY }
+const MAGIC := 0x4455534B
+# Both arena modes require per-life gun state and four weapon IDs.
+const REVISION := 6
+const TEAM_REVISION := REVISION
+const PACKED_REVISION := REVISION
+# Both peers must agree on the time represented by a tick. The view delay
+# drives remote animation and the authoritative hitbox rewind together.
+const HZ := 70.0
+const STATE_TICKS := 2
+const VIEW_TICKS := 3
+const TEAM_SIZE := 30
+const TEAM_SLOTS := TEAM_SIZE * 2
+const INPUT_BYTES := 21
+const PLAYER_BYTES := 58
+const TEAM_STATE_BYTES := 5 + TEAM_SLOTS * PLAYER_BYTES + 8
+const MAX_REDUNDANCY := 3
+const THROTTLE_MS := 500
+const PACKET_LIMIT := 1180
+
+# Short LAN sessions start with a very low RTT sample. A long reference
+# window can make a single frame of jitter throttle nearly all input for
+# several seconds. Keep congestion control, but refresh that baseline often.
+static func tune(peer: ENetPacketPeer) -> void:
+	if peer and peer.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_INTERVAL) != THROTTLE_MS:
+		peer.throttle_configure(THROTTLE_MS, 4, 1)
+
+static func packet(kind: int, length: int) -> PackedByteArray:
+	var data := PackedByteArray()
+	data.resize(length)
+	data[0] = kind
+	return data
+
+static func send(peer: ENetMultiplayerPeer, target: int, data: PackedByteArray, reliable := true) -> void:
+	peer.set_target_peer(target)
+	if reliable:
+		peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	elif data[0] == Kind.PART:
+		# The assembler orders these by tick and index. ENet's ordered
+		# queue would discard a late part needed to complete the same tick.
+		peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+	else:
+		peer.transfer_mode = MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED
+	peer.put_packet(data)
+
+# Only the two fixed event types can be bundled. Validate the entire packet
+# before dispatching it so a cut-off volley cannot update half the HUD.
+static func events(data: PackedByteArray) -> Array[PackedByteArray]:
+	var result: Array[PackedByteArray] = []
+	if data.size() < 2 or data.size() > PACKET_LIMIT or data[0] != Kind.EVENTS:
+		return result
+	var index := 1
+	while index < data.size():
+		var length := data[index]
+		index += 1
+		if length < 16 or index + length > data.size():
+			return []
+		if data[index] == Kind.HURT:
+			if length != 17 or data[index + 16] > 6 or (data[index + 16] & 3) == 3:
+				return []
+		elif data[index] == Kind.SHOT:
+			var weapon := data[index + 2]
+			if not Ballistics.valid_weapon(weapon) or length != 15 + 12 * Ballistics.projectile_count(weapon):
+				return []
+		else:
+			return []
+		result.append(data.slice(index, index + length))
+		index += length
+	return result
+
+static func hello(team := -1) -> PackedByteArray:
+	var data := packet(Kind.HELLO, 6 if team < 0 else 7)
+	data.encode_u32(1, MAGIC)
+	data[5] = REVISION if team < 0 else TEAM_REVISION
+	if team >= 0:
+		data[6] = team
+	return data
+
+static func side(slot: int) -> int:
+	return 0 if slot < TEAM_SIZE else 1
+
+static func welcome(slot: int) -> PackedByteArray:
+	var data := packet(Kind.WELCOME, 2)
+	data[1] = slot
+	return data
+
+# Sent on the same ordered reliable channel immediately after the regular
+# hello. Only switch to compressed records after the server echoes it.
+static func options() -> PackedByteArray:
+	var data := packet(Kind.OPTIONS, 6)
+	data.encode_u32(1, MAGIC)
+	data[5] = PACKED_REVISION
+	return data
+
+static func supports_packed(data: PackedByteArray) -> bool:
+	return data.size() == 6 and data[0] == Kind.OPTIONS and data[5] == PACKED_REVISION and data.decode_u32(1) == MAGIC
+
+static func _put_vector(data: PackedByteArray, offset: int, p: Vector3) -> void:
+	data.encode_float(offset, p.x)
+	data.encode_float(offset + 4, p.y)
+	data.encode_float(offset + 8, p.z)
+
+static func vector(data: PackedByteArray, offset: int) -> Vector3:
+	return Vector3(data.decode_float(offset), data.decode_float(offset + 4), data.decode_float(offset + 8))
+
+static func shot(slot: int, start: Vector3, ends: PackedVector3Array, weapon: int) -> PackedByteArray:
+	var data := packet(Kind.SHOT, 15 + 12 * ends.size())
+	data[1] = slot
+	data[2] = weapon
+	_put_vector(data, 3, start)
+	for i in ends.size():
+		_put_vector(data, 15 + 12 * i, ends[i])
+	return data
+
+static func endpoints(data: PackedByteArray) -> PackedVector3Array:
+	var ends := PackedVector3Array()
+	if data.size() < 15 or data[1] >= TEAM_SLOTS or not Ballistics.valid_weapon(data[2]):
+		return ends
+	var count := Ballistics.projectile_count(data[2])
+	var start := vector(data, 3)
+	if data.size() != 15 + 12 * count or not start.is_finite() or start.length() > 250:
+		return ends
+	var reach := Ballistics.shot_range(data[2])
+	for i in count:
+		var end := vector(data, 15 + 12 * i)
+		if not end.is_finite() or start.distance_to(end) > reach + 0.001:
+			return PackedVector3Array()
+		ends.append(end)
+	return ends
+
+static func hurt(victim: int, attacker: int, amount: int, origin: Vector3, zone := 0, lethal := false) -> PackedByteArray:
+	var data := packet(Kind.HURT, 17)
+	data[1] = victim
+	data[2] = attacker
+	data[3] = amount
+	_put_vector(data, 4, origin)
+	data[16] = zone | (int(lethal) << 2)
+	return data
+
+static func buy(life: int, weapon: int) -> PackedByteArray:
+	var data := packet(Kind.BUY, 6)
+	data.encode_u32(1, life)
+	data[5] = weapon
+	return data
+
+static func valid_gear(gear: int, credits: int, weapon: int) -> bool:
+	var owned := gear >> 26
+	if owned > Ballistics.ALL_WEAPONS or credits > Ballistics.MAX_CREDITS:
+		return false
+	if (owned & Ballistics.STARTER_MASK) != Ballistics.STARTER_MASK or not (owned & (1 << (weapon - 1))):
+		return false
+	for i in Ballistics.WEAPON_COUNT:
+		if ((gear >> (5 * i)) & 31) > Ballistics.MAG_SIZE:
+			return false
+	return true
+
+static func input_frame(cmd: Command, body: Runner, seen_tick: int) -> PackedByteArray:
+	var flags := int(cmd.shoot) | (int(cmd.crouch) << 1) | (int(cmd.jump) << 2) | (int(cmd.sprint) << 3)
+	var data := packet(flags | ((body.weapon - 1) << 4) | (int(cmd.reload) << 6), INPUT_BYTES)
+	var move := cmd.move.limit_length()
+	data.encode_float(1, move.x)
+	data.encode_float(5, move.y)
+	data.encode_float(9, body.yaw)
+	data.encode_float(13, body.pitch)
+	data.encode_u32(17, seen_tick)
+	return data
+
+static func inputs(life: int, sequence: int, frames: Array[PackedByteArray]) -> PackedByteArray:
+	var data := packet(Kind.INPUT, 9)
+	data.encode_u32(1, life)
+	data.encode_u32(5, sequence)
+	for frame in frames:
+		data.append_array(frame)
+	return data
+
+static func decode_input(data: PackedByteArray, offset: int) -> Command:
+	var flags := data[offset]
+	var move := Vector2(data.decode_float(offset + 1), data.decode_float(offset + 5))
+	var angles := Vector2(data.decode_float(offset + 9), data.decode_float(offset + 13))
+	if flags > 127 or not move.is_finite() or not angles.is_finite():
+		return null
+	if move.length_squared() > 1.01 or absf(angles.x) > PI + 0.001 or absf(angles.y) > 1.5:
+		return null
+	var cmd := Command.new()
+	cmd.move = move.limit_length()
+	# Absolute view and weapon choice survive lost packets and rapid turns.
+	cmd.look = angles
+	cmd.switch_to = 1 + ((flags >> 4) & 3)
+	cmd.reload = bool(flags & 64)
+	cmd.shoot = bool(flags & 1)
+	cmd.crouch = bool(flags & 2)
+	cmd.jump = bool(flags & 4)
+	cmd.sprint = bool(flags & 8)
+	return cmd
+
+static func state(tick: int, fighters: Array, scores: Array[int] = []) -> PackedByteArray:
+	var teams := not scores.is_empty()
+	var data := packet(Kind.STATE, TEAM_STATE_BYTES if teams else 5 + PLAYER_BYTES * fighters.size())
+	data.encode_u32(1, tick)
+	var i := 5
+	for fighter in fighters:
+		var body: Runner = fighter.body
+		data[i] = fighter.slot
+		data[i + 1] = int(body.crouched) | (int(body.is_on_floor()) << 1) | ((body.weapon - 1) << 2)
+		if teams and fighter.bot:
+			data[i + 1] |= 16
+		data[i + 2] = body.hp
+		data.encode_u16(i + 3, mini(fighter.kills, 65535))
+		data.encode_u16(i + 5, mini(fighter.deaths, 65535))
+		data.encode_u32(i + 7, fighter.life)
+		data.encode_u32(i + 11, fighter.ack)
+		data.encode_u16(i + 15, roundi(fighter.respawn * 1000))
+		_put_vector(data, i + 17, body.position)
+		_put_vector(data, i + 29, body.velocity)
+		data.encode_float(i + 41, body.yaw)
+		data.encode_float(i + 45, body.pitch)
+		data[i + 49] = body.reload_ticks
+		data.encode_u32(i + 50, body.gear())
+		data.encode_u32(i + 54, body.credits)
+		i += PLAYER_BYTES
+	if teams:
+		data.encode_u32(i, scores[0])
+		data.encode_u32(i + 4, scores[1])
+	return data
+
+static func players(data: PackedByteArray) -> Array:
+	var teams := data.size() == TEAM_STATE_BYTES
+	if not teams and data.size() not in [5 + PLAYER_BYTES, 5 + PLAYER_BYTES * 2]:
+		return []
+	if data[0] != Kind.STATE:
+		return []
+	var result := []
+	var seen := 0
+	var limit := TEAM_SLOTS if teams else 2
+	var end := data.size() - (8 if teams else 0)
+	for i in range(5, end, PLAYER_BYTES):
+		var pos := vector(data, i + 17)
+		var vel := vector(data, i + 29)
+		var yaw := data.decode_float(i + 41)
+		var pitch := data.decode_float(i + 45)
+		var flags := data[i + 1]
+		var slot := data[i]
+		if slot >= limit or flags > (31 if teams else 15) or data[i + 2] > 100 or not pos.is_finite() or not vel.is_finite():
+			return []
+		if not is_finite(yaw) or not is_finite(pitch) or pos.length() > 250 or vel.length() > 100:
+			return []
+		var weapon := 1 + ((flags >> 2) & 3)
+		var remaining := data[i + 49]
+		var gear := data.decode_u32(i + 50)
+		var credits := data.decode_u32(i + 54)
+		if not valid_gear(gear, credits, weapon) or remaining > Ballistics.reload_duration(weapon) or (data[i + 2] == 0 and remaining):
+			return []
+		if seen & (1 << slot):
+			return []
+		seen |= 1 << slot
+		result.append({
+			"tick": data.decode_u32(1),
+			"slot": slot, "team": side(slot) if teams else -1, "bot": bool(flags & 16),
+			"crouched": bool(flags & 1), "grounded": bool(flags & 2),
+			"weapon": weapon, "reload_ticks": remaining, "gear": gear, "credits": credits,
+			"hp": data[i + 2], "kills": data.decode_u16(i + 3),
+			"deaths": data.decode_u16(i + 5), "life": data.decode_u32(i + 7),
+			"ack": data.decode_u32(i + 11), "respawn": data.decode_u16(i + 15) / 1000.0,
+			"position": pos, "velocity": vel, "yaw": yaw, "pitch": pitch,
+		})
+	return result

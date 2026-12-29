@@ -1,0 +1,265 @@
+extends Node
+## A client uses its own ENet peer. No global scene replication and no server
+## control over the camera, local widget tree, or files.
+const Command = preload("res://logic/controls.gd")
+const Runner = preload("res://logic/runner.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const Meter = preload("res://logic/net_meter.gd")
+const Frame = preload("res://logic/net_frame.gd")
+const InputWindow = preload("res://logic/net_input.gd")
+const JOIN_TIMEOUT := 4000
+const IDLE_TIMEOUT := 6000
+const PREDICTIONS := 160
+
+signal joined(slot: int)
+signal lost(reason: String)
+signal snapshot(players: Array)
+signal shot(slot: int, origin: Vector3, end: Vector3, weapon: int)
+signal volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int)
+signal hurt(victim: int, attacker: int, amount: int, source: Vector3)
+signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool)
+
+var _peer: ENetMultiplayerPeer
+var _meter := Meter.new()
+var _slot := -1
+var _team := -1
+var team_scores: Array[int] = [0, 0]
+var _sent_hello := false
+var _packed := false
+var _window := InputWindow.new()
+var _assembly := Frame.Assembly.new()
+var _last_receive := 0
+var _server_tick := 0
+var _life := 0
+var _seq := 0
+var _ack := 0
+var _frames: Array[PackedByteArray] = []
+var _predicted := PackedVector3Array()
+var _gun_commands := PackedInt32Array()
+var _prediction_start := 1
+
+func _ready() -> void:
+	process_physics_priority = -20
+
+func net_stats() -> Dictionary:
+	var rtt := 0.0
+	if _peer and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		var server := _peer.get_peer(1)
+		if server:
+			rtt = server.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME)
+	return _meter.read(rtt)
+
+func join_server(host: String, port: int = 31820, team := -1) -> Error:
+	leave()
+	host = host.strip_edges()
+	if not host.is_valid_ip_address() or port < 1 or port > 65535 or team not in [-1, 0, 1]:
+		return ERR_INVALID_PARAMETER
+	_peer = ENetMultiplayerPeer.new()
+	var result := _peer.create_client(host, port)
+	if result != OK:
+		_peer = null
+		return result
+	_team = team
+	_last_receive = Time.get_ticks_msec()
+	return OK
+
+func _exit_tree() -> void:
+	leave()
+
+func leave() -> void:
+	if _peer:
+		if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			Wire.send(_peer, 1, Wire.packet(Wire.Kind.LEAVE, 1))
+			_peer.host.flush()
+		_peer.close()
+		_peer = null
+	_slot = -1
+	_meter = Meter.new()
+	_team = -1
+	team_scores.fill(0)
+	_sent_hello = false
+	_packed = false
+	_server_tick = 0
+	_assembly = Frame.Assembly.new()
+	_new_life(0)
+
+func _new_life(value: int) -> void:
+	_life = value
+	_seq = 0
+	_ack = 0
+	_frames.clear()
+	_window.clear()
+	reset_prediction()
+
+func reset_prediction() -> void:
+	# Pre-reset packets and overwritten ring slots must never correct a warp.
+	if _predicted.is_empty():
+		_predicted.resize(PREDICTIONS)
+		_gun_commands.resize(PREDICTIONS)
+	_prediction_start = _seq + 1
+
+func _fail(reason: String) -> void:
+	leave()
+	lost.emit(reason)
+
+func _physics_process(_delta: float) -> void:
+	var link := _peer
+	if not link:
+		return
+	link.poll()
+	if link.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		_fail("SERVER DISCONNECTED" if _slot >= 0 else "NO CONNECTION")
+		return
+	if not _sent_hello and link.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		_sent_hello = true
+		Wire.tune(link.get_peer(1))
+		Wire.send(link, 1, Wire.hello(_team))
+		Wire.send(link, 1, Wire.options())
+	while link == _peer and link.get_available_packet_count() > 0:
+		var sender := link.get_packet_peer()
+		var data := link.get_packet()
+		if sender == 1 and not data.is_empty():
+			_meter.incoming += data.size()
+			_receive(data)
+	if link == _peer and Time.get_ticks_msec() - _last_receive > (JOIN_TIMEOUT if _slot < 0 else IDLE_TIMEOUT):
+		_fail("SERVER TIMED OUT")
+
+func _receive(data: PackedByteArray) -> void:
+	if data.is_empty():
+		return
+	if data[0] == Wire.Kind.EVENTS:
+		if _slot >= 0 and _team >= 0:
+			for event in Wire.events(data):
+				_dispatch(event)
+		return
+	if data[0] == Wire.Kind.PART:
+		if _slot >= 0 and _team >= 0:
+			var full := _assembly.accept(data, _server_tick)
+			if not full.is_empty():
+				_dispatch(full)
+		return
+	_dispatch(data)
+
+func _dispatch(data: PackedByteArray) -> void:
+	var limit := Wire.TEAM_SLOTS if _team >= 0 else 2
+	match data[0]:
+		Wire.Kind.OPTIONS:
+			if _slot >= 0 and Wire.supports_packed(data):
+				_packed = true
+				_frames.clear()
+		Wire.Kind.WELCOME:
+			if _slot < 0 and data.size() == 2 and data[1] < limit:
+				if _team >= 0 and Wire.side(data[1]) != _team:
+					_fail("WRONG TEAM")
+					return
+				_last_receive = Time.get_ticks_msec()
+				_slot = data[1]
+				joined.emit(_slot)
+		Wire.Kind.FULL:
+			_fail("TEAM FULL" if _team >= 0 else "ROOM FULL")
+		Wire.Kind.VERSION:
+			_fail("VERSION MISMATCH")
+		Wire.Kind.STATE, Wire.Kind.FRAME:
+			if _slot < 0 or data.size() < 5 or data.decode_u32(1) <= _server_tick:
+				return
+			var roster := Frame.players(data) if data[0] == Wire.Kind.FRAME else Wire.players(data)
+			for state: Dictionary in roster:
+				if state.slot == _slot and state.team == _team and not state.bot:
+					if _team >= 0:
+						team_scores[0] = data.decode_u32(data.size() - 8)
+						team_scores[1] = data.decode_u32(data.size() - 4)
+					_last_receive = Time.get_ticks_msec()
+					_server_tick = data.decode_u32(1)
+					if _peer:
+						_meter.snapshot(_server_tick, _last_receive)
+					if state.life != _life:
+						_new_life(state.life)
+					snapshot.emit(roster)
+					return
+		Wire.Kind.SHOT:
+			if _slot >= 0 and data.size() > 2 and data[1] < limit:
+				var ends := Wire.endpoints(data)
+				if not ends.is_empty():
+					var start := Wire.vector(data, 3)
+					shot.emit(data[1], start, ends[0], data[2])
+					volley.emit(data[1], start, ends, data[2])
+		Wire.Kind.HURT:
+			if _slot >= 0 and data.size() == 17 and data[1] < limit and data[2] < limit \
+					and data[3] > 0 and data[3] <= 100 and data[16] <= 6 and (data[16] & 3) < 3:
+				var p := Wire.vector(data, 4)
+				if p.is_finite() and p.length() < 250:
+					hurt.emit(data[1], data[2], data[3], p)
+					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4))
+
+func buy_weapon(which: int) -> bool:
+	if not _peer or _slot < 0 or _life == 0 or not Wire.Ballistics.valid_weapon(which):
+		return false
+	if _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return false
+	var request := Wire.buy(_life, which)
+	_meter.outgoing += request.size()
+	Wire.send(_peer, 1, request)
+	_peer.host.flush()
+	return true
+
+func submit(cmd: Command, body: Runner) -> void:
+	if _slot < 0 or _life == 0 or not _peer:
+		return
+	if _packed and not _window.push(cmd, body, _server_tick):
+		return
+	_seq += 1
+	_predicted[_seq % PREDICTIONS] = body.position
+	_gun_commands[_seq % PREDICTIONS] = body.weapon | (int(cmd.reload) << 3) | (int(cmd.shoot) << 4)
+	var packet: PackedByteArray
+	if _packed:
+		packet = _window.encode(_life, _seq, _ack)
+	else:
+		_frames.append(Wire.input_frame(cmd, body, _server_tick))
+		if _frames.size() > Wire.MAX_REDUNDANCY:
+			_frames.pop_front()
+		packet = Wire.inputs(_life, _seq, _frames)
+	_meter.outgoing += packet.size()
+	Wire.send(_peer, 1, packet, false)
+	# Don't wait for the next physics poll to put this input on the wire.
+	_peer.host.flush()
+
+# Server ammo, unlocks and balance win. Reapply just the unacknowledged
+# trigger/swap/reload commands so the counter does not jump back on Wi-Fi.
+func reconcile_gear(body: Runner, state: Dictionary) -> void:
+	if _slot < 0 or state.slot != _slot or state.life != _life:
+		return
+	var before := body.weapon
+	body.restore_gear(state)
+	var ack: int = state.ack
+	if state.hp > 0 and ack >= _prediction_start - 1 and _seq - ack < PREDICTIONS:
+		for seq in range(ack + 1, _seq + 1):
+			var cmd := _gun_commands[seq % PREDICTIONS]
+			body.replay_equipment(cmd & 7, bool(cmd & 8), bool(cmd & 16))
+	if before != body.weapon:
+		body.ballistics.end_burst()
+	body.ballistics.profile = body.weapon
+
+func reconcile(body: Runner, state: Dictionary) -> void:
+	if _slot < 0 or state.slot != _slot or state.life != _life or state.hp <= 0:
+		return
+	var ack: int = state.ack
+	if ack <= _ack or ack > _seq or ack < _prediction_start or _seq - ack >= PREDICTIONS:
+		return
+	# Compare the same input tick on both machines. Comparing to today's camera
+	# would rewind the local player by a round trip on every snapshot.
+	var offset: Vector3 = state.position - _predicted[ack % PREDICTIONS]
+	_ack = ack
+	if offset.length_squared() < 0.0004:
+		return
+	if offset.length() >= 0.90:
+		var old := body.position
+		body.position = state.position
+		body.velocity = state.velocity
+		offset = body.position - old
+	else:
+		offset *= 0.38
+		body.position += offset
+	# A correction also changes our outstanding predictions.
+	_meter.correction(offset)
+	for seq in range(ack + 1, _seq + 1):
+		_predicted[seq % PREDICTIONS] += offset

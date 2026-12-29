@@ -1,0 +1,157 @@
+extends SceneTree
+## Sixty-two independent ENet peers. Both rooms move and fire simultaneously.
+## Compare the number of volleys the server produced with what each client
+## received, including the last slot of the yellow team.
+const Server = preload("res://logic/arena_server.gd")
+const Link = preload("res://logic/arena_link.gd")
+const Command = preload("res://logic/controls.gd")
+const PORT := 31839
+const SIZE := Server.Wire.TEAM_SIZE
+const TOTAL := Server.Wire.TEAM_SLOTS
+const DURATION := 700
+
+class TimedHost extends Server:
+	var measuring := false
+	var samples := PackedInt64Array()
+
+	func _physics_process(delta: float) -> void:
+		var before := Time.get_ticks_usec()
+		super._physics_process(delta)
+		if measuring:
+			samples.append(Time.get_ticks_usec() - before)
+
+class Player extends Link:
+	var body: Runner
+	var generation := 0
+	var updates := 0
+	var shots := 0
+	var payload := 0
+	var reason := ""
+
+	func _ready() -> void:
+		super._ready()
+		var actor := preload("res://scenes/player.tscn").instantiate()
+		actor.set_script(Runner)
+		actor.get_node("Camera").current = false
+		add_child(actor)
+		body = actor
+		lost.connect(func(error): reason = error)
+		snapshot.connect(_sync)
+		volley.connect(func(_who, _start, _ends, _weapon): shots += 1)
+
+	func _receive(data: PackedByteArray) -> void:
+		payload += data.size()
+		super._receive(data)
+
+	func _sync(members: Array) -> void:
+		updates += 1
+		for member: Dictionary in members:
+			if member.slot != _slot:
+				continue
+			if generation != member.life:
+				generation = member.life
+				body.reset(member.position)
+				body.yaw = member.yaw
+				body.pitch = member.pitch
+			body.hp = member.hp
+			reconcile(body, member)
+			reconcile_gear(body, member)
+			return
+
+var host := TimedHost.new()
+var clients: Array[Player] = []
+var volleys: Array[int] = [0, 0]
+var failed := false
+
+func _initialize() -> void:
+	root.add_child(host)
+	_run.call_deferred()
+
+func _check(ok: bool, why: String) -> void:
+	if not ok:
+		failed = true
+		printerr("FAIL full rooms: ", why)
+
+func _count(data: PackedByteArray, _reliable: bool, room: int) -> void:
+	if data[0] == Server.Wire.Kind.SHOT:
+		volleys[room] += 1
+
+func _run() -> void:
+	host._rng.seed = 83
+	host.teams._rng.seed = 3356
+	_check(host.listen("127.0.0.1", PORT) == OK, "bind")
+	if failed:
+		quit(1)
+		return
+	for i in TOTAL + 2:
+		var client := Player.new()
+		clients.append(client)
+		root.add_child(client)
+		var team := 0 if i < SIZE else 1 if i < TOTAL else -1
+		_check(client.join_server("127.0.0.1", PORT, team) == OK, "join")
+	# All 62 handshakes start together. Let ENet retry the burst before
+	# starting the timed window, within the normal four-second join timeout.
+	for i in 270:
+		await physics_frame
+		if host.teams.humans == TOTAL and host.fighters.size() == 2 \
+				and clients.all(func(client): return client.generation > 0):
+			break
+	_check(host.teams.humans == TOTAL and host.fighters.size() == 2, "capacity")
+	for client in clients:
+		_check(client.generation != 0 and client.reason.is_empty(), "first snapshot")
+		client.updates = 0
+		client.payload = 0
+		client.shots = 0
+	if failed:
+		quit(1)
+		return
+	host.teams.outgoing.connect(_count.bind(0))
+	host.outgoing.connect(_count.bind(1))
+	host.measuring = true
+	for tick in DURATION:
+		for i in clients.size():
+			var client := clients[i]
+			var body := client.body
+			if body.hp <= 0:
+				continue
+			var cmd := Command.new()
+			cmd.move.y = sin((tick + i) * 0.15)
+			# Aim up so everyone can keep firing for the full ten seconds.
+			cmd.look = Vector2(0.003 * cos(tick * 0.07), 1.36 - body.pitch)
+			cmd.shoot = tick < DURATION - 35
+			body.run_tick(cmd, 1.0 / 70, host._sound)
+			client.submit(cmd, body)
+			if cmd.shoot and body.can_fire():
+				body.cooldown = Server.Ballistics.cooldown_ticks(body.weapon)
+				body.kick_weapon()
+		await physics_frame
+	host.measuring = false
+	var samples := host.samples
+	samples.sort()
+	var smallest := DURATION
+	var payload := 0
+	for i in clients.size():
+		var client := clients[i]
+		_check(client.reason.is_empty(), client.reason)
+		_check(client.shots == volleys[int(i >= TOTAL)], "missing or cross-room shot at %d" % i)
+		_check(client._ack >= DURATION - 20, "stalled commands at %d" % i)
+		_check(client.updates > 300, "client %d received only %d updates" % [i, client.updates])
+		smallest = mini(smallest, client.updates)
+		payload += client.payload
+		client.leave()
+	# 30 rounds at ticks 0..290, then 126 ticks reloading and 25 more
+	# shots at 416..656. Allow two late inputs in each 665-tick burst.
+	for room in 2:
+		var count := TOTAL if room == 0 else 2
+		_check(volleys[room] >= 53 * count and volleys[room] <= 55 * count, "sustained fire with reloads")
+	for i in 20:
+		await physics_frame
+	_check(host.teams.fighters.is_empty() and host.fighters.is_empty(), "room cleanup")
+	print("LOAD_RESULT ", JSON.stringify({
+		"ticks": samples.size(), "min_frames": smallest, "server_shots": volleys, "payload": payload,
+		"server_p50_us": samples[samples.size() >> 1],
+		"server_p99_us": samples[floori(samples.size() * 0.99)], "server_max_us": samples[-1],
+	}))
+	if not failed:
+		print("PASS: 62 simultaneous moving and firing clients, isolated rooms, shot delivery and cleanup")
+	quit(1 if failed else 0)

@@ -1,0 +1,91 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+engine="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
+if [ ! -x "$engine" ]; then
+    engine="$(command -v godot || command -v godot4 || true)"
+fi
+if [ -z "$engine" ]; then
+    echo "Install Godot 4.8 or set GODOT to its executable." >&2
+    exit 1
+fi
+log="$(mktemp)"
+trap 'rm -f "$log"' EXIT
+run_check() {
+    # The editor may return zero even when a nested scene had a script error.
+    if ! "$engine" --path . "$@" > "$log" 2>&1 || grep -qE 'ERROR:|ObjectDB instances were leaked|^FAIL([ :])' "$log"; then
+        cat "$log" >&2
+        exit 1
+    fi
+    case " $* " in
+        *" --script "*)
+            if ! grep -qE '^PASS([ :])' "$log"; then
+                cat "$log" >&2
+                echo "No completed test in $*" >&2
+                exit 1
+            fi ;;
+    esac
+    grep -E '^PASS([ :])|^(NET|SIM|LOAD)_RESULT ' "$log" || true
+}
+run_check --headless --import
+run_check --headless --quit-after 4
+run_check --headless --script res://tests/input.gd
+run_check --headless --fixed-fps 70 --script res://tests/menu.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/dust.gd
+run_check --headless --fixed-fps 70 --script res://tests/flight.gd
+run_check --headless --fixed-fps 70 --script res://tests/steps.gd
+run_check --headless --fixed-fps 70 --script res://tests/ballistics.gd
+run_check --headless --fixed-fps 70 --script res://tests/hit_zones.gd
+run_check --headless --fixed-fps 70 --script res://tests/loadout.gd
+run_check --headless --fixed-fps 70 --script res://tests/weapon_models.gd
+run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/effects.gd
+run_check --headless --fixed-fps 70 --script res://tests/touch.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/shooting.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/protocol.gd
+run_check --headless --fixed-fps 70 --script res://tests/command_timing.gd
+run_check --headless --fixed-fps 70 --script res://tests/interpolation.gd
+run_check --headless --fixed-fps 70 --script res://tests/compat.gd
+run_check --headless --fixed-fps 70 --script res://tests/client.gd -- --touch --mute
+run_check --headless --script res://tests/server_match.gd
+run_check --headless --script res://tests/bot.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/bot_routes.gd
+run_check --headless --fixed-fps 70 --script res://tests/team_colors.gd
+run_check --headless --fixed-fps 70 --script res://tests/team_ui.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/team_ui.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/large_ui.gd -- --touch
+run_check --headless --fixed-fps 70 --script res://tests/large_spawns.gd
+run_check --headless --fixed-fps 70 --script res://tests/squads.gd
+run_check --headless --fixed-fps 70 --script res://tests/teams.gd
+run_check --headless --fixed-fps 70 --script res://tests/team_client.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/team_routes.gd -- --all
+run_check --headless --script res://tests/spatial.gd
+run_check --headless --fixed-fps 70 --script res://tests/systems.gd
+run_check --headless --fixed-fps 70 --script res://tests/route.gd
+if [ "${1:-}" = "--network" ]; then
+    run_check --headless --fixed-fps 70 --script res://tests/match_bench.gd
+    # Real ENet sockets use wall time. Accelerating these runs changes delivery.
+    run_check --headless --script res://tests/net_path.gd
+    run_check --headless --script res://tests/net_path.gd -- --rough
+    run_check --headless --script res://tests/net_path.gd -- --rough --burst
+    run_check --headless --script res://tests/full_rooms.gd
+fi
+if [ "${1:-}" = "--photos" ]; then
+    mkdir -p build/frames
+    touch build/.gdignore
+    run_check --audio-driver Dummy --resolution 480x270 --disable-vsync --fixed-fps 70 \
+        --script res://tests/route.gd -- --photos "$PWD/build/frames"
+    run_check --audio-driver Dummy --resolution 960x540 --disable-vsync --fixed-fps 70 \
+        --script res://tests/dust.gd -- --photos "$PWD/build/frames"
+    run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
+        --script res://tests/touch.gd -- --touch --mute --photos "$PWD/build/frames"
+    for test in client shooting bot team_ui team_client hud_perf; do
+        run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
+            --script "res://tests/$test.gd" -- --touch --mute --photos "$PWD/build/frames"
+    done
+    echo "Frames in $PWD/build/frames"
+fi

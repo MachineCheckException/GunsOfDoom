@@ -1,0 +1,483 @@
+extends Node3D
+## Presentation of a remote player. Collision, damage and spawn state stay on
+## the server. RemoteMotion handles the three-tick interpolation delay.
+const Flash = preload("res://logic/muzzle.gd")
+const Distant = preload("res://logic/operator_lod.gd")
+const RemoteMotion = preload("res://logic/remote_motion.gd")
+const Equipment = preload("res://logic/view_weapon.gd")
+const Ballistics = preload("res://logic/ballistics.gd")
+const ACTORS := [preload("res://art/units/tide.glb"), preload("res://art/units/ember.glb")]
+const GUNS := Equipment.GUNS
+const ARMOUR := preload("res://shaders/operator.gdshader")
+const CONTACT := preload("res://shaders/contact.gdshader")
+const COLOURS := [Color("ff474b"), Color("ffdb39")]
+static var _badges: Dictionary = {}
+static var _flare: Mesh
+static var _contact_plane: PlaneMesh
+
+class Leg:
+	var thigh: Node3D
+	var shin: Node3D
+	var boot: MeshInstance3D
+	var side: float
+	var upper_dir: Vector3
+	var lower_dir: Vector3
+	var upper_length: float
+	var lower_length: float
+
+	func _init(unit: Node3D, s: float) -> void:
+		side = s
+		thigh = unit.find_child("*_L_Thigh" if side < 0 else "*_R_Thigh", true, false)
+		shin = thigh.get_child(0)
+		boot = shin.get_child(0)
+		upper_length = shin.position.length()
+		lower_length = boot.position.length()
+		upper_dir = shin.position.normalized()
+		lower_dir = boot.position.normalized()
+
+	func solve(target: Vector3, toe: float) -> void:
+		# Two-bone leg IK. All vectors are in the pelvis' reference space.
+		var reach := target - thigh.position
+		var forward := reach.normalized()
+		var pole := Vector3(side * 0.22, 0, -1).slide(forward).normalized()
+		var a := upper_length
+		var b := lower_length
+		var d := clampf(reach.length(), 0.035, a + b - 0.001)
+		var along := (a*a - b*b + d*d) / (2.0*d)
+		var knee := forward * along + pole * sqrt(maxf(0, a*a - along*along))
+		var top := Basis(Quaternion(upper_dir, knee.normalized()))
+		var bottom := Basis(Quaternion(lower_dir, (forward*d - knee).normalized()))
+		thigh.basis = top
+		shin.basis = top.transposed() * bottom
+		if boot.mesh:
+			boot.basis = bottom.transposed() * Basis(Vector3.UP, -side * 0.09) * Basis(Vector3.RIGHT, toe)
+
+var slot := -1
+var team := -1
+var life := -1
+var weapon := 1
+var alive := false
+var _unit: Node3D
+var _hips: Node3D
+var _spine: Node3D
+var _arm: Node3D
+var _head: Node3D
+var _rack: Node3D
+var _guns: Array[Node3D] = []
+var _legs: Array[Leg] = []
+var _pump: Node3D
+var _magazine: Node3D
+var _bolt: Node3D
+var _pulse_frame: MeshInstance3D
+var _pulse_original: Mesh
+var _reload_ticks := 0.0
+var _shadow: MeshInstance3D
+var _marker: Sprite3D
+var _badge := -1
+var _flash: MeshInstance3D
+var _light: OmniLight3D
+var _paint := ShaderMaterial.new()
+var _steel := ShaderMaterial.new()
+var _shade := ShaderMaterial.new()
+var _probe := PhysicsRayQueryParameters3D.new()
+var _remote := RemoteMotion.new()
+var _time := 0.0
+var _phase := 0.0
+var _motion := 0.0
+var _duck := 0.0
+var _air := 0.0
+var _stance := Vector3.FORWARD
+var _shot := 0.0
+var _wound := 0.0
+var _swap := 0.0
+var _fall := 0.0
+var _since_fire := 1.0
+var _shadow_age := 1.0
+var _distance := 0.0
+var _compact := false
+var _in_view := true
+var _pose_age := 0.0
+var _pose_offset := 0.0
+var _last_wound := 0.0
+var _last_flash := 0.0
+
+static func prepare_teams() -> void:
+	# Do this before the connection timer starts, outside the packet loop.
+	for suit: PackedScene in ACTORS:
+		Distant.rig(suit, GUNS)
+
+func _ready() -> void:
+	_paint.shader = ARMOUR
+	_steel.shader = ARMOUR
+	_shade.shader = CONTACT
+	_probe.collision_mask = 1
+	_shadow = MeshInstance3D.new()
+	_shadow.name = "GroundContact"
+	if not _contact_plane:
+		_contact_plane = PlaneMesh.new()
+		_contact_plane.size = Vector2(1.25, 0.92)
+	_shadow.mesh = _contact_plane
+	_shadow.material_override = _shade
+	_shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_shadow)
+	clear()
+
+func _skin(node: Node3D, material: ShaderMaterial) -> void:
+	for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+		if not mesh.mesh:
+			continue
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.material_override = material
+		# Keep visors legible after weapon and body details are sub-pixel.
+		if team >= 0:
+			mesh.lod_bias = 0.25 if material == _paint else 0.15
+			if mesh.name.ends_with("_Head"):
+				mesh.lod_bias = 0.53
+
+func _update_detail(force := false) -> bool:
+	var camera := get_viewport().get_camera_3d() if team >= 0 else null
+	_distance = 0.0
+	_in_view = true
+	if camera:
+		var offset := camera.global_position - global_position - Vector3.UP * 0.9
+		_distance = offset.length()
+		# A conservative cone only affects pose cadence. Never hide a player.
+		_in_view = offset.dot(camera.global_basis.z) + 1.5 >= 0.39 * _distance
+	# Separate thresholds keep a firefight near the boundary from rebuilding
+	# both rigs on every step. Each player owns exactly one at a time.
+	var far := _distance >= (16.0 if _compact else 21.0)
+	if not force and far == _compact:
+		return false
+	var suit := 1 - team if team >= 0 else slot % 2
+	var prefab := Distant.rig(ACTORS[suit], GUNS) if far else null
+	if not force and not prefab and not _compact:
+		return false
+	_equip(suit, prefab)
+	return true
+
+func _equip(suit: int, prefab: PackedScene) -> void:
+	if _unit:
+		remove_child(_unit)
+		_unit.queue_free()
+		_guns.clear()
+		_legs.clear()
+	# Ember's split goggles for red, Tide's broad visor for yellow.
+	_compact = prefab != null
+	_unit = (prefab if _compact else ACTORS[suit]).instantiate()
+	_unit.name = "Tide" if suit == 0 else "Ember"
+	_paint.set_shader_parameter("team", team)
+	_skin(_unit, _paint)
+	add_child(_unit)
+	_hips = _unit.find_child("*_Hips", true, false)
+	_spine = _unit.find_child("*_Spine", true, false)
+	_head = _unit.find_child("*_Head", true, false)
+	_arm = _unit.find_child("*_Aim", true, false)
+	_rack = _unit.find_child("*_Rack", true, false)
+	for leg_side in [-1.0, 1.0]:
+		_legs.append(Leg.new(_unit, leg_side))
+	_magazine = null
+	_bolt = null
+	_pulse_frame = null
+	_pulse_original = null
+	_guns.resize(GUNS.size())
+	if _compact:
+		for i in GUNS.size():
+			_guns[i] = _rack.get_node("Weapon%d" % (i + 1))
+		_pump = null
+	else:
+		# The two starter models are always available. Load the remaining
+		# assemblies only for nearby players who actually equip them.
+		_mount(0)
+		_mount(1)
+		_pump = _guns[1].find_child("Pump", true, false)
+	_flash = MeshInstance3D.new()
+	_flash.name = "Flash"
+	if not _flare:
+		_flare = Flash.crown()
+		var bright := StandardMaterial3D.new()
+		bright.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bright.vertex_color_use_as_albedo = true
+		bright.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_flare.surface_set_material(0, bright)
+	_flash.mesh = _flare
+	_flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_rack.add_child(_flash)
+	_flash.hide()
+	_last_flash = -1.0
+	_light = null
+	if not _compact:
+		_light = OmniLight3D.new()
+		_light.light_color = Color("ffa037")
+		_light.omni_range = 4.0
+		_rack.add_child(_light)
+		_light.hide()
+	_show_weapon(weapon)
+
+func _mount(index: int) -> void:
+	var gun: Node3D = GUNS[index].instantiate()
+	_skin(gun, _steel)
+	_rack.add_child(gun)
+	_guns[index] = gun
+
+func _show_weapon(id: int) -> void:
+	weapon = id
+	var index := weapon - 1
+	if not _guns[index]:
+		_mount(index)
+	for i in _guns.size():
+		if _guns[i]:
+			_guns[i].visible = i == index
+	_flash.position = Equipment.MUZZLES[index]
+	if _light:
+		_light.position = _flash.position + Vector3.FORWARD * 0.055
+	if not _compact:
+		_magazine = _guns[index].find_child("*Magazine", true, false)
+		_bolt = _guns[index].find_child("*Bolt", true, false)
+
+static func _badge_texture(side: int, bot: bool) -> Texture2D:
+	# One small texture per badge. Both use a downward chevron, with an
+	# additional white diamond on human teammates. The outline survives sand.
+	var key := side * 2 + int(bot)
+	if _badges.has(key):
+		return _badges[key]
+	var icon := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var outline := Color("121827")
+	for row in 64:
+		for col in 64:
+			var x := absf(col - 31.5)
+			var y := row + x * 0.71
+			var diamond := x + absf(row - 15.5)
+			if not bot and diamond <= 14.0:
+				icon.set_pixel(col, row, Color.WHITE if diamond <= 9.0 else outline)
+			elif x < 30 and y >= 35 and y < 61:
+				var inner := x < 25 and y >= 40 and y < 55
+				icon.set_pixel(col, row, COLOURS[side] if inner else outline)
+	icon.generate_mipmaps()
+	_badges[key] = ImageTexture.create_from_image(icon)
+	return _badges[key]
+
+func _identify(local_team: int, bot: bool) -> void:
+	if not alive or team < 0 or team != local_team:
+		if _marker:
+			_marker.hide()
+		return
+	if not _marker:
+		_marker = Sprite3D.new()
+		_marker.name = "Ally"
+		_marker.pixel_size = 1.0 / 64.0
+		_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_marker.no_depth_test = false
+		_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_marker)
+	if _badge != team * 2 + int(bot):
+		_badge = team * 2 + int(bot)
+		_marker.texture = _badge_texture(team, bot)
+	_marker.show()
+
+func clear() -> void:
+	visible = false
+	set_process(false)
+	_remote.clear()
+	life = -1
+	alive = false
+	if _marker:
+		_marker.hide()
+
+func sync(state: Dictionary, local_team: int = -1) -> void:
+	var side := int(state.get("team", -1))
+	var changed: bool = slot != state.slot or team != side
+	var fresh: bool = changed or life != state.life
+	if not _remote.push(state, fresh):
+		return
+	if _remote.snapped:
+		slot = state.slot
+		team = side
+		position = state.position
+		_update_detail(changed)
+		_pose_age = 0.0
+		_pose_offset = slot * 0.0113
+	if fresh:
+		life = state.life
+		_shot = 0.0
+		_swap = 0.0
+		_fall = 0.0
+		_wound = 0.0
+		_since_fire = 1
+		visible = true
+		_unit.visible = true
+		set_process(true)
+	if fresh or weapon != state.weapon:
+		_show_weapon(state.weapon)
+		_swap = 0.0 if fresh else 1.0
+	alive = state.hp > 0
+	_reload_ticks = state.get("reload_ticks", 0) if alive else 0
+	_identify(local_team, state.get("bot", false))
+	if _remote.snapped:
+		_duck = float(state.crouched)
+		_air = 0.0 if state.grounded else 1.0
+		_motion = 0.0
+		_shadow_age = 1
+		_pose(state.velocity, state.yaw, state.pitch, 0.0)
+
+func fire() -> void:
+	if alive:
+		_since_fire = 0
+		_shot = 1.0
+
+func hit() -> void:
+	_wound = 1.0
+
+func _process(delta: float) -> void:
+	# A resumed render loop may report the whole suspension in one frame.
+	# The next server sample handles any real discontinuity in the match.
+	if life < 0 or delta <= 0.0 or delta > 0.2:
+		return
+	_time += delta
+	_remote.advance(delta)
+	position = _remote.position
+	_duck = move_toward(_duck, float(_remote.crouched), 6.0 * delta)
+	_air = move_toward(_air, 0.0 if _remote.grounded else 1.0, 6.8 * delta)
+	_shadow_age += delta
+	_since_fire += delta
+	_reload_ticks = maxf(0.0, _reload_ticks - delta * RemoteMotion.HZ)
+	_shot = maxf(0, _shot - delta * 6.3)
+	_wound = maxf(0, _wound - delta * 6.6)
+	_swap = maxf(0, _swap - delta * 5.3)
+	if not alive:
+		_fall = minf(1, _fall + delta * 2.0)
+	# Interpolation above runs every frame even off-camera. Pose work is
+	# staggered by slot, and a camera turn or shot wakes the rig immediately.
+	var was_in_view := _in_view
+	var rebuilt := _update_detail()
+	_pose_age += delta
+	var interval := 0.0
+	if not _in_view:
+		interval = 0.12
+	elif _compact:
+		interval = 0.065 if _distance >= 45 else 0.045
+	elif _distance >= 10.0:
+		interval = 0.028
+	if interval > delta and not rebuilt and was_in_view == _in_view and _shot < 0.62 \
+			and _last_flash <= 0 and fmod(_time + _pose_offset, interval) >= delta:
+		return
+	_pose(_remote.velocity, _remote.yaw, _remote.pitch, _pose_age)
+	_pose_age = 0.0
+	_floor()
+
+func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
+	if _marker and _marker.visible:
+		var size := clampf(0.030 * _distance, 0.13, 0.84)
+		_marker.scale = Vector3.ONE * size
+		_marker.position.y = 1.91 + size * 0.5 - 0.63 * _duck
+	_unit.rotation = Vector3(0, -PI / 2 - yaw, 0)
+	var planar := Vector3(velocity.x, 0, velocity.z)
+	var speed := planar.length()
+	var weight := clampf(speed / 5.6, 0.0, 1.0) * (1.0 - _air) if alive else 0.0
+	_motion = move_toward(_motion, weight, 8.0 * dt)
+	if speed > 0.2:
+		var move := _unit.basis.transposed() * planar.normalized()
+		_stance = _stance.lerp(move, minf(dt * 16.0, 1.0))
+	_phase = fmod(_phase + dt * minf(23.0, 6.6 + speed * 1.84) * _motion, TAU)
+	var cycle := sin(_phase)
+	var step := cos(_phase)
+	var lift := absf(step)
+	var collapse := smoothstep(0.0, 1.0, _fall)
+	var breath := sin(_time*2.35) * 0.005 * (1.0 - _motion)
+	var crouch := _duck * (1.0 - collapse)
+	var lean := -0.45 * crouch - 0.14 * _motion
+	var recoil := 0.105 * _shot * smoothstep(0.012, 0.061, _since_fire) * Ballistics.recoil_strength(weapon)
+	var reload := 1.0 - _reload_ticks / Ballistics.reload_duration(weapon) if _reload_ticks > 0 else 0.0
+	var lift_weapon := Equipment.reload_lift(reload)
+	var height := 0.889 + breath - 0.596*crouch - _motion*(0.012+0.062*lift)
+	var hips := Vector3(0.018*_motion*cycle, lerpf(height, 0.172, collapse), 0.092*crouch)
+	_hips.position = hips
+	_hips.rotation = Vector3(collapse * 1.57, 0, 0)
+	_spine.rotation = Vector3(lean, 0.059*cycle*_motion, -0.04*_motion*cycle)
+	if not _compact:
+		_head.rotation = Vector3(clampf(pitch*0.80 - lean - 0.23 * lift_weapon, -0.72, 0.81), 0, 0)
+	var aim := clampf(pitch, -1.08, 1.15) - lean + recoil - 0.40 * _swap
+	_arm.rotation = Vector3(aim - collapse * 0.44 - 0.32 * lift_weapon, 0.14 * lift_weapon,
+			-0.45 * collapse - 0.38 * lift_weapon)
+	_arm.position.z = -0.026 + 0.047 * _shot + 0.063 * lift_weapon
+	for leg in _legs:
+		var q := cycle * leg.side
+		var stride := q * (0.296 - 0.139*crouch) * _motion
+		var swing := maxf(0, step * leg.side) * _motion
+		var target := Vector3(leg.side*(0.139 + crouch*0.055), 0.102 + swing*0.193, leg.side*0.071)
+		target += _stance * stride
+		target.y += (0.16 + leg.side*0.07) * _air
+		target.z += (leg.side*0.20 + 0.06) * _air
+		var landing := target - hips
+		landing = landing.lerp(Vector3(0.22*leg.side,-0.79,0.07),collapse)
+		leg.solve(landing, -swing*0.42 - 0.2*_air)
+	if _last_wound != _wound:
+		_last_wound = _wound
+		_paint.set_shader_parameter("impact", _wound)
+		_steel.set_shader_parameter("impact", _wound)
+	var flash := smoothstep(0.63, 1.0, _shot)
+	if _last_flash != flash:
+		_last_flash = flash
+		_paint.set_shader_parameter("muzzle", flash)
+		_steel.set_shader_parameter("muzzle", flash)
+		_flash.visible = flash > 0.01
+		if _light:
+			_light.visible = _flash.visible and _distance < 12.0
+	if flash > 0.01:
+		_flash.rotation.z = _time * 26.0
+		_flash.scale = Vector3.ONE * (1.55 if weapon == 2 else 1.08) * flash
+		if _light:
+			_light.light_energy = flash * 3.4
+	if not _compact:
+		_action(reload)
+
+func _action(t: float) -> void:
+	if weapon == 2:
+		_pump.position.z = Equipment.BOLT_TRAVEL[1] * Equipment.pull(t) if t > 0 \
+				else 0.122 * maxf(0.0, 1.0 - absf(_since_fire - 0.34) * 6.8)
+		return
+	if weapon == 1:
+		if not _magazine and t > 0:
+			_pulse_frame = _guns[0].find_child("PulseFrame", true, false)
+			_pulse_original = _pulse_frame.mesh
+			Equipment.split_pulse(_guns[0])
+			_show_weapon(1)
+		if t <= 0:
+			# Restore the single imported surface and automatic LOD between reloads.
+			if _pulse_frame and _pulse_frame.mesh != _pulse_original:
+				_pulse_frame.mesh = _pulse_original
+				_magazine.hide()
+				_bolt.hide()
+			return
+		if _pulse_frame.mesh == _pulse_original:
+			_pulse_frame.mesh = Equipment._pulse_parts[0]
+			_bolt.show()
+	if not _magazine:
+		return
+	_bolt.position.z = Equipment.BOLT_TRAVEL[weapon - 1] * Equipment.pull(t)
+	_magazine.visible = t < 0.32 or t > 0.41
+	if t >= 0.18 and t < 0.35:
+		_magazine.transform = Equipment.departing_cell(weapon, t)
+	elif t >= 0.35 and t < 0.60:
+		_magazine.transform = Equipment.arriving_cell(weapon, t)
+	else:
+		_magazine.transform = Transform3D.IDENTITY
+
+func _floor() -> void:
+	if not _in_view or _distance >= 21.0:
+		_shadow.hide()
+		return
+	if _shadow_age < (0.12 if _distance >= 12.0 else 0.034):
+		return
+	_shadow_age = 0
+	_probe.from = global_position + Vector3.UP * 0.48
+	_probe.to = _probe.from - Vector3.UP * 2.65
+	var hit_point := get_world_3d().direct_space_state.intersect_ray(_probe)
+	_shadow.visible = not hit_point.is_empty() and hit_point.normal.y > 0.6
+	if _shadow.visible:
+		var normal: Vector3 = hit_point.normal
+		_shadow.global_position = hit_point.position + normal * 0.013
+		_shadow.basis = Basis(Quaternion(Vector3.UP, normal))
+		_shade.set_shader_parameter("strength", clampf(1.05 - _shadow.position.length()*0.61, 0.13, 1.0))
+
+func muzzle_position() -> Vector3:
+	return _flash.global_position if _flash else global_position

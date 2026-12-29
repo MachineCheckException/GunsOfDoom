@@ -1,0 +1,8 @@
+.godot/
+.work/
+build/
+.DS_Store
+*.tmp
+*.blend[0-9]*
+__pycache__/
+*.pyc

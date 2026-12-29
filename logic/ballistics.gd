@@ -1,0 +1,193 @@
+extends RefCounted
+## Sight displacement, bloom and pellet directions shared by server and client.
+## Yaw and pitch input stay independent, so pulling down can counter a burst.
+const BURST_DRIFT := [0.09, -0.07, 0.13, 0.17, 0.25, 0.12, -0.19, -0.32, -0.27, -0.14, 0.22, 0.36]
+const PULSE_COOLDOWN := 10
+const SCATTER_COOLDOWN := 43
+const SCATTER_PELLETS := 9
+const PULSE_DAMAGE := 22
+const SCATTER_DAMAGE := 16
+const PULSE_RANGE := 180.0
+const SCATTER_RANGE := 15.0
+const FULL_DAMAGE_RANGE := 5.0
+const PELLET_CONE := 0.092
+const PRECISE_ROUNDS := 3
+const SHOTS_TO_FULL_SPREAD := 10
+const RESET_TIME := 0.40
+const BURST_DEGREES := 3.15
+const RUN_DEGREES := 2.55
+const JUMP_DEGREES := 4.15
+const WEAPON_COUNT := 4
+const MAG_SIZE := 30
+const STARTER_MASK := 3
+const ALL_WEAPONS := (1 << WEAPON_COUNT) - 1
+const KILL_REWARD := 50
+const MAX_CREDITS := 0x7fffffff
+# IDs are shared by the authoritative match, input, HUD and the two rigs.
+const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE"]
+const PRICES := [0, 0, 200, 350]
+const RELOAD_TICKS := [126, 168, 98, 147]
+const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, 23]
+const REACH := [PULSE_RANGE, SCATTER_RANGE, 65.0, 225.0]
+const KICK := [1.0, 1.6, 0.61, 1.8]
+# Per projectile, in HitZones order: torso, head, legs.
+const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30]]
+var profile := 1
+var offset := Vector2.ZERO
+var heat := 0.0
+var pace := 0.0
+var _spring := Vector2.ZERO
+var _age := 1.0
+var _number := 0
+var _burst := 0
+var _air := false
+var _low := false
+var _rng := RandomNumberGenerator.new()
+
+static func valid_weapon(weapon: int) -> bool:
+	return weapon >= 1 and weapon <= WEAPON_COUNT
+
+static func weapon_name(weapon: int) -> String:
+	return NAMES[weapon - 1]
+
+static func price(weapon: int) -> int:
+	return PRICES[weapon - 1]
+
+static func reload_duration(weapon: int) -> int:
+	return RELOAD_TICKS[weapon - 1]
+
+static func cooldown_ticks(weapon: int) -> int:
+	return FIRE_TICKS[weapon - 1]
+
+static func projectile_count(weapon: int) -> int:
+	return SCATTER_PELLETS if weapon == 2 else 1
+
+static func base_damage(weapon: int) -> int:
+	return DAMAGE[weapon - 1][0]
+
+static func recoil_strength(weapon: int) -> float:
+	return KICK[weapon - 1]
+
+static func shot_range(weapon: int) -> float:
+	return REACH[weapon - 1]
+
+static func damage(weapon: int, distance: float, zone := 0) -> int:
+	if not valid_weapon(weapon) or zone < 0 or zone > 2:
+		return 0
+	if distance >= shot_range(weapon):
+		return 0
+	var power: int = DAMAGE[weapon - 1][zone]
+	if weapon == 2:
+		var remaining := (SCATTER_RANGE - distance) / (SCATTER_RANGE - FULL_DAMAGE_RANGE)
+		return roundi(power * clampf(remaining, 0.0, 1.0))
+	if weapon == 3:
+		return roundi(power * lerpf(1.0, 0.55, smoothstep(11.0, 36.0, distance)))
+	return power
+
+func end_burst() -> void:
+	offset = Vector2.ZERO
+	_spring = Vector2.ZERO
+	heat = 0.0
+	_age = 1.0
+	_burst = 0
+
+func reset() -> void:
+	end_burst()
+	profile = 1
+	pace = 0.0
+	_number = 0
+	_air = false
+	_low = false
+
+func tick(delta: float, movement: Vector3, grounded: bool, low: bool) -> void:
+	_low = low
+	_air = not grounded
+	pace = move_toward(pace, clampf(Vector2(movement.x, movement.z).length() / 7.6, 0, 1), delta * 6.5)
+	if _burst == 0:
+		return
+	_age += delta
+	if _age >= (0.30 if profile == 4 else RESET_TIME):
+		end_burst()
+		return
+	# The kick is visible, but settles before the next 7 Hz round leaves the muzzle.
+	_spring = _spring * exp(-delta * 29.0) if _age < 0.12 else Vector2.ZERO
+	if _age > 0.165:
+		offset *= exp(-delta * 18.0)
+		heat = move_toward(heat, 0.0, delta * 4.5)
+
+func aim() -> Vector2:
+	return offset + _spring
+
+func deviation() -> float:
+	var degrees := heat * (0.32 + heat * 0.68) * BURST_DEGREES + pace * RUN_DEGREES
+	if profile == 3:
+		degrees = 0.24 + 3.65 * heat + 1.56 * pace
+	elif profile == 4:
+		degrees = heat * 0.6 + 4.6 * pace
+	if _air:
+		degrees += JUMP_DEGREES
+	elif _low:
+		degrees *= 0.56
+	return deg_to_rad(degrees)
+
+func kick(heavy: bool) -> void:
+	var control := 0.77 if _low and not _air else 1.0
+	var lateral := float(BURST_DRIFT[_burst % BURST_DRIFT.size()])
+	_burst += 1
+	# The shot has already been resolved. Recoil from round three starts
+	# affecting round four. Running and airborne penalties stay independent.
+	if profile == 3:
+		offset += Vector2(deg_to_rad(lateral * 0.68), 0.0026) * control
+		offset = offset.clamp(Vector2(-0.027, 0), Vector2(0.027, 0.047))
+		heat = minf(1, heat + 0.09)
+	elif profile == 4:
+		offset = Vector2(deg_to_rad(lateral * 0.6), 0.032) * control
+		heat = 0.5
+	elif heavy or _burst >= PRECISE_ROUNDS:
+		var rise := 1.45 if heavy else 0.24 + 0.32 * heat
+		offset += Vector2(deg_to_rad(lateral), deg_to_rad(rise)) * control
+		offset = offset.clamp(Vector2(-0.034, 0), Vector2(0.034, 0.076))
+		heat = minf(1, heat + (0.66 if heavy else 1.0 / SHOTS_TO_FULL_SPREAD))
+	_spring = Vector2(deg_to_rad(lateral*1.35), deg_to_rad(1.62 if heavy else 0.42)) * control
+	if profile == 4:
+		_spring.y = 0.026 * control
+	elif profile == 3:
+		_spring *= 0.55
+	_age = 0
+	_number += 1
+
+func directions(yaw: float, pitch: float, heavy: bool) -> PackedVector3Array:
+	var sight := aim()
+	yaw += sight.x
+	pitch = clampf(pitch + sight.y, -1.55, 1.55)
+	var cy := cos(yaw)
+	var sy := sin(yaw)
+	var cp := cos(pitch)
+	var front := Vector3(cy * cp, sin(pitch), sy * cp)
+	var cone := deviation()
+	var rays := PackedVector3Array()
+	rays.resize(SCATTER_PELLETS if heavy else 1)
+	if not heavy and cone == 0.0:
+		rays[0] = front.normalized()
+		return rays
+	var right := Vector3(-sy, 0.0, cy)
+	var up := right.cross(front)
+	# Reseed per volley so a preview cannot change the next shot. Consume
+	# both disk samples even at zero spread to preserve the pellet pattern.
+	_rng.seed = 71389 + 15485863 * _number
+	var angle := _rng.randf()
+	var radius := _rng.randf()
+	var centre := front
+	if cone != 0.0:
+		var drift := Vector2.from_angle(angle * TAU) * sqrt(radius) * tan(cone)
+		centre = front + right * drift.x + up * drift.y
+	rays[0] = centre.normalized()
+	if not heavy:
+		return rays
+	# One central pellet plus a rotated, evenly distributed pattern.
+	var turn := _rng.randf() * TAU
+	for i in SCATTER_PELLETS - 1:
+		var r := sqrt((i + 1.0) / (SCATTER_PELLETS - 1)) * PELLET_CONE
+		var azimuth := turn + i * 2.39996323 + _rng.randf_range(-0.10, 0.10)
+		rays[i + 1] = (centre + r * (right*cos(azimuth) + up*sin(azimuth))).normalized()
+	return rays

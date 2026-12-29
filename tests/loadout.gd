@@ -1,0 +1,208 @@
+extends SceneTree
+## Deterministic authoritative firing, accounting, decoding and reconciliation.
+## No production sockets, no client-provided balances or hit claims.
+const Arena = preload("res://logic/arena_match.gd")
+const Guns = preload("res://logic/ballistics.gd")
+const Hit = preload("res://logic/hit_zones.gd")
+const Link = preload("res://logic/arena_link.gd")
+const Frame = preload("res://logic/net_frame.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const Command = preload("res://logic/controls.gd")
+const Runner = preload("res://logic/runner.gd")
+const DT := 1.0 / Wire.HZ
+var room := Arena.new()
+var shooter: Arena.Fighter
+var enemy: Arena.Fighter
+var failed := false
+var shots := 0
+var checks := 0
+var hurt := PackedByteArray()
+
+func _initialize() -> void:
+	root.add_child(room)
+	room.outgoing.connect(_event)
+	_run.call_deferred()
+
+func _event(data: PackedByteArray, _reliable: bool) -> void:
+	if data[0] == Wire.Kind.SHOT:
+		shots += 1
+	elif data[0] == Wire.Kind.HURT:
+		hurt = data
+
+func _check(ok: bool, why: String) -> void:
+	checks += 1
+	if not ok:
+		if not failed:
+			printerr("FAIL loadout: ", why)
+		failed = true
+
+func _fire_at(weapon: int, height: float, distance := 8.0, hp := 100, low := false) -> int:
+	var body := shooter.body
+	body.reset(Vector3.ZERO)
+	body.weapon = weapon
+	body.ballistics.profile = weapon
+	body.pitch = atan((height - Runner.EYE) / distance)
+	var feet := Vector3.RIGHT * distance
+	enemy.body.reset(feet)
+	enemy.body.hp = hp
+	enemy.history.record(room.tick, feet, low)
+	shooter.view_tick = room.tick + Wire.VIEW_TICKS
+	hurt.clear()
+	room._fire(shooter, [shooter, enemy])
+	return hp - enemy.body.hp
+
+func _damage() -> void:
+	var body := shooter.body
+	body.reset_inventory(true)
+	var cases := [
+		[1, 1.60, 55, Hit.HEAD], [1, 1.10, 22, Hit.BODY], [1, 0.43, 15, Hit.LEGS],
+		[3, 1.60, 28, Hit.HEAD], [3, 1.10, 14, Hit.BODY], [3, 0.43, 10, Hit.LEGS],
+		[4, 1.60, 100, Hit.HEAD], [4, 1.10, 43, Hit.BODY], [4, 0.43, 30, Hit.LEGS],
+	]
+	for sample in cases:
+		var before := body.credits
+		var amount := _fire_at(sample[0], sample[1])
+		_check(amount == sample[2] and hurt.size() == 17 and hurt[3] == amount, "damage %s" % [sample])
+		_check(not hurt.is_empty() and (hurt[16] & 3) == sample[3] and bool(hurt[16] & 4) == (amount == 100), "zone and fatal flag")
+		_check(body.credits - before == amount + (50 if amount == 100 else 0), "damage points plus frag")
+		_check(body.ammo() == 29, "one round per trigger")
+	_check(_fire_at(1, 1.60, 8.0, 100, true) == 0 and hurt.is_empty(), "crouched target avoids high round")
+	_check(_fire_at(1, 0.94, 8.0, 100, true) == 55, "crouched headshot")
+	_check(_fire_at(1, 0.60, 8.0, 100, true) == 22, "crouched chest")
+	_check(_fire_at(1, 0.14, 8.0, 100, true) == 15, "crouched legs")
+	_check(Guns.damage(3, 40.0, Hit.HEAD) < Guns.damage(3, 6.0, Hit.HEAD), "SMG falloff")
+	_check(_fire_at(2, 1.13, 16.0) == 0 and hurt.is_empty(), "shotgun hard limit")
+	var before := body.credits
+	_check(_fire_at(2, 1.13, 2.8, 7) == 7 and body.credits - before == 57, "pellets cannot farm overkill")
+	_check(body.ammo() == 29 and hurt.size() == 17 and hurt[16] == 4, "one shell and one aggregate event")
+	before = body.credits
+	shooter.team = 0
+	enemy.team = 0
+	_check(_fire_at(4, 1.6) == 0 and body.credits == before, "friendly fire pays nothing")
+	shooter.team = -1
+	enemy.team = -1
+	body.credits = Guns.MAX_CREDITS - 1
+	_fire_at(4, 1.60)
+	_check(body.credits == Guns.MAX_CREDITS, "bounded wallet")
+
+func _economy() -> void:
+	var body := shooter.body
+	body.reset_inventory()
+	body.reset(Vector3.ZERO)
+	var buy := Wire.buy(shooter.life, 3)
+	body.credits = 199
+	_check(not room.buy(shooter, buy) and not body.has_weapon(3), "insufficient funds")
+	body.select(3, room._sound)
+	_check(body.weapon == 1 and body.credits == 199, "cannot equip before purchase")
+	body.credits = 550
+	for n in buy.size():
+		_check(not room.buy(shooter, buy.slice(0, n)), "truncated order")
+	_check(not room.buy(shooter, Wire.buy(shooter.life + 1, 3)), "stale order")
+	_check(not room.buy(shooter, Wire.buy(shooter.life, 255)), "unknown gun")
+	_check(room.buy(shooter, buy) and body.credits == 350 and body.has_weapon(3), "server charges exact cost")
+	_check(not room.buy(shooter, buy) and body.credits == 350, "repeat cannot charge twice")
+	body.select(3, room._sound)
+	body.magazines[2] = 4
+	body.tick_reload(true)
+	room._die(shooter, null)
+	_check(body.reload_ticks == 0 and not room.buy(shooter, Wire.buy(shooter.life, 4)), "death cancels reload and blocks purchase")
+	var stale := Wire.buy(shooter.life, 4)
+	room._start_life(shooter, 0, Vector3.ZERO, 0.0)
+	_check(not room.buy(shooter, stale) and body.has_weapon(3) and body.weapon == 3 and body.ammo() == 30, "new life keeps unlocks and refills")
+	_check(body.credits == 350 and room.buy(shooter, Wire.buy(shooter.life, 4)) and body.credits == 0, "wallet across respawn")
+	body.reset_inventory()
+	_check(body.owned_mask == Guns.STARTER_MASK and body.weapon == 1 and body.credits == 0, "clean handoff")
+
+func _reloads() -> void:
+	var body := shooter.body
+	body.reset_inventory(true)
+	for weapon in range(1, 5):
+		body.weapon = weapon
+		body.reset(Vector3.ZERO)
+		var total := Guns.reload_duration(weapon)
+		body.tick_reload(true)
+		_check(body.reload_ticks == 0 and body.can_fire(), "full reload ignored")
+		var before := shots
+		for i in 30:
+			body.cooldown = 0
+			room._fire(shooter, [shooter])
+			_check(body.ammo() == 29 - i, "authoritative shot count")
+		_check(shots - before == 30 and body.reload_ticks == total and body.ammo() == 0, "auto reload on last round")
+		for i in total - 1:
+			body.replay_equipment(weapon, true, true)
+			_check(not body.can_fire() and body.ammo() == 0, "repeated inputs cannot bypass reload")
+		room._fire(shooter, [shooter])
+		_check(shots - before == 30 and body.reload_ticks == 1, "blocked on penultimate tick")
+		body.replay_equipment(weapon, false, false)
+		_check(body.can_fire() and body.ammo() == 30, "reload duration")
+		for cycle in 4:
+			room._fire(shooter, [shooter])
+			body.tick_reload(true)
+			_check(body.reload_ticks == total and body.ammo() == 29, "manual reload")
+			for i in total:
+				body.replay_equipment(weapon, false, false)
+			_check(body.ammo() == 30, "unlimited reserve")
+	body.magazines[3] = 6
+	body.tick_reload(true)
+	body.select(1, room._sound)
+	_check(body.reload_ticks == 0 and body.ammo() == 30 and not body.can_fire(), "swap interrupts reload")
+	body.select(4, room._sound)
+	_check(body.ammo() == 6 and body.reload_ticks == 0, "partial magazine remains")
+	body.magazines[3] = 0
+	body.select(1, room._sound)
+	body.replay_equipment(4, false, true)
+	_check(body.reload_ticks == Guns.reload_duration(4), "returning to empty gun restarts reload")
+
+func _codec() -> void:
+	var body := shooter.body
+	body.credits = 377
+	var cmd := Command.new()
+	cmd.reload = true
+	var input := Wire.input_frame(cmd, body, 3)
+	var copy := Wire.decode_input(input, 0)
+	_check(copy.reload and copy.switch_to == 4, "full precision input")
+	input[0] |= 128
+	_check(Wire.decode_input(input, 0) == null, "reserved input bit")
+	var full := Wire.state(9, [shooter])
+	var packed := Frame.encode(9, [shooter], [])
+	var a := Wire.players(full)
+	var b := Frame.players(packed)
+	_check(a.size() == 1 and b.size() == 1, "decode both records")
+	for state: Dictionary in a + b:
+		_check(state.weapon == 4 and state.gear == body.gear() and state.credits == 377 and state.reload_ticks == 147, "both gear formats")
+	for field in [5 + 49, 5 + 50, 5 + 53, 5 + 57]:
+		var broken := full.duplicate()
+		broken[field] = 255
+		_check(Wire.players(broken).is_empty(), "reject malformed full inventory")
+	var bad := packed.duplicate()
+	bad[Frame.HEADER + Frame.BASE + 4] |= 31
+	_check(Frame.players(bad).is_empty(), "31 rounds rejected")
+	bad = packed.duplicate()
+	bad[Frame.HEADER + Frame.BASE + 12] = 0
+	_check(Frame.players(bad).is_empty(), "reload flag and remaining time must agree")
+	body.reset(Vector3.ZERO)
+	body.weapon = 1
+	shooter.ack = 10
+	var state: Dictionary = Wire.players(Wire.state(11, [shooter]))[0]
+	var link := Link.new()
+	link._slot = shooter.slot
+	link._new_life(shooter.life)
+	link._seq = 12
+	link._gun_commands[11] = 1 | 16
+	link._gun_commands[12] = 1 | 8
+	for i in 3:
+		link.reconcile_gear(body, state)
+		_check(body.ammo() == 29 and body.reload_ticks == 126 and body.cooldown == 9, "unacknowledged fire then reload replayed once")
+	link.free()
+
+func _run() -> void:
+	room.tick = 100
+	shooter = room._create_fighter(1)
+	enemy = room._create_fighter(2)
+	_damage()
+	_economy()
+	_reloads()
+	_codec()
+	if not failed:
+		print("PASS: ", checks, " gear, damage zone, economy, reload and reconciliation checks")
+	quit(1 if failed else 0)

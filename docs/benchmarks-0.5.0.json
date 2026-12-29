@@ -1,0 +1,1172 @@
+{
+  "engine": "Godot 4.8",
+  "environment": "macOS, headless",
+  "tick_hz": 70,
+  "net_path": {
+    "units": "bytes and packets in [client to server, server to client] order, before relay losses, with ENet overhead, excluding IP and UDP headers",
+    "0.4.0": {
+      "clean": [
+        {
+          "burst": false,
+          "bytes": [
+            57783,
+            180632
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0177028998732567,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0167522747069597,
+          "fire_max_ticks": 2,
+          "fire_median_ticks": 2,
+          "highest_ack": 697,
+          "input_lag_p95_ticks": 4,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            732,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57777,
+            180646
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0175845865160227,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0130642745643854,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 697,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            731,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57775,
+            180585
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0175845865160227,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0130642745643854,
+          "fire_max_ticks": 2,
+          "fire_median_ticks": 2,
+          "highest_ack": 696,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            731,
+            400
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            51629,
+            180638
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0175845865160227,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0130642745643854,
+          "fire_max_ticks": 2,
+          "fire_median_ticks": 2,
+          "highest_ack": 696,
+          "input_lag_p95_ticks": 4,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            657,
+            401
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57793,
+            180669
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0177028998732567,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0167522747069597,
+          "fire_max_ticks": 2,
+          "fire_median_ticks": 1,
+          "highest_ack": 697,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            733,
+            403
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57803,
+            180695
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0177028998732567,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0167522747069597,
+          "fire_max_ticks": 2,
+          "fire_median_ticks": 2,
+          "highest_ack": 697,
+          "input_lag_p95_ticks": 4,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            734,
+            404
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57791,
+            180667
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0177028998732567,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0167522747069597,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 698,
+          "input_lag_p95_ticks": 2,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            732,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        }
+      ],
+      "rough": [
+        {
+          "burst": false,
+          "bytes": [
+            57791,
+            180721
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0360624678432941,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            57,
+            31
+          ],
+          "final_error_m": 0.013048374094069,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 692,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 7,
+          "packets": [
+            737,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 318
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57799,
+            180721
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0360624678432941,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            57,
+            31
+          ],
+          "final_error_m": 0.013048374094069,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 692,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 7,
+          "packets": [
+            737,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 316
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57791,
+            180684
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0360624678432941,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            57,
+            31
+          ],
+          "final_error_m": 0.013048374094069,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 692,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 7,
+          "packets": [
+            736,
+            401
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 316
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57819,
+            180702
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0360624678432941,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            57,
+            31
+          ],
+          "final_error_m": 0.0130484784021974,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 690,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 6,
+          "packets": [
+            740,
+            403
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 316
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57831,
+            180749
+          ],
+          "commands": 701,
+          "correction_max_m": 0.0360624678432941,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            57,
+            31
+          ],
+          "final_error_m": 0.0130484784021974,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 692,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 6,
+          "packets": [
+            741,
+            405
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 318
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57809,
+            180747
+          ],
+          "commands": 701,
+          "correction_max_m": 0.209680914878845,
+          "correction_p95_m": 0.0233098659664392,
+          "dropped": [
+            57,
+            31
+          ],
+          "final_error_m": 0.0172434449195862,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 692,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 6,
+          "packets": [
+            737,
+            405
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 317
+        },
+        {
+          "burst": false,
+          "bytes": [
+            57809,
+            180674
+          ],
+          "commands": 701,
+          "correction_max_m": 0.221093282103539,
+          "correction_p95_m": 0.0243364963680506,
+          "dropped": [
+            57,
+            31
+          ],
+          "final_error_m": 0.0185866225510836,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 691,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 6,
+          "packets": [
+            738,
+            406
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 320
+        }
+      ]
+    },
+    "0.5.0": {
+      "clean": [
+        {
+          "burst": false,
+          "bytes": [
+            29115,
+            77257
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0180310346186161,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0175088047981262,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 678,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            713,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            28997,
+            77243
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0180310346186161,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0175088047981262,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 678,
+          "input_lag_p95_ticks": 2,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            712,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            29173,
+            77257
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0180310346186161,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0175088047981262,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 678,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            713,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            29368,
+            77328
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0180310346186161,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0175088047981262,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 678,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 3,
+          "packets": [
+            713,
+            403
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 350
+        },
+        {
+          "burst": false,
+          "bytes": [
+            29396,
+            76825
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0180310346186161,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0175088047981262,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 678,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 5,
+          "packets": [
+            713,
+            400
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 348
+        },
+        {
+          "burst": false,
+          "bytes": [
+            29074,
+            76809
+          ],
+          "commands": 679,
+          "correction_max_m": 0.018041891977191,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0174766294658184,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 678,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 4,
+          "packets": [
+            712,
+            399
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 348
+        },
+        {
+          "burst": false,
+          "bytes": [
+            29421,
+            76985
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0170424561947584,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            0,
+            0
+          ],
+          "final_error_m": 0.0137895848602057,
+          "fire_max_ticks": 1,
+          "fire_median_ticks": 1,
+          "highest_ack": 678,
+          "input_lag_p95_ticks": 3,
+          "jump": true,
+          "max_gap_ticks": 4,
+          "packets": [
+            710,
+            399
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": false,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 349
+        }
+      ],
+      "rough": [
+        {
+          "burst": false,
+          "bytes": [
+            34436,
+            77265
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0187162328511477,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            54,
+            31
+          ],
+          "final_error_m": 0.0179623793810606,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 677,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 7,
+          "packets": [
+            718,
+            402
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 317
+        },
+        {
+          "burst": false,
+          "bytes": [
+            34429,
+            77285
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0184873603284359,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            54,
+            31
+          ],
+          "final_error_m": 0.0143510699272156,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 677,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 6,
+          "packets": [
+            718,
+            403
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 316
+        },
+        {
+          "burst": false,
+          "bytes": [
+            34457,
+            77285
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0187162328511477,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            54,
+            31
+          ],
+          "final_error_m": 0.0179623793810606,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 677,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 6,
+          "packets": [
+            718,
+            404
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 317
+        },
+        {
+          "burst": false,
+          "bytes": [
+            34395,
+            77278
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0180310346186161,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            53,
+            31
+          ],
+          "final_error_m": 0.0175505299121141,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 677,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 8,
+          "packets": [
+            715,
+            401
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 319
+        },
+        {
+          "burst": false,
+          "bytes": [
+            34411,
+            77305
+          ],
+          "commands": 679,
+          "correction_max_m": 0.01932642608881,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            53,
+            31
+          ],
+          "final_error_m": 0.0182928238064051,
+          "fire_max_ticks": 4,
+          "fire_median_ticks": 4,
+          "highest_ack": 677,
+          "input_lag_p95_ticks": 8,
+          "jump": true,
+          "max_gap_ticks": 7,
+          "packets": [
+            716,
+            403
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 318
+        },
+        {
+          "burst": false,
+          "bytes": [
+            34439,
+            77312
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0193351581692696,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            54,
+            31
+          ],
+          "final_error_m": 0.0143719622865319,
+          "fire_max_ticks": 5,
+          "fire_median_ticks": 5,
+          "highest_ack": 677,
+          "input_lag_p95_ticks": 9,
+          "jump": true,
+          "max_gap_ticks": 7,
+          "packets": [
+            720,
+            400
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 318
+        },
+        {
+          "burst": false,
+          "bytes": [
+            34425,
+            77286
+          ],
+          "commands": 679,
+          "correction_max_m": 0.0207758508622646,
+          "correction_p95_m": 0.0,
+          "dropped": [
+            53,
+            31
+          ],
+          "final_error_m": 0.0147134391590953,
+          "fire_max_ticks": 4,
+          "fire_median_ticks": 4,
+          "highest_ack": 677,
+          "input_lag_p95_ticks": 8,
+          "jump": true,
+          "max_gap_ticks": 7,
+          "packets": [
+            717,
+            403
+          ],
+          "requested": 16,
+          "resolved": 16,
+          "rough": true,
+          "seconds": 10.0,
+          "shots": 16,
+          "snapshots": 320
+        }
+      ]
+    }
+  },
+  "match_bench": {
+    "warmup_ticks": 350,
+    "seed": 1314,
+    "0.4.0": [
+      {
+        "frame_bytes": 503.0,
+        "frames": 2450,
+        "max_us": 1000,
+        "mean_us": 262.929183673469,
+        "p50_us": 227,
+        "p95_us": 508,
+        "p99_us": 674,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 503.0,
+        "frames": 2450,
+        "max_us": 802,
+        "mean_us": 255.765714285714,
+        "p50_us": 220,
+        "p95_us": 493,
+        "p99_us": 633,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 503.0,
+        "frames": 2450,
+        "max_us": 993,
+        "mean_us": 260.53693877551,
+        "p50_us": 225,
+        "p95_us": 494,
+        "p99_us": 665,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 503.0,
+        "frames": 2450,
+        "max_us": 2735,
+        "mean_us": 257.963469387755,
+        "p50_us": 223,
+        "p95_us": 493,
+        "p99_us": 649,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 503.0,
+        "frames": 2450,
+        "max_us": 766,
+        "mean_us": 256.569387755102,
+        "p50_us": 221,
+        "p95_us": 491,
+        "p99_us": 633,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 503.0,
+        "frames": 2450,
+        "max_us": 1089,
+        "mean_us": 260.539183673469,
+        "p50_us": 224,
+        "p95_us": 499,
+        "p99_us": 666,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 503.0,
+        "frames": 2450,
+        "max_us": 774,
+        "mean_us": 256.90693877551,
+        "p50_us": 221,
+        "p95_us": 495,
+        "p99_us": 649,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      }
+    ],
+    "0.5.0": [
+      {
+        "frame_bytes": 215.552653061225,
+        "frames": 2450,
+        "max_us": 922,
+        "mean_us": 193.48306122449,
+        "p50_us": 165,
+        "p95_us": 377,
+        "p99_us": 501,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 215.552653061225,
+        "frames": 2450,
+        "max_us": 3768,
+        "mean_us": 194.893469387755,
+        "p50_us": 166,
+        "p95_us": 384,
+        "p99_us": 529,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 215.552653061225,
+        "frames": 2450,
+        "max_us": 967,
+        "mean_us": 194.745510204082,
+        "p50_us": 167,
+        "p95_us": 384,
+        "p99_us": 515,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 215.552653061225,
+        "frames": 2450,
+        "max_us": 17103,
+        "mean_us": 200.900612244898,
+        "p50_us": 168,
+        "p95_us": 387,
+        "p99_us": 531,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 215.552653061225,
+        "frames": 2450,
+        "max_us": 927,
+        "mean_us": 194.320816326531,
+        "p50_us": 167,
+        "p95_us": 379,
+        "p99_us": 506,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 215.552653061225,
+        "frames": 2450,
+        "max_us": 924,
+        "mean_us": 194.370408163265,
+        "p50_us": 166,
+        "p95_us": 379,
+        "p99_us": 507,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      },
+      {
+        "frame_bytes": 215.552653061225,
+        "frames": 2450,
+        "max_us": 931,
+        "mean_us": 191.834489795918,
+        "p50_us": 164,
+        "p95_us": 375,
+        "p99_us": 495,
+        "scores": [
+          15,
+          20
+        ],
+        "ticks": 4900
+      }
+    ]
+  },
+  "full_rooms": {
+    "server": "0.5.0",
+    "payload": "all incoming game messages on twelve peers excluding transport headers",
+    "0.4.0 transport": [
+      {
+        "min_frames": 349,
+        "payload": 2019730,
+        "server_max_us": 3633,
+        "server_p50_us": 718,
+        "server_p99_us": 3200,
+        "server_shots": [
+          670,
+          134
+        ],
+        "ticks": 700
+      },
+      {
+        "min_frames": 349,
+        "payload": 2019730,
+        "server_max_us": 3638,
+        "server_p50_us": 589,
+        "server_p99_us": 3140,
+        "server_shots": [
+          670,
+          134
+        ],
+        "ticks": 700
+      },
+      {
+        "min_frames": 349,
+        "payload": 2019730,
+        "server_max_us": 4276,
+        "server_p50_us": 803,
+        "server_p99_us": 3512,
+        "server_shots": [
+          670,
+          134
+        ],
+        "ticks": 700
+      }
+    ],
+    "0.5.0 transport": [
+      {
+        "min_frames": 350,
+        "payload": 1078496,
+        "server_max_us": 3112,
+        "server_p50_us": 285,
+        "server_p99_us": 1570,
+        "server_shots": [
+          670,
+          134
+        ],
+        "ticks": 700
+      },
+      {
+        "min_frames": 349,
+        "payload": 1078016,
+        "server_max_us": 3509,
+        "server_p50_us": 907,
+        "server_p99_us": 3110,
+        "server_shots": [
+          670,
+          134
+        ],
+        "ticks": 700
+      },
+      {
+        "min_frames": 349,
+        "payload": 1078016,
+        "server_max_us": 4024,
+        "server_p50_us": 677,
+        "server_p99_us": 2942,
+        "server_shots": [
+          670,
+          134
+        ],
+        "ticks": 700
+      }
+    ]
+  }
+}

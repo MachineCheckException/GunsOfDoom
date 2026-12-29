@@ -1,0 +1,149 @@
+extends SceneTree
+## Exercise the same rig functions as a client, without a socket or display.
+const Hands = preload("res://logic/view_weapon.gd")
+const Rival = preload("res://logic/rival.gd")
+const Runner = preload("res://logic/runner.gd")
+const Ballistics = preload("res://logic/ballistics.gd")
+const Wire = preload("res://logic/net_wire.gd")
+var player: Runner
+var hands: Hands
+var failed := false
+
+func _initialize() -> void:
+	_drive.call_deferred()
+
+func _check(ok: bool, why: String) -> void:
+	if not ok:
+		if not failed:
+			printerr("FAIL weapon rig: ", why, " weapon=", player.weapon, " reload=", player.reload_ticks)
+		failed = true
+
+func _models() -> void:
+	_check(Hands.GUNS.size() == Ballistics.WEAPON_COUNT, "asset count")
+	var pulse := Hands.PULSE.instantiate()
+	var original: Mesh = pulse.find_child("PulseFrame", true, false).mesh
+	var total := 0
+	for part in Hands._pulse_parts:
+		total += part.surface_get_array_index_len(0)
+	_check(total == original.surface_get_array_index_len(0), "pulse faces preserved")
+	_check(Hands._pulse_parts[1].surface_get_array_index_len(0) == 564 * 3 and
+		Hands._pulse_parts[2].surface_get_array_index_len(0) == 216 * 3, "pulse cell and lug isolated")
+	pulse.free()
+	for id in [3, 4]:
+		var gun := hands._weapons[id - 1]
+		var frame := gun.find_child("*Frame", true, false) as MeshInstance3D
+		var cell := gun.find_child("*Magazine", true, false) as MeshInstance3D
+		var bolt := gun.find_child("*Bolt", true, false) as MeshInstance3D
+		_check(frame and cell and bolt, "rigid assemblies")
+		var bounds := frame.mesh.get_aabb()
+		_check(absf(bounds.position.z - Hands.MUZZLES[id - 1].z) < 0.004, "flash aligned to barrel")
+		_check(bounds.size.z < 0.68 if id == 3 else bounds.size.z > 1.15 and bounds.end.y > 0.15,
+			"compact receiver or long optic")
+		for part in [frame, cell, bolt]:
+			_check(part.mesh.get_surface_count() == 1 and part.mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR] != null,
+				"single painted surface per part")
+
+func _cycle(id: int) -> void:
+	player.weapon = id
+	player.magazines[id - 1] = 4
+	player.muzzle = 1.0
+	hands.pose(player, 0.0, 0, 0)
+	_check(hands._shown == id and hands._weapons[id - 1].visible, "equipped")
+	_check(hands.to_local(hands.muzzle_position()).is_equal_approx(Hands.MUZZLES[id - 1]), "local muzzle")
+	_check(hands._bursts[0].visible == (id != 2) and hands._bursts[1].visible == (id == 2), "flash choice")
+	player.muzzle = 0.0
+	var total := Ballistics.reload_duration(id)
+	player.tick_reload(true)
+	for tick in range(total + 1):
+		var now := tick / Wire.HZ
+		hands.pose(player, now, 0, 0)
+		var wrist := hands._support.transform * Hands.HAND_STOP
+		var action := hands._bolt.position.z
+		_check(hands.transform.is_finite() and wrist.is_finite(), "finite transforms")
+		if tick == roundi(total * 0.275) and id != 2:
+			var grip: Vector3 = hands._magazine.transform * Hands.MAG_GRIPS[id - 1]
+			_check(wrist.distance_to(grip) < 0.002 and hands._magazine.position.y < -0.13, "hand follows removal")
+		if tick == roundi(total * 0.48):
+			if id == 2:
+				_check(hands._loading[0].visible and hands._loading[1].visible, "pair of cartridges")
+			else:
+				var grip: Vector3 = hands._spare.transform * Hands.MAG_GRIPS[id - 1]
+				_check(hands._spare.visible and not hands._magazine.visible and wrist.distance_to(grip) < 0.002,
+					"fresh magazine held")
+			var fixed := hands._support.transform
+			hands.pose(player, now, 0, 0)
+			_check(hands._support.transform.is_equal_approx(fixed), "pose idempotence")
+		if tick == ceili(total * 0.60):
+			_check(not hands._loading[0].visible and not hands._spare.visible, "feed complete")
+			if id != 2:
+				_check(hands._magazine.visible and hands._magazine.transform == Transform3D.IDENTITY, "seated")
+		if tick == roundi(total * 0.80):
+			_check(action > Hands.BOLT_TRAVEL[id - 1] * 0.97, "bolt or pump rearward")
+		if tick == ceili(total * 0.86):
+			_check(is_zero_approx(action), "latch closed")
+		if tick < total:
+			player.tick_reload(false)
+	_check(not hands._reloading and player.reload_ticks == 0 and player.ammo() == Ballistics.MAG_SIZE, "ready")
+	player.reload_ticks = total / 2
+	hands.pose(player, 0.0, 0, 0)
+	player.select(id % 4 + 1, null)
+	hands.pose(player, 0.0, 0, 0)
+	_check(not hands._spare.visible and not hands._loading[0].visible and not hands._reloading, "cancel by swap")
+
+func _remote() -> void:
+	Rival.prepare_teams()
+	var actor := Rival.new()
+	root.add_child(actor)
+	var state := {"slot": Wire.TEAM_SLOTS - 1, "tick": 100, "team": 1, "bot": true,
+		"life": 1, "hp": 100, "weapon": 1, "crouched": false, "grounded": true,
+		"position": Vector3.ZERO, "velocity": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0}
+	for depth in [6.0, 55.0, 6.0]:
+		state.position = player.camera.to_global(Vector3(0, -1.6, -depth))
+		for id in [1, 2, 3, 4, 1]:
+			state.weapon = id
+			state.tick += 2
+			state.life += 1
+			state.reload_ticks = roundi(Ballistics.reload_duration(id) * 0.20)
+			actor.sync(state, 0)
+			_check(actor._compact == (depth > 20.0), "LOD selection")
+			_check(actor.weapon == id and actor._guns[id - 1].visible, "remote weapon")
+			_check(actor._rack.to_local(actor.muzzle_position()).is_equal_approx(Hands.MUZZLES[id - 1]),
+				"remote muzzle")
+			for i in actor._guns.size():
+				if actor._guns[i]:
+					_check(actor._guns[i].visible == (i + 1 == id), "one held weapon")
+			_check(actor._arm.rotation.z < -0.3, "reload visible across LOD")
+			if actor._compact:
+				var held := actor._guns[id - 1] as MeshInstance3D
+				var triangles: int = held.mesh.surface_get_array_index_len(0) / 3
+				print(Ballistics.weapon_name(id), " distant arms and weapon: ", triangles, " triangles")
+				_check(held.mesh.get_surface_count() == 1 and triangles > 300 and triangles <= 900,
+					"compact arms and weapon")
+			else:
+				var action := actor._pump if id == 2 else actor._bolt
+				_check(action.position.z > 0.05, "remote action")
+			state.erase("reload_ticks")
+			state.tick += 2
+			actor.sync(state, 0)
+			for i in 12:
+				actor._process(1.0 / Wire.HZ)
+			_check(is_zero_approx(actor._arm.rotation.z), "no stale reload")
+	actor.free()
+
+func _drive() -> void:
+	var body := load("res://scenes/player.tscn").instantiate() as Node3D
+	body.set_script(Runner)
+	root.add_child(body)
+	player = body
+	player.reset_inventory(true)
+	player.reset(Vector3.ZERO)
+	hands = Hands.new()
+	player.camera.add_child(hands)
+	_models()
+	for id in range(1, Ballistics.WEAPON_COUNT + 1):
+		_cycle(id)
+	_remote()
+	await process_frame
+	if not failed:
+		print("PASS: Pulse, Scatter, Viper, Pike rigs, animated reload phases, cancellation, muzzle alignment and remote LOD")
+	quit(1 if failed else 0)

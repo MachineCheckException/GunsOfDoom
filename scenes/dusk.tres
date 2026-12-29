@@ -1,0 +1,18 @@
+[gd_resource type="Environment" load_steps=5 format=3]
+
+[ext_resource type="Shader" path="res://shaders/sky.gdshader" id="1_sky"]
+[ext_resource type="Texture2D" path="res://art/environment/dusk.png" id="2_dusk"]
+
+[sub_resource type="ShaderMaterial" id="DuskMaterial"]
+shader = ExtResource("1_sky")
+shader_parameter/panorama = ExtResource("2_dusk")
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("DuskMaterial")
+radiance_size = 0
+
+[resource]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 1
+reflected_light_source = 1

@@ -1,0 +1,79 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://logic/dust_run.gd" id="1_game"]
+[ext_resource type="PackedScene" path="res://scenes/dust_world.tscn" id="2_map"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="3_player"]
+[ext_resource type="Script" path="res://logic/sound.gd" id="4_audio"]
+[ext_resource type="Script" path="res://logic/combat.gd" id="5_combat"]
+[ext_resource type="Script" path="res://logic/sparks.gd" id="6_sparks"]
+[ext_resource type="Shader" path="res://shaders/palette.gdshader" id="7_palette"]
+[ext_resource type="Texture2D" path="res://art/ui/palette.png" id="8_lut"]
+[ext_resource type="Script" path="res://logic/runner.gd" id="9_runner"]
+[ext_resource type="Script" path="res://logic/dust_hud.gd" id="10_hud"]
+[ext_resource type="Script" path="res://logic/touch_panel.gd" id="11_touch"]
+[ext_resource type="Script" path="res://logic/duel_panel.gd" id="12_duel"]
+
+[sub_resource type="ShaderMaterial" id="ColorLookup"]
+shader = ExtResource("7_palette")
+shader_parameter/lut = ExtResource("8_lut")
+
+
+[node name="DustRun" type="Node3D"]
+script = ExtResource("1_game")
+
+[node name="DustII" parent="." instance=ExtResource("2_map")]
+
+[node name="Start" type="Marker3D" parent="."]
+position = Vector3(-38.75, 3.205, 17.5)
+rotation = Vector3(-0.02, -1.55334, 0)
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+position = Vector3(-38.75, 3.205, 17.5)
+script = ExtResource("9_runner")
+
+[node name="Sound" type="Node" parent="."]
+script = ExtResource("4_audio")
+
+[node name="Combat" type="Node3D" parent="."]
+script = ExtResource("5_combat")
+practice = true
+
+[node name="Sparks" type="MultiMeshInstance3D" parent="Combat"]
+script = ExtResource("6_sparks")
+
+[node name="Interface" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="Hud" type="Control" parent="Interface"]
+script = ExtResource("10_hud")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Touch" type="Control" parent="Interface"]
+visible = false
+script = ExtResource("11_touch")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Deathmatch" type="Control" parent="Interface"]
+visible = false
+script = ExtResource("12_duel")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Palette" type="CanvasLayer" parent="."]
+layer = 3
+
+[node name="Colors" type="ColorRect" parent="Palette"]
+visible = false
+material = SubResource("ColorLookup")
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2

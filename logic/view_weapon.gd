@@ -1,0 +1,389 @@
+extends Node3D
+## Rigid, camera-relative assemblies from models/arsenal.py and loadout.py.
+## All movement is driven by the gameplay tick so a local pause also freezes the rig.
+const Flash = preload("res://logic/muzzle.gd")
+const PULSE := preload("res://art/arsenal/pulse.glb")
+const SCATTER := preload("res://art/arsenal/scatter.glb")
+const VIPER := preload("res://art/arsenal/viper.glb")
+const PIKE := preload("res://art/arsenal/pike.glb")
+const GUNS := [PULSE, SCATTER, VIPER, PIKE]
+const MUZZLES := [Vector3(0, 0.002, -0.665), Vector3(0, 0.009, -0.665),
+	Vector3(0, 0.002, -0.448), Vector3(0, 0.005, -0.955)]
+const MAG_GRIPS := [Vector3(0, -0.119, -0.143), Vector3(0, -0.085, -0.115),
+	Vector3(0, -0.127, -0.142), Vector3(0, -0.103, -0.147)]
+const HAND_STOP := Vector3(0, -0.062, -0.304)
+const BOLT_GRIPS := [Vector3(-0.083, 0.010, 0.079), HAND_STOP,
+	Vector3(-0.097, 0.010, -0.102), Vector3(-0.122, -0.015, -0.050)]
+const BOLT_TRAVEL := [0.072, 0.097, 0.081, 0.111]
+const GRIP := preload("res://art/arsenal/grip.glb")
+const PAINT := preload("res://shaders/view_weapon.gdshader")
+
+static var _pulse_parts: Array[ArrayMesh] = []
+var _steel := ShaderMaterial.new()
+var _fabric := ShaderMaterial.new()
+var _fire := ShaderMaterial.new()
+var _light := 0.0
+var _operator := -1
+var _team := -1
+var _shown := 0
+var _weapons: Array[Node3D] = []
+var _pump: Node3D
+var _support: Node3D
+var _magazine: MeshInstance3D
+var _bolt: Node3D
+var _spare: MeshInstance3D
+var _loading: Array[MeshInstance3D] = []
+var _reloading := false
+var _bursts: Array[MeshInstance3D] = []
+var _cases: Array[MeshInstance3D] = []
+var _eject_at := -1.0
+var _port := Transform3D.IDENTITY
+var _carry := Vector3.ZERO
+var _ejecting := false
+
+func _ready() -> void:
+	for mat in [_steel, _fabric, _fire]:
+		mat.shader = PAINT
+	_fabric.set_shader_parameter("gloves", true)
+	_fire.set_shader_parameter("ignition", true)
+	for scene: PackedScene in GUNS:
+		var gun := _asset(scene, _steel)
+		gun.hide()
+		_weapons.append(gun)
+	split_pulse(_weapons[0])
+	_pump = _weapons[1].find_child("Pump", true, false)
+	_support = _asset(GRIP, _fabric).find_child("SupportHand", true, false)
+	_spare = _prop(null)
+	var flash := Flash.crown()
+	for offset in [MUZZLES[0], MUZZLES[1] - Vector3.RIGHT * 0.027, MUZZLES[1] + Vector3.RIGHT * 0.027]:
+		var emitter := MeshInstance3D.new()
+		emitter.mesh = flash
+		emitter.material_override = _fire
+		emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		emitter.position = offset
+		emitter.visible = false
+		add_child(emitter)
+		_bursts.append(emitter)
+	var shell := _casing_mesh()
+	for i in 2:
+		var spent := _prop(shell)
+		spent.top_level = true
+		_cases.append(spent)
+		_loading.append(_prop(shell))
+
+func _prop(geometry: Mesh) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	part.mesh = geometry
+	part.material_override = _steel
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	part.hide()
+	add_child(part)
+	return part
+
+static func split_pulse(gun: Node3D) -> void:
+	# Pulse predates the articulated assets. Its left locking lug and cell
+	# pack are separate solids in a single baked surface. Partition the
+	# indices once in model space without modifying the imported resource.
+	var frame := gun.find_child("PulseFrame", true, false) as MeshInstance3D
+	if _pulse_parts.is_empty():
+		var arrays := frame.mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var regions := PackedByteArray()
+		regions.resize(vertices.size())
+		for i in vertices.size():
+			var p := vertices[i] * 1000.0 # Blender authoring units.
+			if absf(p.x) < 31 and p.y < -47 and p.z > -196 and p.z < -94 \
+					and (p.y <= -65 or p.z >= -170):
+				regions[i] = 1
+			elif p.x > -49.6 and p.x < -30 and p.y > -8.5 and p.y < 34.5 \
+					and p.z > 33.5 and p.z < 97.5 and (p.x < -46 or absf(p.z - 64) > 23.5):
+				regions[i] = 2
+		var parts: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+		for i in range(0, indices.size(), 3):
+			var piece := regions[indices[i]]
+			if piece != regions[indices[i + 1]] or piece != regions[indices[i + 2]]:
+				piece = 0
+			for j in 3:
+				parts[piece].append(indices[i + j])
+		var receiver := ArrayMesh.new()
+		arrays[Mesh.ARRAY_INDEX] = parts[0]
+		receiver.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_pulse_parts.append(receiver)
+		# Do not duplicate the whole receiver vertex buffer for moving parts.
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var colours: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		for i in [1, 2]:
+			var moving := SurfaceTool.new()
+			moving.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for index in parts[i]:
+				moving.set_normal(normals[index])
+				moving.set_color(colours[index])
+				moving.add_vertex(vertices[index])
+			moving.index()
+			_pulse_parts.append(moving.commit())
+	frame.mesh = _pulse_parts[0]
+	for i in [1, 2]:
+		var moving := MeshInstance3D.new()
+		moving.name = "PulseMagazine" if i == 1 else "PulseBolt"
+		moving.mesh = _pulse_parts[i]
+		moving.material_override = frame.material_override
+		moving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		frame.add_sibling(moving)
+
+func _asset(scene: PackedScene, mat: ShaderMaterial) -> Node3D:
+	var asset := scene.instantiate() as Node3D
+	for child: MeshInstance3D in asset.find_children("*", "MeshInstance3D", true, false):
+		child.material_override = mat
+		child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(asset)
+	return asset
+
+func muzzle_position() -> Vector3:
+	# Projection leaves X and Y untouched, so this is also the on-screen
+	# origin for a world-space tracer. The shotgun uses the center of the pair.
+	if _shown == 2:
+		return (_bursts[1].global_position + _bursts[2].global_position) * 0.5
+	return _bursts[0].global_position
+
+func _select(id: int) -> void:
+	_reset_action()
+	_shown = id
+	for i in _weapons.size():
+		_weapons[i].visible = i + 1 == id
+	var gun := _weapons[id - 1]
+	_magazine = gun.find_child("*Magazine", true, false)
+	_bolt = _pump if id == 2 else gun.find_child("*Bolt", true, false)
+	_spare.mesh = _magazine.mesh if _magazine else null
+	_bursts[0].position = MUZZLES[id - 1]
+
+func _reset_action() -> void:
+	if _magazine:
+		_magazine.show()
+		_magazine.transform = Transform3D.IDENTITY
+	if _bolt:
+		_bolt.position.z = 0
+	_support.transform = Transform3D.IDENTITY
+	_spare.hide()
+	for shell in _loading:
+		shell.hide()
+	_reloading = false
+
+func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void:
+	if not is_node_ready():
+		return
+	if local_slot != _operator:
+		_operator = local_slot
+		_fabric.set_shader_parameter("ember", _operator == 1)
+	if local_team != _team:
+		_team = local_team
+		_fabric.set_shader_parameter("team", _team)
+	var swap: float = clampf(runner.swap, 0.0, 1.0)
+	if _shown != runner.weapon and (_shown == 0 or swap < 0.5):
+		_select(runner.weapon)
+	var twin := _shown == 2
+	var progress := 0.0
+	if _shown == runner.weapon and runner.get("reload_ticks"):
+		progress = runner.reload_progress()
+	if _reloading and progress <= 0.0:
+		_reset_action()
+	var lower := sin(swap * PI)
+	var lift := sin(seconds * 2.65)
+	var bob: float = runner.bob
+	var gait: float = runner.gait
+	var lean: float = clampf(runner.sway / 10.0, -1.0, 1.0)
+	var kick: float = runner.recoil
+	var rise: float = clampf(runner.velocity.y / 8.0, -1.0, 1.0)
+	var stroke := 0.0
+	if twin and runner.cooldown > 12 and runner.cooldown < 36 and swap <= 0.0 and progress <= 0.0:
+		stroke = pow(sin((36.0 - runner.cooldown) * PI / 24.0), 1.55)
+	_pump.position.z = stroke * 0.097
+	_support.position.z = _pump.position.z
+	_support.position.x = -0.008 if twin else 0.0
+	position = Vector3(0.211, -0.197, -0.444)
+	position.x += sin(bob) * gait * 0.017 - lean * 0.018 + lower * 0.035
+	position.y += lift * 0.0026 - (1.0 - cos(bob * 2.0)) * gait * 0.0065
+	position.y += -lower * 0.263 - rise * 0.02 + kick * 0.009 + stroke * 0.013
+	position.z += kick * 0.043 + lower * 0.04 - stroke * 0.019
+	rotation = Vector3(0.055, 0.070, -0.047)
+	rotation.x += kick * 0.029 - lower * 0.6 - stroke * 0.058 - rise * 0.034
+	rotation.y += lean * 0.033 + sin(bob) * gait * 0.012 - lower * 0.32
+	rotation.z += -lean * 0.049 + sin(bob) * gait * 0.018 + stroke * 0.14 + lower * 0.38
+	if _shown == 3:
+		position += Vector3(-0.014, -0.010, 0.040)
+	elif _shown == 4:
+		position += Vector3(0.016, -0.022, -0.027)
+	if progress > 0.0:
+		_reload(progress)
+	elif _shown >= 3:
+		# The slide rides back with the shot and springs home before the
+		# next round. The long receiver has a heavier, slower return.
+		_bolt.position.z = kick * (0.028 if _shown == 3 else 0.049)
+	if twin and runner.muzzle >= 0.99 and _light < 0.99:
+		_eject_at = seconds + 0.174
+		_ejecting = false
+	if _eject_at >= 0.0:
+		_eject_cases(seconds, runner.velocity)
+	_flash(runner.muzzle, twin, seconds)
+
+static func reload_lift(t: float) -> float:
+	return smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.79, 1.0, t))
+
+static func pull(t: float) -> float:
+	return smoothstep(0.725, 0.80, t) * (1.0 - smoothstep(0.806, 0.86, t))
+
+static func _pivot(anchor: Vector3, destination: Vector3, angles: Vector3) -> Transform3D:
+	var turn := Basis.from_euler(angles)
+	return Transform3D(turn, destination - turn * anchor)
+
+static func departing_cell(id: int, t: float) -> Transform3D:
+	var anchor: Vector3 = MAG_GRIPS[id - 1]
+	var released := smoothstep(0.18, 0.285, t)
+	var drop := clampf((t - 0.285) / 0.17, 0, 1)
+	var shift := Vector3(-0.027, -0.164, -0.033 if id != 4 else -0.006) * released
+	shift += Vector3(-0.148 * drop, -0.18 * drop - 0.42 * drop * drop, 0.07 * drop)
+	return _pivot(anchor, anchor + shift, Vector3(1.7, -0.63, -1.32) * drop)
+
+static func arriving_cell(id: int, t: float) -> Transform3D:
+	var anchor: Vector3 = MAG_GRIPS[id - 1]
+	var reach := 1.0 - smoothstep(0.35, 0.54, t)
+	var seat := 1.0 - smoothstep(0.54, 0.60, t)
+	var shift := Vector3(-0.15, -0.33, 0.079) * reach
+	shift += Vector3(0, -0.115, -0.022 if id != 4 else -0.005) * seat
+	return _pivot(anchor, anchor + shift, Vector3(0.23, -0.14, 0.17) * reach)
+
+func _reload(t: float) -> void:
+	# All parts sample the same authoritative reload phase. Reconciliation,
+	# cancellation, respawn or a skipped frame never leave a loose prop.
+	_reloading = true
+	var index := _shown - 1
+	var lift := reload_lift(t)
+	var seat := smoothstep(0.54, 0.60, t) * (1.0 - smoothstep(0.60, 0.68, t))
+	var rack := pull(t)
+	var twirl := sin(PI * smoothstep(0.18, 0.63, t))
+	position += Vector3(0.042, 0.107, -0.091) * lift
+	position += Vector3(0.009, 0.015, -0.009) * seat + Vector3(0.012, -0.012, 0.031) * rack
+	rotation += Vector3(0.063, 0.345, -0.62) * lift
+	rotation += Vector3(-0.072, -0.091, -0.115) * twirl + Vector3(0.042, 0, 0.063) * seat
+	rotation += Vector3(-0.039, 0.062, 0.092) * rack
+	var anchor: Vector3 = MAG_GRIPS[index]
+	var home := HAND_STOP + Vector3.LEFT * (0.008 if _shown == 2 else 0.0)
+	var target := anchor
+	var tilt := Vector3(0.93, 0.025, 0.08)
+	if _shown == 2:
+		# Raise a paired charge under the twin feed, then close the pump.
+		var gather := smoothstep(0.18, 0.31, t)
+		var present := smoothstep(0.32, 0.53, t)
+		var feed := smoothstep(0.53, 0.60, t)
+		var batch := Vector3(-0.13, -0.37, 0.095) * gather * (1.0 - present)
+		batch += Vector3(0, -0.05, 0.061) * (1.0 - feed)
+		for i in 2:
+			var shell := _loading[i]
+			shell.visible = t >= 0.30 and t < 0.60
+			shell.rotation.x = PI * 0.5
+			shell.position = anchor + batch + Vector3((i - 0.5) * 0.029, 0.041, 0)
+		target += batch
+		tilt = Vector3(0.52, -0.08, 0.075)
+	elif t >= 0.18 and t < 0.60:
+		var spent := departing_cell(_shown, t)
+		var fresh := arriving_cell(_shown, t)
+		_magazine.visible = t < 0.455
+		_magazine.transform = spent
+		_spare.visible = t >= 0.35
+		_spare.transform = fresh
+		if t < 0.285:
+			target = spent * anchor
+		elif t < 0.35:
+			target = (spent * anchor).lerp(fresh * anchor, smoothstep(0.285, 0.35, t))
+		else:
+			target = fresh * anchor
+	else:
+		_magazine.show()
+		_magazine.transform = Transform3D.IDENTITY
+		_spare.hide()
+	var reach := smoothstep(0.035, 0.18, t)
+	var latch := smoothstep(0.61, 0.725, t)
+	var back := smoothstep(0.85, 0.978, t)
+	_bolt.position.z = BOLT_TRAVEL[index] * rack
+	var handle: Vector3 = (home if _shown == 2 else BOLT_GRIPS[index]) + Vector3.BACK * _bolt.position.z
+	var grip := home.lerp(target, reach).lerp(handle, latch).lerp(home, back)
+	# The wrist arcs clear of the receiver between points of contact.
+	grip += Vector3(-0.052, -0.042, 0) * sin(PI * reach)
+	grip += Vector3(-0.079, -0.013, 0) * (sin(PI * latch) + sin(PI * back))
+	var action := Vector3.ZERO if _shown == 2 else Vector3(0.82, -0.04, 0.16)
+	var angles := (tilt * reach).lerp(action, latch) * (1.0 - back)
+	_support.transform = _pivot(HAND_STOP, grip, angles)
+
+func _eject_cases(seconds: float, velocity: Vector3) -> void:
+	# Two pooled meshes fly independently of the camera as the fore-end cycles.
+	var age := seconds - _eject_at
+	if age < -0.18 or age > 0.48:
+		_eject_at = -1.0
+		for spent in _cases:
+			spent.visible = false
+		return
+	if age < 0:
+		return
+	if not _ejecting:
+		_port = global_transform
+		_carry = velocity
+		_ejecting = true
+	for i in _cases.size():
+		var spent := _cases[i]
+		var t := age - 0.025 * i
+		spent.visible = t >= 0.0
+		if not spent.visible:
+			continue
+		var eject := Vector3(1.34 + 0.24 * i, 1.53 + 0.54 * i, -0.22 + 0.41 * i)
+		var point := _port * (Vector3(0.06, 0.024, -0.074) + t * eject)
+		point += _carry * t
+		point.y -= 4.905 * t * t
+		# Discard a case overtaken by the player before it can fill the lens.
+		if get_parent_node_3d().to_local(point).z > -0.21:
+			spent.visible = false
+			continue
+		var spin := Basis.from_euler(Vector3(t * (36.0 - i * 19.0), -t * 21.0 + i, 1.2 + t * 11.0))
+		spent.global_transform = Transform3D(_port.basis * spin, point)
+
+func _flash(power: float, twin: bool, seconds: float) -> void:
+	if power == 0.0 and _light == 0.0:
+		return
+	_light = power
+	_steel.set_shader_parameter("flare", power)
+	_fabric.set_shader_parameter("flare", power)
+	for i in _bursts.size():
+		var jet := _bursts[i]
+		jet.visible = power > 0.60 and (i != 0) == twin
+		if jet.visible:
+			jet.rotation.z = seconds * 27.1 + i * 0.7
+			jet.scale = Vector3.ONE * (0.21 + power * 0.64) * (0.83 if twin else 1.0)
+
+func _casing_mesh() -> ArrayMesh:
+	# Hollow lacquered case, brass rim and darkened primer.
+	var rings := [Vector2(0, -0.033), Vector2(0.011, -0.033), Vector2(0.012, -0.031),
+		Vector2(0.012, 0.019), Vector2(0.013, 0.020), Vector2(0.013, 0.031),
+		Vector2(0.014, 0.031), Vector2(0.014, 0.034), Vector2(0.005, 0.034), Vector2(0, 0.034)]
+	var paint := ["311919", "bc4720", "db4717", "a24f14", "edab50", "fbd88c", "be7c2d", "d59839", "5a4122"]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in range(rings.size() - 1):
+		st.set_color(Color(paint[r]).srgb_to_linear())
+		for j in 10:
+			var a := Vector2.from_angle(j * TAU / 10.0)
+			var b := Vector2.from_angle((j + 1) * TAU / 10.0)
+			var near: Vector2 = rings[r]
+			var far: Vector2 = rings[r + 1]
+			var v0 := Vector3(a.x * near.x, a.y * near.x, near.y)
+			var v1 := Vector3(a.x * far.x, a.y * far.x, far.y)
+			var v2 := Vector3(b.x * near.x, b.y * near.x, near.y)
+			var v3 := Vector3(b.x * far.x, b.y * far.x, far.y)
+			if near.x > 0.0:
+				st.add_vertex(v0)
+				st.add_vertex(v1)
+				st.add_vertex(v2)
+			if far.x > 0.0:
+				st.add_vertex(v2)
+				st.add_vertex(v1)
+				st.add_vertex(v3)
+	st.generate_normals()
+	return st.commit()

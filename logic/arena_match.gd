@@ -1,0 +1,360 @@
+extends Node3D
+## Shared 70 Hz simulation. Duel, local practice and team play use identical
+## input validation, ballistics, hit volumes and respawn timers.
+signal outgoing(data: PackedByteArray, reliable: bool)
+signal snapshot_ready(server_tick: int, fighters: Array, team_scores: Array[int])
+const HitZones = preload("res://logic/hit_zones.gd")
+const Runner = preload("res://logic/runner.gd")
+const Ballistics = preload("res://logic/ballistics.gd")
+const Command = preload("res://logic/controls.gd")
+const Sound = preload("res://logic/sound.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const InputWindow = preload("res://logic/net_input.gd")
+const Spawns = preload("res://logic/net_spawns.gd")
+const PLAYER_SCENE := preload("res://scenes/player.tscn")
+const MAP_SHAPE := preload("res://art/dust_ii/collision.res")
+const RESPAWN_DELAY := 2.5
+const MAX_REWIND := 12
+const VISUAL_DELAY := Wire.VIEW_TICKS
+const MAX_BACKLOG := 8
+const MAX_RECOVERY := 3
+
+class HitHistory:
+	# The rewind window includes the current tick. Stamp each slot to
+	# distinguish a wrapped index from a tick before this fighter spawned.
+	const SIZE := MAX_REWIND + 1
+	var _boxes := PackedVector4Array()
+	var _ticks := PackedInt64Array()
+
+	func _init() -> void:
+		_boxes.resize(SIZE)
+		_ticks.resize(SIZE)
+		clear()
+
+	func clear() -> void:
+		_ticks.fill(-1)
+
+	func record(at: int, feet: Vector3, low: bool) -> void:
+		var index := at % SIZE
+		_boxes[index] = Vector4(feet.x, feet.y, feet.z, Runner.CROUCHED if low else Runner.STANDING)
+		_ticks[index] = at
+
+	func sample(at: int, now: int) -> Vector4:
+		var index := at % SIZE
+		return _boxes[index] if at >= 0 and _ticks[index] == at else _boxes[now % SIZE]
+
+class Fighter:
+	var id: int
+	var slot: int
+	var team := -1
+	var bot := false
+	var body: Runner
+	var kills := 0
+	var deaths := 0
+	var life := 0
+	var life_start := 0
+	var respawn := 0.0
+	var last_spawn := -1
+	var last_packet := 0
+	var ack := 0
+	var received := 0
+	var view_tick := 0
+	var idle := 0
+	var skipped := 0
+	var recover_until := 0
+	var queue: Array[Dictionary] = []
+	var history := HitHistory.new()
+
+var fighters: Dictionary[int, Fighter] = {}
+var tick := 0
+var scores: Array[int] = []
+var _sound := Sound.new()
+var _rng := RandomNumberGenerator.new()
+var _life_id := 0
+var _space: PhysicsDirectSpaceState3D
+var _window := InputWindow.new()
+var _shot_ray := PhysicsRayQueryParameters3D.new()
+var _firing: Array[Fighter] = []
+
+func _ready() -> void:
+	_rng.randomize()
+	_sound.muted = true
+	add_child(_sound)
+	_space = get_world_3d().direct_space_state
+	_shot_ray.collision_mask = 1
+
+func _create_fighter(id: int, slot := -1) -> Fighter:
+	var f := Fighter.new()
+	f.id = id
+	if slot < 0:
+		f.slot = 0 if fighters.is_empty() else 1 - int(fighters.values()[0].slot)
+	else:
+		f.slot = slot
+		f.team = Wire.side(slot)
+		f.bot = id < 0
+	var actor := PLAYER_SCENE.instantiate()
+	actor.set_script(Runner)
+	actor.name = "Runner%d" % f.slot
+	actor.get_node("Camera").current = false
+	add_child(actor)
+	f.body = actor
+	f.body.reset_inventory()
+	fighters[id] = f
+	print("JOIN slot=", f.slot, " players=", fighters.size())
+	_spawn(f)
+	return f
+
+func _other(f: Fighter) -> Fighter:
+	for other: Fighter in fighters.values():
+		if other != f:
+			return other
+	return null
+
+func _spawn_index(f: Fighter, opponent: Runner) -> int:
+	return Spawns.choose(_space, _rng, opponent, f.last_spawn, f.body.position)
+
+func _spawn(f: Fighter) -> void:
+	var enemy := _other(f)
+	var opponent: Runner = enemy.body if enemy else null
+	var index := _spawn_index(f, opponent)
+	_start_life(f, index, Spawns.feet(index), Spawns.POINTS[index].w)
+
+func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
+	f.last_spawn = index
+	f.body.reset(position_at)
+	f.body.yaw = yaw
+	f.body.pitch = -0.025
+	f.body.update_camera()
+	_life_id += 1
+	f.life = _life_id
+	f.life_start = tick
+	f.ack = 0
+	f.received = 0
+	f.view_tick = tick
+	f.last_packet = Time.get_ticks_msec()
+	f.respawn = 0
+	f.idle = 10
+	f.skipped = 0
+	f.recover_until = 0
+	f.history.clear()
+	f.queue.clear()
+	print("SPAWN slot=", f.slot, " life=", f.life, " point=", index, " position=", f.body.position)
+
+# Reliable requests contain no client-supplied prices or balance. The current
+# life rejects a delayed purchase, the ownership bit makes repeats harmless.
+func buy(f: Fighter, data: PackedByteArray) -> bool:
+	if f.bot or f.id <= 0 or data.size() != 6 or data[0] != Wire.Kind.BUY or data.decode_u32(1) != f.life:
+		return false
+	return f.body.purchase(data[5])
+
+func _inputs(f: Fighter, data: PackedByteArray) -> void:
+	if f.body.hp <= 0 or data.size() < 9 or data.decode_u32(1) != f.life:
+		return
+	var last := data.decode_u32(5)
+	if last <= f.received or last - f.received > 1024:
+		return
+	var packed := data[0] == Wire.Kind.BATCH
+	var count: int
+	if packed:
+		count = _window.unpack(data, tick)
+	else:
+		var length := data.size() - 9
+		if length > Wire.INPUT_BYTES * Wire.MAX_REDUNDANCY or length % Wire.INPUT_BYTES != 0:
+			return
+		count = floori(float(length) / Wire.INPUT_BYTES)
+	if count == 0 or last < count:
+		return
+	for i in range(maxi(0, f.received - last + count), count):
+		var seq := last - count + i + 1
+		var offset := 9 + i * Wire.INPUT_BYTES
+		var cmd := _window.command(i) if packed else Wire.decode_input(data, offset)
+		var seen := _window.seen_tick(i) if packed else data.decode_u32(offset + 17)
+		if not cmd or seen > tick:
+			return
+		f.last_packet = Time.get_ticks_msec()
+		f.received = seq
+		f.queue.append({"seq": seq, "cmd": cmd, "seen": seen})
+		# Don't fast-forward a suspended phone through an old match.
+		if f.queue.size() > MAX_BACKLOG:
+			f.queue.pop_front()
+			f.skipped = 0
+
+func _move(f: Fighter, delta: float) -> bool:
+	var body := f.body
+	if body.hp <= 0:
+		f.respawn = maxf(0, f.respawn - delta)
+		if f.respawn <= 0.0001:
+			_spawn(f)
+		return false
+	var cmd := _next_command(f, delta)
+	if cmd == null:
+		body.tick_reload(false)
+		return false
+	body.run_tick(cmd, delta, _sound)
+	# Only the server grants recovery, and only for a tick it actually
+	# skipped. Never accelerate weapon timers or resolve two shots at once.
+	# At most one extra movement step can be recovered per tick.
+	if f.skipped > 0 and tick <= f.recover_until and not f.queue.is_empty() \
+			and not cmd.shoot and body.cooldown == 0 and body.reload_ticks == 0 and body.position.y >= -8.0:
+		f.skipped -= 1
+		cmd = _next_command(f, delta)
+		body.run_tick(cmd, delta, _sound)
+	if body.position.y < -8.0:
+		_die(f, null)
+		return false
+	return cmd.shoot and body.can_fire()
+
+func _next_command(f: Fighter, _delta: float) -> Command:
+	var body := f.body
+	var cmd: Command
+	if not f.queue.is_empty():
+		var entry: Dictionary = f.queue.pop_front()
+		if f.queue.is_empty():
+			# Idle heartbeats and a slow client cannot bank unused time.
+			f.skipped = 0
+		f.idle = 0
+		f.ack = entry.seq
+		f.view_tick = entry.seen
+		cmd = entry.cmd
+		cmd.look -= Vector2(body.yaw, body.pitch)
+		cmd.look.x = wrapf(cmd.look.x, -PI, PI)
+	else:
+		f.idle += 1
+		# Brief network jitter must not apply the same movement input twice.
+		# Past this small grace period, land and brake even if Wi-Fi goes away.
+		if f.idle < 6:
+			if f.ack > 0:
+				if tick > f.recover_until:
+					f.skipped = 0
+				f.skipped = mini(MAX_RECOVERY, f.skipped + 1)
+				f.recover_until = tick + MAX_BACKLOG
+			return null
+		f.skipped = 0
+		cmd = Command.new()
+		cmd.crouch = body.crouched
+	return cmd
+
+func _advance(delta: float) -> void:
+	if fighters.is_empty():
+		return
+	var active := fighters.values()
+	for f: Fighter in active:
+		if _move(f, delta):
+			_firing.append(f)
+		f.history.record(tick, f.body.position, f.body.crouched)
+	for f in _firing:
+		if f.body.hp > 0:
+			_fire(f, active)
+	_firing.clear()
+	if tick % Wire.STATE_TICKS == 0:
+		_snapshot(active)
+
+func _snapshot(active: Array) -> void:
+	snapshot_ready.emit(tick, active, scores)
+
+func _broadcast(data: PackedByteArray, reliable := true) -> void:
+	outgoing.emit(data, reliable)
+
+func _die(victim: Fighter, attacker: Fighter) -> void:
+	victim.body.hp = 0
+	victim.body.reload_ticks = 0
+	victim.body.velocity = Vector3.ZERO
+	victim.deaths += 1
+	victim.respawn = RESPAWN_DELAY
+	victim.queue.clear()
+	if attacker:
+		attacker.kills += 1
+		if attacker.team >= 0:
+			scores[attacker.team] += 1
+	print("KILL attacker=", attacker.slot if attacker else -1, " victim=", victim.slot, " life=", victim.life)
+
+func _fire(f: Fighter, active: Array) -> void:
+	var body := f.body
+	if not body.can_fire():
+		return
+	body.cooldown = Ballistics.cooldown_ticks(body.weapon)
+	body.update_camera()
+	var start := body.camera.global_position
+	# Freeze the target volumes for the whole volley. A pellet can hit
+	# only the first enemy along its ray, and the wall is the upper bound.
+	var viewed := clampi(f.view_tick - VISUAL_DELAY, tick - MAX_REWIND, tick)
+	var targets: Array[Fighter] = []
+	var boxes: Array[Vector4] = []
+	for enemy: Fighter in active:
+		if enemy == f or enemy.body.hp <= 0 or f.view_tick < enemy.life_start:
+			continue
+		if f.team >= 0 and f.team == enemy.team:
+			continue
+		targets.append(enemy)
+		boxes.append(enemy.history.sample(viewed, tick))
+	# A shotgun volley is one event per victim. Keep each pellet's own
+	# damage multiplier and display the zone that dealt the most damage.
+	var damage: Dictionary[Fighter, Vector3i] = {}
+	var ends := PackedVector3Array()
+	var directions := body.shot_directions()
+	var reach := Ballistics.shot_range(body.weapon)
+	body.kick_weapon()
+	_shot_ray.from = start
+	for dir in directions:
+		var stop := start + dir * reach
+		_shot_ray.to = stop
+		var hit := _space.intersect_ray(_shot_ray)
+		if not hit.is_empty():
+			stop = hit.position
+		var nearest := start.distance_to(stop)
+		var contact: Fighter
+		var zone := HitZones.BODY
+		for i in boxes.size():
+			var impact := HitZones.intersect(start, dir, boxes[i])
+			if impact.x >= 0 and impact.x < nearest:
+				nearest = impact.x
+				zone = int(impact.y)
+				contact = targets[i]
+		if contact:
+			stop = start + dir * nearest
+			var power := Ballistics.damage(body.weapon, nearest, zone)
+			if power > 0:
+				var totals: Vector3i = damage.get(contact, Vector3i.ZERO)
+				totals[zone] += power
+				damage[contact] = totals
+		ends.append(stop)
+	_broadcast(Wire.shot(f.slot, start, ends, body.weapon))
+	for enemy: Fighter in damage:
+		var totals := damage[enemy]
+		var amount := mini(totals.x + totals.y + totals.z, enemy.body.hp)
+		enemy.body.hp -= amount
+		var lethal := enemy.body.hp == 0
+		if not f.bot:
+			body.credits = mini(Ballistics.MAX_CREDITS, body.credits + amount + (Ballistics.KILL_REWARD if lethal else 0))
+		_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, totals.max_axis_index(), lethal))
+		if lethal:
+			_die(enemy, f)
+
+static func cylinder_distance(origin: Vector3, dir: Vector3, target: Vector4) -> float:
+	# Intersect the finite standing/crouching cylinder and its end caps.
+	var start := Vector2(origin.x - target.x, origin.z - target.z)
+	var along := Vector2(dir.x, dir.z)
+	var a := along.length_squared()
+	var b := start.dot(along)
+	var c := start.length_squared() - Runner.RADIUS * Runner.RADIUS
+	var entry := 0.0
+	var exit := INF
+	if a < 0.000001:
+		if c > 0:
+			return -1.0
+	else:
+		var discriminant := b * b - a * c
+		if discriminant < 0:
+			return -1.0
+		var root := sqrt(discriminant)
+		entry = maxf(0.0, (-b - root) / a)
+		exit = (-b + root) / a
+	if absf(dir.y) < 0.000001:
+		if origin.y < target.y or origin.y > target.y + target.w:
+			return -1.0
+	else:
+		var low := (target.y - origin.y) / dir.y
+		var high := (target.y + target.w - origin.y) / dir.y
+		entry = maxf(entry, minf(low, high))
+		exit = minf(exit, maxf(low, high))
+	return entry if exit >= entry else -1.0

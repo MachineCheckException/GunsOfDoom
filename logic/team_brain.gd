@@ -1,0 +1,312 @@
+extends RefCounted
+## Squads enter a lane in waves, then patrol a circuit between objectives.
+## The duel pilot supplies navigation, aim error and live line-of-sight checks.
+const Pilot = preload("res://logic/arena_bot.gd")
+const Runner = preload("res://logic/runner.gd")
+const Command = preload("res://logic/controls.gd")
+const Landmarks = preload("res://logic/net_spawns.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const LANES := [
+	[15, 7],          # Mid doors
+	[3, 5],           # Upper tunnel to B
+	[3, 4],           # Lower tunnel
+	[13, 12],         # Long A
+	[14, 16, 9, 10],  # Short stairs and bridge
+]
+# Connect the last marker of each approach back to its first via a flank.
+# No need to know the positions of players hidden behind walls.
+const FLANKS := [[5, 3, 4], [7, 15, 4], [15, 7, 5], [11, 10, 9, 16, 14], [11, 12, 13]]
+const SCAN_TICKS := 10
+const HOLD_RANGES := [13.0, 17.0, 23.0, 11.0, 19.0, 27.0]
+
+class SquadPilot extends Pilot:
+	var departing := true
+
+	func _route(space: PhysicsDirectSpaceState3D, actor: Runner, destination: Vector3,
+			delta: float) -> Vector3:
+		var point := super._route(space, actor, destination, delta)
+		if not departing:
+			return point
+		departing = false
+		# A squad is spread across the flat spawn. Do not herd everyone
+		# through its centre before heading for an unobstructed exit.
+		if _leg == 0 and _path.size() > 1:
+			var exit := _lanes.get_point_position(_path[1])
+			var motion := exit - actor.position
+			if absf(motion.y) < 0.1 and motion.length_squared() < 15 * 15:
+				motion.y = 0
+				var middle := actor.position + motion * 0.5
+				if not actor.test_move(actor.global_transform, motion) and not _clear(
+						space, middle + Vector3.UP * 0.25, middle - Vector3.UP * 0.45):
+					_leg = 1
+					return exit
+		return point
+
+	func _attack(actor: Runner, cmd: Command, distance: float, aim_error: float) -> void:
+		if distance < 4.4 and actor.shotgun and actor.weapon == 1:
+			cmd.switch_to = 2
+		elif distance > 6 and actor.weapon == 2:
+			cmd.switch_to = 1
+		if cmd.switch_to:
+			_rounds = 0
+			return
+		if actor.cooldown > 1 or _pause > 0 or _reaction > 0:
+			return
+		if distance > hold_range or aim_error > 0.024:
+			return
+		# Brake before opening fire. Running spread matters even on round one.
+		cmd.shoot = actor.is_on_floor() and (distance < 9 or actor.ballistics.pace < 0.2)
+
+	func confirm_shot(actor: Runner) -> void:
+		# Only count an actual shot. An ally crossing the muzzle must not
+		# consume a round or put the bot into a full burst recovery.
+		if _rounds == 0:
+			_rounds = _rng.randi_range(2, Runner.Ballistics.PRECISE_ROUNDS) if actor.weapon == 1 else 1
+		_rounds -= 1
+		if _rounds == 0:
+			_pause = _rng.randf_range(0.52, 0.76)
+
+var _pilot := SquadPilot.new()
+var _lane := PackedVector3Array()
+var _patrol := PackedVector3Array()
+var _waypoint := 0
+var _leg := 0
+var _scan := 0
+var _focus: Runner
+var _last_seen := Vector3.INF
+var _pursuit := 0.0
+var _side := 1.0
+var _stagger := 0.0
+var _shift := 0.0
+var _nearby: Array[Runner] = []
+
+func reset(slot: int, deaths := 0) -> void:
+	_pilot.reset()
+	_pilot.departing = true
+	_pilot.tracking_speed = 12.5
+	_pilot.reaction_scale = 0.84
+	_nearby.clear()
+	var member := slot % Wire.TEAM_SIZE
+	# Change flank after a death instead of feeding the same choke point.
+	var role := (member + 2 * deaths) % LANES.size()
+	_lane.clear()
+	_patrol.clear()
+	for index: int in LANES[role]:
+		_lane.append(Landmarks.feet(index))
+	for index: int in FLANKS[role]:
+		_patrol.append(Landmarks.feet(index))
+	if Wire.side(slot) == 1:
+		_lane.reverse()
+		_patrol.reverse()
+	_patrol.append_array(_lane)
+	_waypoint = 0
+	_leg = 0
+	_focus = null
+	_last_seen = Vector3.INF
+	_pursuit = 0
+	_shift = 0
+	_scan = slot % SCAN_TICKS
+	_side = 1.0 if member % 2 == 0 else -1.0
+	var wave := floori(float(member) / LANES.size())
+	# Front pairs close the gap, the next pair supplies covering fire.
+	_pilot.hold_range = HOLD_RANGES[wave % HOLD_RANGES.size()]
+	_stagger = [0.55, 0.0, 1.05, 0.0, 1.05][role] + 0.42 * wave
+
+func _blocked(origin: Vector3, line: Vector3, allies: Array[Runner], spread := 0.0) -> bool:
+	# Project each friendly cylinder onto the line of fire. Account for the
+	# complete pellet cone and leave a little room for a moving teammate.
+	var path := Vector2(line.x, line.z)
+	var length_sq := maxf(path.length_squared(), 0.0001)
+	for ally in allies:
+		var offset := ally.position - origin
+		var point := Vector2(offset.x, offset.z)
+		var t := path.dot(point) / length_sq
+		if t <= 0 or t >= 1:
+			continue
+		var margin := 0.12 + spread * t
+		var radius := Runner.RADIUS + margin
+		if point.distance_squared_to(path * t) > radius * radius:
+			continue
+		var height := Runner.CROUCHED if ally.crouched else Runner.STANDING
+		var hit_y := line.y * t - offset.y
+		if hit_y >= -margin and hit_y <= height + margin:
+			return true
+	return false
+
+func _scan_enemies(actor: Runner, enemies: Array[Runner], allies: Array[Runner]) -> void:
+	var space := actor.get_world_3d().direct_space_state
+	var eye := actor.eye()
+	var best := INF
+	var choice: Runner
+	for enemy in enemies:
+		var offset := enemy.position - actor.position
+		var square := offset.length_squared()
+		if square > 40.0 * 40.0:
+			continue
+		var aim := _pilot._sight(space, actor, enemy)
+		if not aim.is_finite():
+			# A nearby runner or gunshot behind us can prompt a turn. A
+			# stationary, silent player cannot, nor can a sound through a wall.
+			var moving := not enemy.crouched and enemy.velocity.length_squared() > 5
+			if ((square < 36 and moving) or (square < 196 and enemy.cooldown > 0 and enemy.swap == 0)) \
+					and _pilot._clear(space, eye, enemy.eye()):
+				_last_seen = enemy.position
+				_pursuit = 1.4
+			continue
+		var distance := sqrt(square)
+		var score := distance
+		# Prefer a muzzle pointed at us to a slightly closer retreating foe.
+		if enemy.facing().dot(-offset) > 0.93 * distance:
+			score -= 4.0
+		if enemy == _focus:
+			score -= 3.5
+		if score >= best:
+			continue
+		if _blocked(eye, aim - eye, allies):
+			score += 18.0
+		if score < best:
+			best = score
+			choice = enemy
+	_focus = choice
+	if choice:
+		_last_seen = choice.position
+		_pursuit = 2.2
+
+func _destination(actor: Runner, enemies: Array[Runner]) -> Vector3:
+	if _pursuit > 0:
+		if actor.position.distance_squared_to(_last_seen) > 0.65:
+			return _last_seen
+		_pursuit = 0
+	while _leg < _lane.size():
+		var marker := _lane[_leg]
+		if actor.position.distance_squared_to(marker) > 1.5:
+			return marker
+		_leg += 1
+	if enemies.is_empty():
+		return Vector3.INF
+	if actor.position.distance_squared_to(_patrol[_waypoint]) < 1.5:
+		_waypoint = (_waypoint + 1) % _patrol.size()
+	return _patrol[_waypoint]
+
+func _find_angle(actor: Runner) -> void:
+	# During the gap between bursts, favour a step behind cover. Check the
+	# floor as well as the wall, especially on the bridge and short stairs.
+	var space := actor.get_world_3d().direct_space_state
+	var lateral := -_pilot.heading.orthogonal() * _side
+	var can_move := _pilot._can_step(space, actor.position, lateral)
+	if not can_move or _pilot._clear(space, _focus.eye(), actor.eye() + Vector3(lateral.x, 0, lateral.y)):
+		if _pilot._can_step(space, actor.position, -lateral):
+			_side = -_side
+	_pilot._sidestep = _side
+
+func _space_out(actor: Runner, cmd: Command) -> void:
+	var face := _pilot.heading
+	var direction := face * cmd.move.x - face.orthogonal() * cmd.move.y
+	var pace := 0.69 if _stagger > 0 else 1.0
+	for ally in _nearby:
+		if ally.hp <= 0:
+			continue
+		var offset := ally.position - actor.position
+		if offset.length_squared() > 5.76 or absf(offset.y) > 1:
+			continue
+		var ahead := Vector2(offset.x, offset.z)
+		if not cmd.sprint:
+			# Two shooters stopping at the same corner must make room for one another.
+			if ahead.length_squared() < 1:
+				var away := -ahead.normalized() if not ahead.is_zero_approx() else face.orthogonal() * _side
+				if _pilot._can_step(actor.get_world_3d().direct_space_state, actor.position, away):
+					cmd.move = Vector2(face.dot(away), face.cross(away)) * 0.52
+					return
+			continue
+		if direction.dot(ahead) <= 0 or absf(direction.cross(ahead)) >= 0.9:
+			continue
+		var gap := ahead.length()
+		if gap < 1.15 and ally.velocity.length_squared() < 0.08 and _pilot._stalled < 0.5:
+			# Pass a stationary shooter on the open side. Leave tight door
+			# manoeuvres to the pilot if this does not get us moving.
+			var side := direction.orthogonal().normalized()
+			if side.dot(ahead) > 0:
+				side = -side
+			if _pilot._can_step(actor.get_world_3d().direct_space_state, actor.position, side):
+				var pass_by := direction * 0.25 + side * 0.64
+				cmd.move = Vector2(face.dot(pass_by), face.cross(pass_by))
+				return
+		pace = minf(pace, clampf((gap - 0.60) / 1.5, 0.33, 1))
+	cmd.move *= pace
+
+func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta: float,
+		cmd: Command = null) -> Command:
+	if cmd == null:
+		cmd = Command.new()
+	else:
+		cmd.look = Vector2.ZERO
+		cmd.move = Vector2.ZERO
+		cmd.jump = false
+		cmd.interact = false
+		cmd.crouch = false
+		cmd.sprint = false
+		cmd.shoot = false
+		cmd.reload = false
+		cmd.switch_to = 0
+	if actor.hp <= 0:
+		return cmd
+	_stagger -= delta
+	_shift -= delta
+	_pursuit -= delta
+	# Spread the scans over ten ticks. The selected enemy's sight line is
+	# still tested by the pilot on every physics tick before any shot.
+	if _focus and _focus not in enemies:
+		_focus = null
+		_pursuit = 0
+	if _scan <= 0:
+		_scan_enemies(actor, enemies, allies)
+		_scan = SCAN_TICKS
+		# Even two sprinting players close <2.2 m between scans. Only
+		# neighbours inside five metres can enter the 2.4 m spacing radius.
+		_nearby.clear()
+		for ally in allies:
+			if ally != actor and actor.position.distance_squared_to(ally.position) < 25:
+				_nearby.append(ally)
+	_scan -= 1
+	var goal := _destination(actor, enemies)
+	if not goal.is_finite():
+		return cmd
+	if not _focus and _pursuit > 0:
+		# Turn to investigate a sound before continuing down the old route.
+		# Seeing the target still requires a fresh scan and reaction time.
+		var turn := wrapf(atan2(goal.z - actor.position.z, goal.x - actor.position.x) - actor.yaw, -PI, PI)
+		if absf(turn) > 0.25:
+			_pilot._aim = Vector3.INF
+			cmd.look.x = clampf(turn, -Pilot.TURN_RATE * delta, Pilot.TURN_RATE * delta)
+			return cmd
+	_pilot.pursue(actor, _focus, goal, delta, cmd)
+	if cmd.shoot:
+		var angles := Vector2(actor.yaw, actor.pitch) + cmd.look + actor.ballistics.aim()
+		var direction := Vector3(cos(angles.x) * cos(angles.y), sin(angles.y), sin(angles.x) * cos(angles.y))
+		var range_m := actor.position.distance_to(_focus.position)
+		var cone := tan(actor.ballistics.deviation())
+		if actor.weapon == 2:
+			cone += Runner.Ballistics.PELLET_CONE
+		var eye := actor.eye()
+		var end := eye + direction * maxf(0.1, range_m - Runner.RADIUS)
+		if _blocked(eye, direction * range_m, allies, cone * range_m) \
+				or not _pilot._clear(actor.get_world_3d().direct_space_state, eye, end):
+			cmd.shoot = false
+			_pilot._pause = 0.62
+			_shift = 0.46
+		else:
+			_pilot.confirm_shot(actor)
+			if _pilot._pause > 0:
+				_find_angle(actor)
+	if _shift > 0 and not cmd.sprint and cmd.move.x >= 0:
+		# Keep going in one direction until the line clears. Alternating
+		# after each attempt can leave a pair stuck behind one another.
+		var side := -_pilot.heading.orthogonal() * _side
+		if _pilot._can_step(actor.get_world_3d().direct_space_state, actor.position, side):
+			cmd.move.y = _side * 0.68
+		else:
+			_side = -_side
+			cmd.move.y = 0
+		_pilot._sidestep = _side
+	_space_out(actor, cmd)
+	return cmd

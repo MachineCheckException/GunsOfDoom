@@ -1,0 +1,233 @@
+extends SceneTree
+## Exercise both codecs without opening a socket. The real ENet compatibility
+## and impaired-path tests are separate, so truncation checks stay deterministic.
+const Server = preload("res://logic/arena_server.gd")
+const Frame = preload("res://logic/net_frame.gd")
+const InputWindow = preload("res://logic/net_input.gd")
+const Meter = preload("res://logic/net_meter.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const Command = preload("res://logic/controls.gd")
+const DT := 1.0 / 70.0
+var host := Server.new()
+var failed := false
+
+func _initialize() -> void:
+	root.add_child(host)
+	_run.call_deferred()
+
+func _check(ok: bool, why: String) -> void:
+	if not ok and not failed:
+		failed = true
+		printerr("FAIL protocol: ", why)
+
+func _frames() -> void:
+	var room := host.teams
+	room.claim(17, 0)
+	room.claim(19, 1)
+	var actors := room.fighters.values()
+	var scores: Array[int] = [4294967294, 70123]
+	for f: Server.Fighter in actors:
+		var i := f.slot
+		f.body.position = Vector3(i - 6.12345, 0.0019, i * -1.811)
+		f.body.velocity = Vector3(-2.01, 0, 7.04) if i & 1 else Vector3.ZERO
+		if i & 2:
+			f.body.velocity.y = -31.992
+			f.body.crouched = true
+		f.body.owned_mask = Wire.Ballistics.ALL_WEAPONS
+		f.body.weapon = 1 + (i & 3)
+		f.body.magazines = PackedInt32Array([0, 7, 30, 11])
+		f.body.credits = 145006
+		f.body.cooldown = 42
+		var phase := float(i) / (Wire.TEAM_SLOTS - 1)
+		f.body.yaw = lerpf(-PI, PI, phase)
+		f.body.pitch = lerpf(1.49, -1.49, phase)
+		f.life = 70000 + i if i & 1 else i + 1
+		f.ack = 0 if f.bot else 4000001234
+		f.kills = [0, 17, 255, 256, 65535][i % 5]
+		f.deaths = f.kills
+		f.body.hp = 0 if i in [3, 5] else 100 - i
+		f.respawn = 1.857 if f.body.hp == 0 else 0.0
+		f.body.reload_ticks = 83 if f.body.hp > 0 and i % 4 != 2 else 0
+	var frame := Frame.encode(7654321, actors, scores)
+	var recovered := Frame.players(frame)
+	_check(frame[0] == Wire.Kind.FRAME and frame.size() < 33 * Wire.TEAM_SLOTS
+			and recovered.size() == Wire.TEAM_SLOTS, "packed roster")
+	if failed:
+		return
+	for i in actors.size():
+		var f: Server.Fighter = actors[i]
+		var state: Dictionary = recovered[i]
+		_check(state.slot == f.slot and state.team == f.team and state.bot == f.bot, "identity")
+		_check(state.tick == 7654321 and state.life == f.life and state.ack == f.ack, "counters")
+		_check(state.kills == f.kills and state.deaths == f.deaths and state.hp == f.body.hp, "stats")
+		_check(state.weapon == f.body.weapon and state.crouched == f.body.crouched, "stance")
+		_check(state.reload_ticks == f.body.reload_ticks, "reload animation")
+		if not f.bot:
+			_check(state.gear == f.body.gear() and state.credits == f.body.credits, "wallet and ammo")
+		_check(state.position.distance_to(f.body.position) < 0.0034, "position precision")
+		_check(state.velocity.distance_to(f.body.velocity) < 0.0034, "velocity precision")
+		_check(absf(state.yaw - f.body.yaw) < 0.00005 and absf(state.pitch - f.body.pitch) < 0.000025, "aim")
+		_check(absf(state.respawn - f.respawn) < DT * 0.51, "respawn time")
+	_check(frame.decode_u32(frame.size() - 8) == scores[0] and frame.decode_u32(frame.size() - 4) == scores[1], "team score")
+	for length in frame.size():
+		_check(Frame.players(frame.slice(0, length)).is_empty(), "truncated roster %d" % length)
+	var invalid := frame.duplicate()
+	invalid.append(0)
+	_check(Frame.players(invalid).is_empty(), "trailing bytes")
+	invalid = frame.duplicate()
+	invalid[Frame.HEADER] |= 0xf0
+	invalid[Frame.HEADER + 2] |= Frame.SLOT_HIGH
+	_check(Frame.players(invalid).is_empty(), "invalid slot")
+	invalid = frame.duplicate()
+	invalid[Frame.HEADER + 2] |= Frame.STATS | Frame.WIDE_STATS
+	_check(Frame.players(invalid).is_empty(), "ambiguous stats")
+	actors[1].slot = actors[0].slot
+	_check(Frame.players(Frame.encode(99, actors, scores)).is_empty(), "duplicate slot")
+	actors[1].slot = 1
+	actors[0].body.position.x = -142.5
+	var fallback := Frame.encode(99, actors, scores)
+	_check(fallback[0] == Wire.Kind.STATE and Wire.players(fallback)[0].position.x == -142.5, "large map fallback")
+	_parts(fallback, frame)
+	room.release(17)
+	room.release(19)
+
+func _parts(first: PackedByteArray, second: PackedByteArray) -> void:
+	var assembly := Frame.Assembly.new()
+	var a := Frame.packets(first)
+	var b := Frame.packets(second)
+	_check(a.size() == 3 and b.size() == 2, "large state split bounds")
+	if failed:
+		return
+	for part in a + b:
+		_check(part.size() <= Frame.PACKET_LIMIT, "oversize datagram")
+	_check(assembly.accept(a[2], 0).is_empty() and assembly.accept(a[0], 0).is_empty(), "partial frame")
+	_check(assembly.accept(a[0], 0).is_empty(), "duplicate part")
+	_check(assembly.accept(a[1], 0) == first, "reordered full state")
+	assembly = Frame.Assembly.new()
+	_check(assembly.accept(a[0], 0).is_empty() and assembly.accept(b[1], 0).is_empty(), "loss across ticks")
+	_check(assembly.accept(a[1], 0).is_empty(), "late old part")
+	_check(assembly.accept(b[0], 0) == second, "next independent update")
+	_check(assembly.accept(b[1], second.decode_u32(1)).is_empty(), "expired part")
+	assembly = Frame.Assembly.new()
+	for i in a[0].size():
+		_check(assembly.accept(a[0].slice(0, i), 0).is_empty(), "truncated part")
+	var bad: PackedByteArray = a[0].duplicate()
+	bad[7] = 255
+	_check(assembly.accept(bad, 0).is_empty(), "bad part number")
+	bad = a[0].duplicate()
+	bad.encode_u16(5, 65535)
+	_check(assembly.accept(bad, 0).is_empty(), "oversized assembly")
+	bad = a[0].duplicate()
+	bad[Frame.PART_HEADER] = Wire.Kind.PART
+	_check(assembly.accept(bad, 0).is_empty() and assembly.accept(a[1], 0).is_empty()
+			and assembly.accept(a[2], 0).is_empty(), "nested fragment")
+	var duel := Wire.welcome(1)
+	_check(Frame.packets(duel) == [duel], "small packet unchanged")
+
+func _inputs() -> void:
+	var f := host._create_fighter(37)
+	var body := f.body
+	var writer := InputWindow.new()
+	var reader := InputWindow.new()
+	var cmd := Command.new()
+	var packet: PackedByteArray
+	host.tick = 90
+	for n in range(1, 10):
+		cmd.move = Vector2(-1, 1).normalized() if n < 7 else Vector2.RIGHT
+		cmd.sprint = true
+		cmd.shoot = n == 4
+		cmd.jump = n == 5
+		cmd.reload = n == 6
+		body.weapon = 4 if n > 6 else 1
+		body.yaw = 0.14 * n if n < 7 else -PI
+		body.pitch = 1.49
+		_check(writer.push(cmd, body, 50 + n), "active input must leave immediately")
+		packet = writer.encode(f.life, n)
+		if n <= 3:
+			host._inputs(f, packet)
+	# All intermediate packets after #3 were lost, including both tap edges.
+	_check(reader.unpack(packet, 90) == InputWindow.WINDOW, "history length")
+	_check(reader.seen_tick(0) == 54 and reader.seen_tick(5) == 59, "view timing")
+	_check(reader.command(0).shoot and reader.command(1).jump and not reader.command(2).jump, "recovered taps")
+	_check(reader.command(2).reload and not reader.command(3).reload and reader.command(5).switch_to == 4 and reader.command(5).move == Vector2.RIGHT, "late weapon and axes")
+	_check(reader.command(0).move.distance_to(Vector2(-1, 1).normalized()) < 0.00003, "stick precision")
+	_check(absf(reader.command(5).look.x + PI) < 0.00005, "absolute yaw")
+	f.queue.clear()
+	for length in packet.size():
+		var part := packet.slice(0, length)
+		_check(reader.unpack(part, 90) == 0, "truncated batch %d" % length)
+		host._inputs(f, part)
+	_check(f.received == 3 and f.queue.is_empty(), "atomic rejection")
+	var bad := packet.duplicate()
+	bad[InputWindow.HEADER] |= InputWindow.SAME_VIEW
+	_check(reader.unpack(bad, 90) == 0, "missing reference for view")
+	bad = packet.duplicate()
+	bad[InputWindow.HEADER + 1] = 128
+	_check(reader.unpack(bad, 90) == 0, "invalid buttons")
+	bad = packet.duplicate()
+	bad.encode_s16(InputWindow.HEADER + 2, 32767)
+	bad.encode_s16(InputWindow.HEADER + 4, 32767)
+	_check(reader.unpack(bad, 90) == 0, "overspeed axes")
+	bad = packet.duplicate()
+	bad.encode_s16(InputWindow.HEADER + 8, 32767)
+	_check(reader.unpack(bad, 90) == 0 and reader.unpack(packet, 58) == 0, "invalid pitch or future tick")
+	bad = packet.duplicate()
+	bad.append(0)
+	_check(reader.unpack(bad, 90) == 0, "trailing command")
+	host._inputs(f, packet)
+	host._inputs(f, packet)
+	_check(f.received == 9 and f.queue.size() == 6 and f.queue.front().seq == 4, "deduplication")
+	_check(f.queue[0].cmd.shoot and f.queue[1].cmd.jump, "authoritative input order")
+	_check(reader.unpack(writer.encode(f.life, 9, 8), 90) == 1, "skip confirmed history")
+	host._spawn(f)
+	host._inputs(f, packet)
+	_check(f.received == 0 and f.queue.is_empty(), "old life can't move or shoot")
+	writer.clear()
+	writer.push(Command.new(), body, 86)
+	_check(reader.unpack(writer.encode(f.life, 1), 90) == 1 and not reader.command(0).shoot, "fresh history")
+
+func _events() -> void:
+	var shot := Wire.shot(Wire.TEAM_SLOTS - 1, Vector3.ZERO, PackedVector3Array([Vector3.FORWARD]), 1)
+	var hurt := Wire.hurt(0, Wire.TEAM_SLOTS - 1, 22, Vector3.ZERO)
+	var group := PackedByteArray([Wire.Kind.EVENTS, shot.size()])
+	group.append_array(shot)
+	group.append(hurt.size())
+	group.append_array(hurt)
+	_check(Wire.events(group) == [shot, hurt], "ordered events from last team slot")
+	_check(Wire.events(group.slice(0, group.size() - 1)).is_empty(), "partial event group")
+	var bad := group.duplicate()
+	bad[2] = Wire.Kind.EVENTS
+	_check(Wire.events(bad).is_empty(), "no nested events")
+	bad = group.duplicate()
+	bad[1] = 0
+	_check(Wire.events(bad).is_empty(), "empty event")
+	bad = group.duplicate()
+	bad[4] = 2
+	_check(Wire.events(bad).is_empty(), "truncated scatter")
+
+func _meter() -> void:
+	var meter := Meter.new()
+	meter.snapshot(4, 2000)
+	meter.incoming = 3500
+	meter.outgoing = 1000
+	meter.correction(Vector3(0, 0.08, 0))
+	meter.correction(Vector3(0.01, 0, 0))
+	for i in range(1, 36):
+		if i != 12:
+			meter.snapshot(4 + i * 2, 2000 + roundi(i * 200.0 / 7.0))
+	var stats := meter.read(33)
+	_check(stats.rtt_ms == 33 and stats.jitter_ms < 1 and absf(stats.correction_cm - 8) < 0.001, "peak correction and jitter")
+	_check(stats.down_bps == 3500 and stats.up_bps == 1000 and absf(stats.loss_pct - 100.0 / 36) < 0.001, "rates and gaps")
+	meter.snapshot(76, 2029 + 1000)
+	meter.snapshot(146, 4029)
+	_check(meter.read(0).correction_cm == 0 and meter.incoming == 0, "measurement reset")
+
+func _run() -> void:
+	_check(Engine.physics_ticks_per_second == Wire.HZ, "engine and protocol clock must agree")
+	_frames()
+	_events()
+	_inputs()
+	_meter()
+	if not failed:
+		print("PASS: stateless frames, signed precision, input recovery, malformed packets, ACKs and meter")
+	quit(1 if failed else 0)
