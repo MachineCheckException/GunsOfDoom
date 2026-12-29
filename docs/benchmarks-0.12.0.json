@@ -188,5 +188,51 @@
       "ticks": 700,
       "weapon": "RIVET"
     }
-  ]
+  ],
+  "three_rooms": {
+    "clients": {
+      "teams": 60,
+      "duel": 2,
+      "friends": 60
+    },
+    "server_shots_order": [
+      "teams",
+      "duel",
+      "friends"
+    ],
+    "samples": [
+      {
+        "test": "LOAD_RESULT",
+        "command": "godot --headless --path . --script res://tests/full_rooms.gd -- --friends",
+        "min_frames": 348,
+        "payload": 96933037,
+        "server_max_us": 8538,
+        "server_p50_us": 2838,
+        "server_p99_us": 8152,
+        "server_shots": [
+          3300,
+          110,
+          3300
+        ],
+        "ticks": 700,
+        "weapon": "PULSE"
+      },
+      {
+        "test": "LOAD_RESULT",
+        "command": "godot --headless --path . --script res://tests/full_rooms.gd -- --friends --rivet",
+        "min_frames": 350,
+        "payload": 106324552,
+        "server_max_us": 14678,
+        "server_p50_us": 2862,
+        "server_p99_us": 7880,
+        "server_shots": [
+          6000,
+          200,
+          6000
+        ],
+        "ticks": 700,
+        "weapon": "RIVET"
+      }
+    ]
+  }
 }
