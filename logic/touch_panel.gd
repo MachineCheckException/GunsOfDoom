@@ -10,6 +10,10 @@ const LOGO := preload("res://art/ui/title.png")
 const STICK_RANGE := 28.0
 const AIM_SPEEDS := [0.72, 1.0, 1.35, 1.7]
 const AIM_NAMES := ["LOW", "NORMAL", "FAST", "MAX"]
+const TOUCH_SETTINGS := "user://touch_controls.cfg"
+const SCOPE_RADIUS := 25.0
+const TAP_SLOP := 7.0
+const TAP_MSEC := 320
 const GLASS := Color("091722a8")
 const RIM := Color("e6f4f2aa")
 @onready var game: Session = $"../.."
@@ -22,26 +26,49 @@ var pause := Vector2.ZERO
 var weapon := Rect2()
 var armory := Rect2()
 var reload_button := Vector2.ZERO
+var aim_button := Vector2.ZERO
 var map := Rect2()
 var health := Rect2()
 var center := Vector2.ZERO
 var _stick_id := -1
 var _stick_origin := Vector2.ZERO
 var _stick := Vector2.ZERO
-var _aim := Vector2.ZERO
+var _look_delta := Vector2.ZERO
 var _look_id := -1
 var _fire_id := -1
+var _scope_id := -1
+var _scope_latched := false
+var _scope_drag := false
+var _scope_start := 0
+var _scope_origin := Vector2.ZERO
 var _last: Dictionary[int, Vector2] = {}
 var _trigger := false
 var _jump := false
 var _duck := false
 var _swap := false
 var _aim_index := 1
+var _settings := ConfigFile.new()
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_aim_index = get_tree().get_meta("touch_aim", 1)
+	if _use_settings():
+		_settings.load(TOUCH_SETTINGS)
+	var saved: Variant = get_tree().get_meta("touch_aim", _settings.get_value("touch", "look_speed", 1))
+	if saved is int and saved >= 0 and saved < AIM_SPEEDS.size():
+		_aim_index = saved
 	resized.connect(layout_controls)
+
+func _use_settings() -> bool:
+	return not game.automated and DisplayServer.get_name() != "headless" \
+		and (OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args())
+
+func _cycle_speed() -> void:
+	_aim_index = (_aim_index + 1) % AIM_SPEEDS.size()
+	get_tree().set_meta("touch_aim", _aim_index)
+	if _use_settings():
+		_settings.set_value("touch", "look_speed", _aim_index)
+		if _settings.save(TOUCH_SETTINGS) != OK:
+			push_warning("Could not save touch sensitivity")
 
 func layout_controls() -> void:
 	if not visible or size.x < 1:
@@ -70,6 +97,7 @@ func layout_controls() -> void:
 	weapon = Rect2(roundf(right - 146), roundf(bottom - 35), 94, 31)
 	armory = Rect2(weapon.position - Vector2(99, 0), Vector2(88, 31))
 	reload_button = fire - Vector2(62, 0)
+	aim_button = fire - Vector2(24, 56)
 	map = Rect2(roundf(left), roundf(top), 133, 31)
 	queue_redraw()
 
@@ -78,12 +106,31 @@ func release_all() -> void:
 	_stick_id = -1
 	_fire_id = -1
 	_look_id = -1
+	_scope_id = -1
+	_scope_latched = false
 	_stick = Vector2.ZERO
-	_aim = Vector2.ZERO
+	_look_delta = Vector2.ZERO
 	_trigger = false
 	_jump = false
 	_duck = false
 	_swap = false
+	queue_redraw()
+
+func _aiming() -> bool:
+	return _scope_latched or _scope_id >= 0
+
+func cancel_aim() -> void:
+	if not _aiming():
+		return
+	_scope_latched = false
+	if _scope_id >= 0:
+		# A reload can interrupt a drag. Keep steering but consume its release
+		# so it cannot toggle zoom back on after a weapon change.
+		if _look_id == -1:
+			_look_id = _scope_id
+		else:
+			_last.erase(_scope_id)
+		_scope_id = -1
 	queue_redraw()
 
 func handle_touch(event: InputEvent) -> void:
@@ -95,11 +142,13 @@ func handle_touch(event: InputEvent) -> void:
 				_menu_touch(event.position)
 				queue_redraw()
 		else:
-			_finish(event.index)
+			_finish(event.index, event.position, event.canceled)
 	elif event is InputEventScreenDrag and game.mode == Mode.PLAY:
 		_drag(event.index, event.position)
 
 func _begin(id: int, pos: Vector2) -> void:
+	if _last.has(id):
+		return
 	if pos.distance_to(pause) <= 23.0:
 		game.change_mode(Mode.PAUSE)
 		return
@@ -117,7 +166,14 @@ func _begin(id: int, pos: Vector2) -> void:
 	if dust and pos.distance_to(reload_button) <= 25.0:
 		dust.request_reload()
 		return
-	if pos.distance_to(fire) <= 32.0 and _fire_id == -1:
+	if dust and pos.distance_to(aim_button) <= SCOPE_RADIUS:
+		if _scope_id >= 0 or dust.runner.reload_ticks > 0:
+			return
+		_scope_id = id
+		_scope_drag = false
+		_scope_start = Time.get_ticks_msec()
+		_scope_origin = pos
+	elif pos.distance_to(fire) <= 32.0 and _fire_id == -1:
 		_fire_id = id
 		_trigger = true
 	elif pos.distance_to(jump) <= 25.0:
@@ -153,14 +209,35 @@ func _drag(id: int, pos: Vector2) -> void:
 		_move_stick(pos)
 		if before != _stick:
 			queue_redraw()
-	elif id == _look_id or id == _fire_id:
+	elif id == _look_id or id == _fire_id or id == _scope_id:
+		if id == _scope_id and not _scope_drag:
+			# Reject jitter on a tap, then allow even subpixel adjustments once
+			# held. Remember the last position to avoid a jump at the cutoff.
+			if Time.get_ticks_msec() - _scope_start <= TAP_MSEC:
+				var offset := pos - _scope_origin
+				if offset.length_squared() <= TAP_SLOP * TAP_SLOP:
+					_last[id] = pos
+					return
+				_last[id] = _scope_origin + offset.normalized() * TAP_SLOP
+			_scope_drag = true
 		# Positions are in logical viewport units, so a swipe over the same
 		# fraction of the display turns equally on different screen densities.
 		var delta := (pos - _last[id]) * 270.0 / size.y
-		_aim += Vector2(delta.x, -delta.y * 0.77) * 0.0105 * AIM_SPEEDS[_aim_index]
+		_look_delta += Vector2(delta.x, -delta.y * 0.77) * 0.0105 * AIM_SPEEDS[_aim_index]
 	_last[id] = pos
 
-func _finish(id: int) -> void:
+func _finish(id: int, pos: Vector2, canceled: bool) -> void:
+	if id == _scope_id and _scope_id >= 0:
+		# Tap toggles. Holding or dragging gives temporary aim and leaves a
+		# previous toggle intact. A canceled gesture always drops the scope.
+		_scope_id = -1
+		if canceled:
+			_scope_latched = false
+		elif not _scope_drag and Time.get_ticks_msec() - _scope_start <= TAP_MSEC \
+				and pos.distance_squared_to(_scope_origin) <= TAP_SLOP * TAP_SLOP:
+			_scope_latched = not _scope_latched
+		if not _scope_latched:
+			queue_redraw()
 	_last.erase(id)
 	if id == _stick_id:
 		_stick_id = -1
@@ -176,7 +253,9 @@ func sample(cmd: Command) -> void:
 	if _stick_id >= 0:
 		cmd.move = Vector2(-_stick.y, _stick.x)
 		cmd.sprint = _stick.length() >= 0.84
-	cmd.look += _aim
+	cmd.look += _look_delta
+	if dust:
+		cmd.aim = _aiming()
 	cmd.shoot = cmd.shoot or _trigger or _fire_id >= 0
 	if _swap:
 		cmd.switch_to = -1
@@ -192,7 +271,7 @@ func sample(cmd: Command) -> void:
 	_trigger = false
 	_jump = false
 	_swap = false
-	_aim = Vector2.ZERO
+	_look_delta = Vector2.ZERO
 
 func _menu_touch(pos: Vector2) -> void:
 	var p := pos - center
@@ -231,8 +310,7 @@ func _menu_touch(pos: Vector2) -> void:
 			elif _option(0).has_point(pos):
 				game.sound.muted = not game.sound.muted
 			elif _option(1).has_point(pos):
-				_aim_index = (_aim_index + 1) % AIM_SPEEDS.size()
-				get_tree().set_meta("touch_aim", _aim_index)
+				_cycle_speed()
 			elif absf(p.x) > 147 or absf(p.y) > 120:
 				game.change_mode(Mode.PLAY)
 		Mode.DEAD, Mode.WON:
@@ -306,6 +384,8 @@ func _menu() -> void:
 	bar(cx - 139, cy - 118, 278, 2, AQUA)
 	if game.mode == Mode.PAUSE:
 		var message := "MOVE LEFT   /   AIM RIGHT   /   HOLD FIRE"
+		if dust:
+			message = "TAP SIGHT TO TOGGLE   /   HOLD TO AIM"
 		var action := "RESPAWN" if dust else "RESTART"
 		if dust and dust.team_mode and dust.online:
 			centered(cx, cy - 107, TeamPanel.TEAM_FORMAT + "  /  " + dust.hud.side_name(), TeamPanel.TEAM_COLORS[dust.local_team], 2)
@@ -333,7 +413,7 @@ func _menu() -> void:
 				_button(_area(4), "VS BOT", GOLD, 2)
 		_button(_area(1), action, PAPER)
 		_button(_option(0), "SOUND  OFF" if game.sound.muted else "SOUND  ON", PAPER)
-		_button(_option(1), "AIM  " + AIM_NAMES[_aim_index], PAPER)
+		_button(_option(1), "LOOK  " + AIM_NAMES[_aim_index], PAPER)
 	else:
 		var won := game.mode == Mode.WON
 		centered(cx, cy - 76, "RELAY ONLINE" if won else "SIGNAL LOST", GOLD if won else CORAL, 2)
@@ -388,6 +468,7 @@ func _controls() -> void:
 	else:
 		centered(int(jump.x), int(jump.y) - 3, "USE", GOLD)
 	if dust:
+		_scope_icon()
 		_loadout()
 	_weapon_button()
 
@@ -434,6 +515,24 @@ func _trigger_icon() -> void:
 	for i in 4:
 		var v := Vector2.UP.rotated(i * PI / 2)
 		draw_line(fire + v * 7.0, fire + v * 16.5, ink, 2.1, true)
+
+func _scope_icon() -> void:
+	var active := _aiming()
+	var ink := AQUA if active else PAPER
+	_disc(aim_button, 20, AQUA if active else RIM)
+	if active:
+		draw_circle(aim_button, 19, Color(AQUA, 0.30))
+	# Adjustment knobs and a chevron inside the lens distinguish the scope
+	# from the gold fire control with its outward crosshairs.
+	var lens := aim_button + Vector2(0, 1)
+	var x := int(lens.x)
+	var y := int(lens.y)
+	bar(x - 4, y - 15, 8, 4, ink)
+	bar(x + 11, y - 3, 4, 6, ink)
+	draw_circle(lens, 10.5, Color(DARK, 0.58))
+	draw_arc(lens, 11, 0, TAU, 40, ink, 1.8, true)
+	_line(lens, [Vector2(-5, 3), Vector2(0, -2), Vector2(5, 3)], ink)
+	bar(x - 1, y + 3, 2, 6, ink)
 
 func _crouch_icon(c: Color) -> void:
 	draw_circle(duck + Vector2(3, -8), 3.1, c)

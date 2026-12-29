@@ -89,6 +89,9 @@ func _pair(old: Client, modern: Client) -> void:
 	_check(old._peer.get_peer(1).get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_INTERVAL) == Link.Wire.THROTTLE_MS,
 			"server did not tune the unmodified peer")
 	_check(modern._packed and modern.frames > 2 and modern.options == 1, "new format")
+	_check(not old.aim_enabled and modern.aim_enabled, "aim capability is per connection")
+	_check(not host.teams.fighters[old._peer.get_unique_id()].aim_enabled and host.teams.fighters[modern._peer.get_unique_id()].aim_enabled,
+			"replacement must negotiate again")
 	_check(host._packed.size() == 1 and host._packed.has(modern._peer.get_unique_id()), "negotiation must be per connection")
 
 func _stage(client: Client, z: float, yaw: float) -> Server.Fighter:
@@ -104,6 +107,7 @@ func _move_both(old: Client, modern: Client) -> void:
 	await _advance(10)
 	var cmd := Command.new()
 	cmd.move.x = 1.0
+	cmd.aim = true
 	for i in 23:
 		await physics_frame
 		var before_old := old._meter.outgoing
@@ -114,7 +118,10 @@ func _move_both(old: Client, modern: Client) -> void:
 		var packed := modern._meter.outgoing - before_new
 		_check(full == 9 + 21 * mini(i + 1, 3), "full INPUT length")
 		_check(packed > 0 and packed < full, "held movement should use smaller BATCH packets")
-	await _advance(16)
+	await _advance(5)
+	_check(host.teams.fighters[old._peer.get_unique_id()].body.aim_blend == 0.0, "legacy ignores unsupported aim input")
+	_check(is_equal_approx(host.teams.fighters[modern._peer.get_unique_id()].body.aim_blend, 1.0), "modern team member is aiming")
+	await _advance(11)
 	for client in [red, yellow]:
 		_check(client.roster[0].ack >= 21 and client.roster[30].ack >= 21, "movement acknowledgement")
 		_check(client.roster[0].position.z < -26 and client.roster[30].position.z > -37, "opposite movement")

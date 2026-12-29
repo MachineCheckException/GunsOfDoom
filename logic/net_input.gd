@@ -30,9 +30,8 @@ func clear() -> void:
 	_rest = 0
 	_write = 0
 
-func push(cmd: Command, body: Runner, tick: int) -> bool:
-	var flags := int(cmd.shoot) | (int(cmd.crouch) << 1) | (int(cmd.jump) << 2) | (int(cmd.sprint) << 3)
-	flags |= ((body.weapon - 1) << 4) | (int(cmd.reload) << 6)
+func push(cmd: Command, body: Runner, tick: int, allow_aim := false) -> bool:
+	var flags := Wire.input_flags(cmd, body, allow_aim)
 	var move := cmd.move.limit_length()
 	var previous := ((_write + WINDOW - 1) % WINDOW) * STRIDE
 	# Don't invent a backlog of unsent ticks on wake-up. After half a second
@@ -91,7 +90,7 @@ func encode(life: int, sequence: int, ack := 0) -> PackedByteArray:
 	return packet
 
 # Validate all records first. A truncated batch never enqueues a partial input.
-func unpack(data: PackedByteArray, server_tick: int) -> int:
+func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 	if data.size() < HEADER + STRIDE + 1 or data.size() > MAX_BYTES or data[0] != Wire.Kind.BATCH:
 		return 0
 	var latest := data.decode_u32(9)
@@ -117,7 +116,7 @@ func unpack(data: PackedByteArray, server_tick: int) -> int:
 			_controls[dst] = _controls[dst - STRIDE]
 			_controls.encode_s32(dst + 1, _controls.decode_s32(dst - STRIDE + 1))
 		else:
-			if src + 5 > data.size() or data[src] > 127:
+			if src + 5 > data.size() or (not allow_aim and data[src] > 127):
 				return 0
 			var x := data.decode_s16(src + 1)
 			var z := data.decode_s16(src + 3)
@@ -146,6 +145,7 @@ func command(index: int) -> Command:
 	cmd.look = Vector2(_controls.decode_s16(at + 5) / Frame.YAW, _controls.decode_s16(at + 7) / Frame.PITCH)
 	cmd.switch_to = 1 + ((flags >> 4) & 3)
 	cmd.reload = bool(flags & 64)
+	cmd.aim = bool(flags & 128)
 	cmd.shoot = bool(flags & 1)
 	cmd.crouch = bool(flags & 2)
 	cmd.jump = bool(flags & 4)

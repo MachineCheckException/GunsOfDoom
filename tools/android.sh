@@ -100,7 +100,8 @@ grep -q 'android.permission.INTERNET' "$stage/permissions" || fail "Missing netw
 unzip -Z1 "$apk" > "$stage/files"
 for resource in logic/touch_panel.gdc logic/runner.gdc logic/arena_link.gdc logic/net_wire.gdc \
     logic/net_frame.gdc logic/net_input.gdc logic/net_meter.gdc logic/remote_motion.gdc \
-    logic/armory_panel.gdc logic/hit_zones.gdc logic/ballistics.gdc logic/view_weapon.gdc logic/rival.gdc logic/operator_lod.gdc logic/tracers.gdc \
+    logic/armory_panel.gdc logic/hit_zones.gdc logic/optic.gdc shaders/optic.gdshader \
+    logic/ballistics.gdc logic/view_weapon.gdc logic/rival.gdc logic/operator_lod.gdc logic/tracers.gdc \
     logic/bot_match.gdc logic/arena_match.gdc logic/net_spawns.gdc logic/arena_bot.gdc logic/footsteps.gdc \
     logic/duel_panel.gdc logic/dust_run.gdc logic/dust_hud.gdc logic/team_spawns.gdc \
     art/dust_ii/courtyards.res art/dust_ii/collision.res; do
@@ -119,5 +120,5 @@ if [ -f "$apk.idsig" ]; then
 elif [ -f "$dest.idsig" ]; then
     rm -f "$dest.idsig"
 fi
-echo "PASS: Android arm64 APK signed for local testing, aligned, weapons, audio, bot and 30v30 LAN client included."
+echo "PASS: Android arm64 APK signed for local testing, aligned, sights, weapons, audio, bot and 30v30 LAN client included."
 echo "$dest"

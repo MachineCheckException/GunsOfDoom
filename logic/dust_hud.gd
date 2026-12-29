@@ -6,6 +6,7 @@ const PixelCanvas = preload("res://logic/pixel_canvas.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const HitZones = preload("res://logic/hit_zones.gd")
 const PLAN := preload("res://art/dust_ii/overview.png")
+const Optic = preload("res://logic/optic.gd")
 const RELOAD_WIDTH := 56
 @onready var session: Run = $"../.."
 
@@ -30,6 +31,10 @@ var _reload_width := -1
 var _hit := Vector3i.ZERO
 var _sight := 0
 var _hurt := Vector2.ZERO
+var _aimed := false
+var _threat := Vector2.ZERO
+var _threat_time := 0
+var _optic := Optic.new()
 var _score_left := 0
 var _score_right := 0
 var _opponent := false
@@ -52,6 +57,9 @@ var _readings := PackedStringArray()
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_optic.name = "Optic"
+	_optic.hide()
+	add_child(_optic)
 
 func _process(delta: float) -> void:
 	if not session.is_node_ready():
@@ -64,6 +72,8 @@ func _sync_state(request_draw: bool) -> void:
 	var connection := Vector4i(int(session.online), int(session.connecting), session.local_slot, session.local_team)
 	var dirty := _mode != session.mode or _connection != connection or _bot != session.bot_mode or _address != session.server_address
 	_mode = session.mode
+	if _mode != Run.Mode.PLAY:
+		_optic.hide()
 	_connection = connection
 	_bot = session.bot_mode
 	_address = session.server_address
@@ -102,6 +112,19 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 		_place = place
 		_vitals = vitals
 		_inventory = inventory
+	# Aim and the incoming-fire arc never invalidate the static touch controls.
+	var aimed := p.hp > 0 and p.aim_blend >= 0.55
+	var scoped := session.scope_active()
+	if _aimed != aimed or _optic.visible != scoped:
+		_aimed = aimed
+		dirty = true
+	var spread := roundi(size.y * 0.5 * p.magnification() / p.HIP_TAN * tan(p.ballistics.deviation())) if scoped else 0
+	_optic.sync(scoped, session.scope_range, spread)
+	var threat := session.threat_direction() if session.incoming_ticks > 0 else Vector2.ZERO
+	if _threat != threat or _threat_time != session.incoming_ticks:
+		_threat = threat
+		_threat_time = session.incoming_ticks
+		dirty = true
 	# Rebuild the reticle only when the bar advances one pixel or a damage
 	# label moves. Mid-reload frames do not invalidate the touch controls.
 	var width := -1
@@ -216,10 +239,13 @@ func _draw() -> void:
 		return
 	if session.mode == Run.Mode.MAP:
 		draw_rect(Rect2(Vector2.ZERO, size), Color("08141df4"))
-	elif runner.hp > 0 and runner.hurt > 0.02 and session.mode == Run.Mode.PLAY:
-		_hurt_edges(runner)
+	elif runner.hp > 0 and session.mode == Run.Mode.PLAY:
+		if runner.hurt > 0.02:
+			_hurt_edges(runner)
+		if _threat_time > 0 and not _threat.is_zero_approx():
+			_damage_direction()
 	if session.mobile:
-		draw_set_transform(((size - Vector2(480, 270)) * 0.5).round())
+		draw_set_transform((size - Vector2(480, 270)) * 0.5)
 	if session.mode == Run.Mode.MAP:
 		_map(runner)
 		return
@@ -254,6 +280,24 @@ func _draw() -> void:
 		banner(154, "CLICK OR ENTER TO PLAY", GOLD)
 		banner(173, "F2  DEATHMATCH    F3  VS BOT    F4  TEAMS " + TeamPanel.TEAM_FORMAT, AQUA)
 
+func _crosshair(p: Player) -> void:
+	if _optic.visible:
+		return
+	if not _aimed:
+		super._crosshair(p)
+		return
+	# Leave the front post visible. Align the dot to the camera's optical
+	# axis even on phones whose logical canvas width is an odd number.
+	var point := Vector2(240, 135)
+	draw_circle(point, 1.8, DARK, true, -1.0, true)
+	draw_circle(point, 0.92, GOLD, true, -1.0, true)
+	var gap := maxf(5.5, _sight) if p.weapon == 2 else maxf(4.0, _sight - 1.0)
+	for side: int in [-1, 1]:
+		var inner := point + Vector2(gap * side, 0)
+		var outer := inner + Vector2(side * 3, 0)
+		draw_line(inner, outer, DARK, 2.1, true)
+		draw_line(inner, outer, PAPER, 0.87, true)
+
 func _reload_bar() -> void:
 	# Keep the gauge clear of the lower reticle arm during a running burst.
 	var y := maxi(159, 141 + _sight)
@@ -269,7 +313,7 @@ func _hit_feedback(p: RunnerType) -> void:
 	if p.mark > 0:
 		bar(239, 134, 3, 3, DARK)
 		bar(240, 135, 1, 1, color)
-		for side in [-1, 1]:
+		for side: int in [-1, 1]:
 			for vertical in [-1, 1]:
 				# Emphasize the upper or lower arms of the X as well as color.
 				var length := 9
@@ -387,20 +431,35 @@ func _hurt_edges(p: Player) -> void:
 	for i in 12:
 		var opacity := (1.0 - i / 12.0) * p.hurt * 0.56
 		draw_rect(Rect2(Vector2.ZERO, size).grow(-i * 3.0), Color(CORAL, opacity), false, 3.0)
-	var x := int(size.x * 0.5 + p.hit_side * 57.0)
-	var y := int(size.y * 0.5 - 41.0)
-	bar(x - 9, y, 18, 3, Color(CORAL, p.hurt))
-	bar(x - 2, y + 3, 4, 2, Color(CORAL, p.hurt))
+
+func _damage_direction() -> void:
+	var center := size * 0.5
+	var angle := _threat.angle()
+	var alpha := minf(1.0, _threat_time / 24.0)
+	var r := 48.0 + 5.0 * minf(1.0, _threat_time / 52.0)
+	var hue := Color(CORAL, alpha)
+	for side: int in [-1, 1]:
+		var a := angle + side * 0.035
+		var b := angle + side * 0.35
+		draw_arc(center, r, a, b, 12, Color(DARK, alpha * 0.78), 4.5, true)
+		draw_arc(center, r, a, b, 12, hue, 2.5, true)
+	var tip := center + _threat * (r + 6.0)
+	var edge := center + _threat * (r - 1.0)
+	var half := _threat.orthogonal() * 4.5
+	draw_colored_polygon(PackedVector2Array([tip, edge - half, edge + half]), hue)
 
 func _eliminated() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("150f1ab0"))
 	var x := roundi(size.x * 0.5)
 	var y := roundi(size.y * 0.5)
-	bar(x - 110, y - 41, 220, 82, Color(DARK, 0.93))
+	var recap := not session.defeat_detail.is_empty()
+	bar(x - 110, y - 41, 220, 99 if recap else 82, Color(DARK, 0.93))
 	bar(x - 110, y - 41, 220, 2, CORAL)
 	centered(x, y - 27, "ELIMINATED", PAPER, 2)
 	centered(x, y - 2, "RESPAWN IN %.1f S" % session.respawn, AQUA)
 	centered(x, y + 18, "KILLS %d    /    DEATHS %d" % [session.kills, session.deaths], MUTED)
+	if recap:
+		centered(x, y + 36, session.defeat_detail, GOLD)
 
 func _pause() -> void:
 	bar(0, 0, 480, 270, Color(DARK, 0.66))
@@ -418,8 +477,8 @@ func _pause() -> void:
 	centered(240, 56, details, TeamPanel.TEAM_COLORS[session.local_team] if session.team_mode else AQUA)
 	label(115, 72, "WASD MOVE    SHIFT RUN     SPACE JUMP", MUTED)
 	label(115, 84, "LMB  FIRE    R     RELOAD  C     CROUCH", MUTED)
-	label(115, 96, "1-4  WEAPON  RMB   SWAP    B     ARMORY", MUTED)
-	label(115, 108, "TAB  MAP     M     SOUND   F11   FULL", MUTED)
+	label(115, 96, "1-4  WEAPON  RMB   AIM     B     ARMORY", MUTED)
+	label(115, 108, "TAB  MAP     Q     SWAP    M     SOUND", MUTED)
 	if session.bot_mode:
 		centered(240, 123, "VS BOT  /  MATCH PAUSED", GOLD)
 	elif session.team_mode and session.online:

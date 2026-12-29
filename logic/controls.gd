@@ -4,6 +4,7 @@ var move := Vector2.ZERO # forward and right
 var look := Vector2.ZERO # yaw and pitch, in radians
 var sprint := false
 var shoot := false
+var aim := false
 var reload := false
 var interact := false
 var jump := false

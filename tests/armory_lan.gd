@@ -62,8 +62,7 @@ func _step(count: int, shooter: Run = null, height := 1.60, hold := false) -> vo
 	for tick in count:
 		await physics_frame
 		for game: Run in [a, b]:
-			var cmd := game._pending
-			game._pending = Command.new()
+			var cmd := game.take_command()
 			if game == shooter:
 				var target := b if shooter == a else a
 				var direction := (target.runner.position + Vector3.UP * height - game.runner.eye()).normalized()
@@ -106,6 +105,7 @@ func _run() -> void:
 	b = _client(_world())
 	await _step(40)
 	_check(a.online and b.online and a.arena._packed and b.arena._packed, "both clients ready")
+	_check(a.arena.aim_enabled and b.arena.aim_enabled, "both clients negotiated aim")
 	var auth := host.fighters[a.arena._peer.get_unique_id()].body
 	_check(a.runner.owned_mask == 3 and a.runner.credits == 0 and b.runner.owned_mask == 3, "new wallets")
 	_check(a.arena.buy_weapon(4), "unfunded request sent")
@@ -131,11 +131,23 @@ func _run() -> void:
 	await _step(85)
 	_check(a.runner.ammo() == 30 and auth.ammo() == 30, "manual reload replicated")
 	await _buy(4, 450, 100)
+	a.runner.yaw = -PI * 0.5
+	a.runner.pitch = 0.0
+	_tap(a.touch.aim_button)
+	await _step(27)
+	_check(a.scope_active() and is_equal_approx(auth.aim_blend, 1.0), "PIKE raised by tap on client and server")
+	_check(a.scope_range == 9, "range to opponent before the wall")
+	if not photos.is_empty():
+		await _step(a.note_time + 2)
+	await _capture("sight")
 	await _step(12, a)
 	_check(b.runner.hp == 0 and a.runner.credits == 250 and a.hit_damage == 100, "marksman headshot")
+	_check(b.defeat_detail == "PIKE  /  HEADSHOT  /  9 M", "replicated weapon, zone and distance")
 	await _buy(3, 250, 50)
+	_check(not a.touch._aiming() and auth.aim_blend == 0.0 and a.runner.aim_blend == 0.0, "shop drops aim on both sides")
 	await _step(155)
 	await _stage()
+	_check(b.defeat_detail.is_empty(), "old defeat details cleared on respawn")
 	await _step(9, a, 0.42)
 	_check(b.runner.hp == 90 and a.hit_zone == Hit.LEGS and a.hit_damage == 10, "SMG leg hit")
 	await _step(11, a, 1.12)
@@ -149,9 +161,17 @@ func _run() -> void:
 	await _step(12)
 	_check(a.runner.ammo() > 0 and a.runner.ammo() < 30 and auth.ammo() == a.runner.ammo(), "auto reload and resume on held trigger")
 	var life := a.life
+	a.runner.yaw = -PI * 0.5 + 0.25
+	a.runner.pitch = -0.07
+	_tap(a.touch.aim_button)
+	await _step(15)
 	await _step(12, b)
+	_check(a.incoming_ticks > 0 and a.incoming.is_equal_approx(Vector2.UP), "incoming fire points to shooter")
+	await _capture("threat")
 	await _step(12, b)
 	_check(a.runner.hp == 0 and b.runner.credits == 150, "other player earned separate wallet")
+	_check(a.runner.aim_blend == 0.0 and not a.touch._aiming(), "death clears the lens and touch latch")
+	await _capture("defeat")
 	await _step(181)
 	_check(a.life != life and a.runner.hp == 100 and a.runner.weapon == 3 and a.runner.ammo() == 30 and a.runner.credits == 74 and a.runner.owned_mask == 15, "respawn keeps wallet and purchases")
 	a.leave_match()

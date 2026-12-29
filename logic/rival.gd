@@ -6,6 +6,7 @@ const Distant = preload("res://logic/operator_lod.gd")
 const RemoteMotion = preload("res://logic/remote_motion.gd")
 const Equipment = preload("res://logic/view_weapon.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
+const Runner = preload("res://logic/runner.gd")
 const ACTORS := [preload("res://art/units/tide.glb"), preload("res://art/units/ember.glb")]
 const GUNS := Equipment.GUNS
 const ARMOUR := preload("res://shaders/operator.gdshader")
@@ -94,6 +95,7 @@ var _fall := 0.0
 var _since_fire := 1.0
 var _shadow_age := 1.0
 var _distance := 0.0
+var _optical_scale := 1.0
 var _compact := false
 var _in_view := true
 var _pose_age := 0.0
@@ -137,12 +139,17 @@ func _skin(node: Node3D, material: ShaderMaterial) -> void:
 func _update_detail(force := false) -> bool:
 	var camera := get_viewport().get_camera_3d() if team >= 0 else null
 	_distance = 0.0
+	_optical_scale = 1.0
 	_in_view = true
 	if camera:
 		var offset := camera.global_position - global_position - Vector3.UP * 0.9
 		_distance = offset.length()
-		# A conservative cone only affects pose cadence. Never hide a player.
-		_in_view = offset.dot(camera.global_basis.z) + 1.5 >= 0.39 * _distance
+		# Keep the current rig through the zoom. Only prioritise animation in
+		# the lens and offset the apparent growth of friendly nameplates.
+		if camera.fov < Runner.HIP_FOV:
+			_optical_scale = tan(deg_to_rad(camera.fov * 0.5)) / Runner.HIP_TAN
+		var cone := 0.96 if _optical_scale < 0.38 else 0.39
+		_in_view = offset.dot(camera.global_basis.z) + 1.5 >= cone * _distance
 	# Separate thresholds keep a firefight near the boundary from rebuilding
 	# both rigs on every step. Each player owns exactly one at a time.
 	var far := _distance >= (16.0 if _compact else 21.0)
@@ -319,6 +326,9 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 		_shadow_age = 1
 		_pose(state.velocity, state.yaw, state.pitch, 0.0)
 
+func is_crouched() -> bool:
+	return _duck >= 0.5
+
 func fire() -> void:
 	if alive:
 		_since_fire = 0
@@ -353,6 +363,8 @@ func _process(delta: float) -> void:
 	var interval := 0.0
 	if not _in_view:
 		interval = 0.12
+	elif _optical_scale < 0.38:
+		interval = 0.028 if _distance >= 32.0 else 0.0
 	elif _compact:
 		interval = 0.065 if _distance >= 45 else 0.045
 	elif _distance >= 10.0:
@@ -366,7 +378,7 @@ func _process(delta: float) -> void:
 
 func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	if _marker and _marker.visible:
-		var size := clampf(0.030 * _distance, 0.13, 0.84)
+		var size := clampf(0.030 * _distance, 0.13, 0.84) * _optical_scale
 		_marker.scale = Vector3.ONE * size
 		_marker.position.y = 1.91 + size * 0.5 - 0.63 * _duck
 	_unit.rotation = Vector3(0, -PI / 2 - yaw, 0)

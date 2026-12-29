@@ -6,3 +6,12 @@ build/
 *.blend[0-9]*
 __pycache__/
 *.pyc
+
+# Local Android signing and editor credentials
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+.env
+.env.*
+export_credentials.cfg

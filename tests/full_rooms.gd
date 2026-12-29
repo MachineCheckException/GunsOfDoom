@@ -116,6 +116,8 @@ func _run() -> void:
 				continue
 			var cmd := Command.new()
 			cmd.move.y = sin((tick + i) * 0.15)
+			# Stagger changes of stance across both rooms and both magazines.
+			cmd.aim = (tick + i * 3) % 140 < 70 and body.can_aim()
 			# Aim up so everyone can keep firing for the full ten seconds.
 			cmd.look = Vector2(0.003 * cos(tick * 0.07), 1.36 - body.pitch)
 			cmd.shoot = tick < DURATION - 35
@@ -132,6 +134,7 @@ func _run() -> void:
 	var payload := 0
 	for i in clients.size():
 		var client := clients[i]
+		_check(client.aim_enabled, "missing aim handshake at %d" % i)
 		_check(client.reason.is_empty(), client.reason)
 		_check(client.shots == volleys[int(i >= TOTAL)], "missing or cross-room shot at %d" % i)
 		_check(client._ack >= DURATION - 20, "stalled commands at %d" % i)

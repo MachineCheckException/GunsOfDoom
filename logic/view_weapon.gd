@@ -9,6 +9,12 @@ const PIKE := preload("res://art/arsenal/pike.glb")
 const GUNS := [PULSE, SCATTER, VIPER, PIKE]
 const MUZZLES := [Vector3(0, 0.002, -0.665), Vector3(0, 0.009, -0.665),
 	Vector3(0, 0.002, -0.448), Vector3(0, 0.005, -0.955)]
+# Camera-space rests for each sight. Viper's eye line passes through the
+# hood, while Pike's eyepiece is centred just before the scope takes over.
+const SIGHT_RESTS := [Vector3(0, -0.101, -0.390), Vector3(0, -0.101, -0.371),
+	Vector3(0, -0.077, -0.322), Vector3(0, -0.099, -0.235)]
+const SIGHT_PITCH := [0.014, 0.010, -0.044, 0.0]
+const SCOPE_IN := preload("res://logic/ballistics.gd").SCOPE_IN
 const MAG_GRIPS := [Vector3(0, -0.119, -0.143), Vector3(0, -0.085, -0.115),
 	Vector3(0, -0.127, -0.142), Vector3(0, -0.103, -0.147)]
 const HAND_STOP := Vector3(0, -0.062, -0.304)
@@ -26,6 +32,7 @@ var _light := 0.0
 var _operator := -1
 var _team := -1
 var _shown := 0
+var _rig: Node3D
 var _weapons: Array[Node3D] = []
 var _pump: Node3D
 var _support: Node3D
@@ -42,6 +49,8 @@ var _carry := Vector3.ZERO
 var _ejecting := false
 
 func _ready() -> void:
+	_rig = Node3D.new()
+	add_child(_rig)
 	for mat in [_steel, _fabric, _fire]:
 		mat.shader = PAINT
 	_fabric.set_shader_parameter("gloves", true)
@@ -62,7 +71,7 @@ func _ready() -> void:
 		emitter.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		emitter.position = offset
 		emitter.visible = false
-		add_child(emitter)
+		_rig.add_child(emitter)
 		_bursts.append(emitter)
 	var shell := _casing_mesh()
 	for i in 2:
@@ -77,7 +86,7 @@ func _prop(geometry: Mesh) -> MeshInstance3D:
 	part.material_override = _steel
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	part.hide()
-	add_child(part)
+	_rig.add_child(part)
 	return part
 
 static func split_pulse(gun: Node3D) -> void:
@@ -136,7 +145,7 @@ func _asset(scene: PackedScene, mat: ShaderMaterial) -> Node3D:
 	for child: MeshInstance3D in asset.find_children("*", "MeshInstance3D", true, false):
 		child.material_override = mat
 		child.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(asset)
+	_rig.add_child(asset)
 	return asset
 
 func muzzle_position() -> Vector3:
@@ -213,6 +222,13 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		position += Vector3(-0.014, -0.010, 0.040)
 	elif _shown == 4:
 		position += Vector3(0.016, -0.022, -0.027)
+	var blend = runner.get("aim_blend")
+	var aim := clampf(float(blend), 0.0, 1.0) if blend != null else 0.0
+	# The owner controls visibility on death. Hide only the meshes so the
+	# muzzle and its world-space tracer origin keep following the camera.
+	_rig.visible = _shown != 4 or aim < SCOPE_IN
+	if aim > 0.0:
+		_sight(aim, kick, stroke)
 	if progress > 0.0:
 		_reload(progress)
 	elif _shown >= 3:
@@ -224,7 +240,24 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		_ejecting = false
 	if _eject_at >= 0.0:
 		_eject_cases(seconds, runner.velocity)
-	_flash(runner.muzzle, twin, seconds)
+	_flash(runner.muzzle, twin, seconds, aim)
+
+func _sight(aim: float, kick: float, stroke: float) -> void:
+	var t := aim
+	if _shown == 3:
+		# Seat the hood slightly early so the top bar clears the dot on
+		# both the last tick of raising and the first tick of lowering.
+		t = lerpf(aim, 1.0, smoothstep(0.88, 0.98, aim))
+	elif _shown == 4:
+		# Centre the eyepiece one tick before the scope replaces the lens.
+		t = smoothstep(0.0, 0.74, aim)
+	var arc := 4.0 * t * (1.0 - t)
+	var dip := -0.032 if _shown == 3 else -0.012
+	var rest: Vector3 = SIGHT_RESTS[_shown - 1]
+	rest.z += 0.018 * kick - 0.010 * stroke
+	var pitch: float = SIGHT_PITCH[_shown - 1] + kick * 0.004 - stroke * 0.014
+	position = position.lerp(rest, t) + Vector3(0.0, dip, -0.021) * arc
+	rotation = rotation.lerp(Vector3(pitch, 0.0, 0.0), t) + Vector3(0.0, 0.0, -0.074) * arc
 
 static func reload_lift(t: float) -> float:
 	return smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.79, 1.0, t))
@@ -345,7 +378,7 @@ func _eject_cases(seconds: float, velocity: Vector3) -> void:
 		var spin := Basis.from_euler(Vector3(t * (36.0 - i * 19.0), -t * 21.0 + i, 1.2 + t * 11.0))
 		spent.global_transform = Transform3D(_port.basis * spin, point)
 
-func _flash(power: float, twin: bool, seconds: float) -> void:
+func _flash(power: float, twin: bool, seconds: float, aim: float) -> void:
 	if power == 0.0 and _light == 0.0:
 		return
 	_light = power
@@ -356,7 +389,8 @@ func _flash(power: float, twin: bool, seconds: float) -> void:
 		jet.visible = power > 0.60 and (i != 0) == twin
 		if jet.visible:
 			jet.rotation.z = seconds * 27.1 + i * 0.7
-			jet.scale = Vector3.ONE * (0.21 + power * 0.64) * (0.83 if twin else 1.0)
+			var size := (0.21 + power * 0.64) * (0.83 if twin else 1.0)
+			jet.scale = Vector3.ONE * size * lerpf(1.0, 0.65, aim)
 
 func _casing_mesh() -> ArrayMesh:
 	# Hollow lacquered case, brass rim and darkened primer.

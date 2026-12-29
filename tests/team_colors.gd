@@ -39,6 +39,22 @@ func _run() -> void:
 	var mark := ally.get_node("Ally") as Sprite3D
 	_check(not mark.no_depth_test and mark.position.y > 1.85, "marker depth and height")
 	_check(mark.texture != peers[1]._marker.texture, "humans and bots distinct")
+	var remote := _state(1)
+	remote.life = 2
+	remote.position = Vector3(0, 0, -31)
+	ally.sync(remote, 0)
+	var model := ally._unit
+	var base := mark.scale.x
+	camera.fov = rad_to_deg(2.0 * atan(Rival.Runner.HIP_TAN / 3.2))
+	ally._update_detail()
+	ally._pose(Vector3.ZERO, 0.0, 0.0, 0.016)
+	_check(ally._compact and ally._unit == model and ally._in_view, "scoping preserves the distant rig")
+	_check(is_equal_approx(mark.scale.x * 3.2, base), "ally chevron keeps its screen size")
+	camera.rotation.y = PI / 3
+	ally._update_detail()
+	_check(not ally._in_view, "off-axis pose updates can sleep behind the scope mask")
+	camera.rotation.y = 0
+	camera.fov = Rival.Runner.HIP_FOV
 	var state := _state(1)
 	state.bot = true
 	ally.sync(state, 0)

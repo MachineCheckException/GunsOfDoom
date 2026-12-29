@@ -23,6 +23,13 @@ var owned_mask := Ballistics.ALL_WEAPONS
 var magazines := PackedInt32Array()
 var reload_ticks := 0
 const SWAP_TICKS := 14
+const HIP_FOV := 65.0
+const HIP_TAN := 0.6370702608074932 # tan(65 degrees / 2)
+const LOWER_TICKS := 7
+var aim_blend := 0.0
+var _aim_progress := 0.0
+# A peer from before the optional aiming extension only knows hip rules.
+var aim_rules := true
 var crouched := false
 var _eye_height := EYE
 var _rise_offset := 0.0
@@ -54,7 +61,7 @@ func _ready() -> void:
 	_standing_test.shape = full
 	_standing_test.collision_mask = 1
 	_set_low(false)
-	camera.fov = 65
+	camera.fov = HIP_FOV
 	camera.near = 0.028
 	camera.far = 198
 	light.omni_range = 6.3
@@ -62,6 +69,7 @@ func _ready() -> void:
 func reset(spawn: Vector3) -> void:
 	var equipped := weapon if has_weapon(weapon) else 1
 	ballistics.reset()
+	clear_aim()
 	magazines.fill(Ballistics.MAG_SIZE)
 	reload_ticks = 0
 	_eye_height = EYE
@@ -76,6 +84,8 @@ func reset(spawn: Vector3) -> void:
 	shells = 12
 
 func reset_inventory(free_roam := false) -> void:
+	clear_aim()
+	aim_rules = true
 	credits = 0
 	owned_mask = Ballistics.ALL_WEAPONS if free_roam else Ballistics.STARTER_MASK
 	weapon = 1
@@ -130,10 +140,38 @@ func select(which: int, sound: Sound) -> void:
 	reload_ticks = 0
 	cooldown = maxi(cooldown, SWAP_TICKS)
 	if sound:
+		clear_aim()
 		swap = 1.0
 		ballistics.end_burst()
 		ballistics.profile = weapon
 		sound.play("switch")
+
+func can_aim() -> bool:
+	return hp > 0 and reload_ticks == 0 and swap <= 0.0 and ammo() > 0
+
+func clear_aim() -> void:
+	_aim_progress = 0.0
+	aim_blend = 0.0
+	ballistics.steady = 0.0
+	if is_instance_valid(camera):
+		camera.fov = HIP_FOV
+
+func magnification() -> float:
+	return lerpf(1.0, Ballistics.ZOOM[weapon - 1], aim_blend)
+
+func _advance_aim(cmd: Command) -> void:
+	var changing := cmd.switch_to == -1 or (cmd.switch_to != weapon and has_weapon(cmd.switch_to))
+	var loading := cmd.reload and ammo() < Ballistics.MAG_SIZE
+	var raising := cmd.aim and can_aim() and not changing and not loading
+	if not raising and _aim_progress == 0.0:
+		return
+	var duration: int = Ballistics.AIM_TICKS[weapon - 1] if raising else LOWER_TICKS
+	var target := 1.0 if raising else 0.0
+	_aim_progress = move_toward(_aim_progress, target, 1.0 / duration)
+	if absf(target - _aim_progress) < 0.000001:
+		_aim_progress = target
+	aim_blend = smoothstep(0.0, 1.0, _aim_progress)
+	ballistics.steady = aim_blend if aim_rules else 0.0
 
 func reload_progress() -> float:
 	return 1.0 - float(reload_ticks) / Ballistics.reload_duration(weapon) if reload_ticks > 0 else 0.0
@@ -208,6 +246,7 @@ func _step_rise(start: Transform3D, motion: Vector3) -> float:
 	return rise
 
 func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
+	_advance_aim(cmd)
 	yaw = wrapf(yaw + cmd.look.x, -PI, PI)
 	pitch = clampf(pitch + cmd.look.y, -1.49, 1.49)
 	sway = lerpf(sway, clampf(cmd.look.x * 175.0 + cmd.move.y * 3.0, -11.0, 11.0), 0.28)
@@ -225,6 +264,8 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 		var face := facing()
 		var wish := cmd.move.limit_length()
 		var speed := DUCK if crouched else (RUN if cmd.sprint else WALK)
+		if cmd.aim and aim_rules and can_aim():
+			speed = minf(speed, Ballistics.AIM_SPEED[weapon - 1])
 		var goal := (face * wish.x + Vector3(-face.z, 0, face.x) * wish.y) * speed
 		var planar := Vector3(velocity.x, 0, velocity.z)
 		var impulse := (50.0 if wish.is_zero_approx() else 46.0) * delta
@@ -288,5 +329,8 @@ func eye() -> Vector3:
 func update_camera() -> void:
 	super.update_camera()
 	var offset := ballistics.aim()
+	var fov := rad_to_deg(2.0 * atan(HIP_TAN / magnification())) if aim_blend > 0.0 else HIP_FOV
+	if not is_equal_approx(camera.fov, fov):
+		camera.fov = fov
 	camera.rotation = Vector3(clampf(pitch + offset.y, -1.55, 1.55), -PI / 2 - yaw - offset.x, -offset.x * 0.35)
-	camera.position.y = _eye_height + _rise_offset + sin(bob * 2.0) * gait * 0.032
+	camera.position.y = _eye_height + _rise_offset + sin(bob * 2.0) * gait * 0.032 * (1.0 - 0.86 * aim_blend)

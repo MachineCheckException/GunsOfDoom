@@ -26,6 +26,12 @@ var hit_zone := HitZones.BODY
 var hit_damage := 0
 var hit_time := 0
 var _headshot_ticks := 0
+var _right_held := false
+var incoming := Vector2.ZERO
+var incoming_ticks := 0
+var scope_range := 0
+var defeat_detail := ""
+var _shot_weapon := PackedByteArray()
 var _awaiting_weapon := 0
 var _buy_deadline := 0
 var trails := Trails.new()
@@ -58,6 +64,7 @@ var _save_address := false
 
 func _ready() -> void:
 	configure()
+	_shot_weapon.resize(ArenaLink.Wire.TEAM_SLOTS)
 	_window_title = get_window().title
 	get_window().title = "Dusk Relay  /  Dust II"
 	_scale_mode = get_window().content_scale_mode
@@ -140,6 +147,11 @@ func _exit_tree() -> void:
 		get_window().title = _window_title
 
 func change_mode(next: Mode) -> void:
+	_right_held = false
+	scope_range = 0
+	if runner.aim_blend > 0.0:
+		runner.clear_aim()
+		_refresh_camera()
 	super.change_mode(next)
 	duel.visible = next == Mode.NETWORK
 	armory.visible = next == Mode.ARMORY
@@ -159,6 +171,8 @@ func reset(next := Mode.PLAY) -> void:
 	trails.reset()
 	_barrels.clear()
 	_clear_feedback()
+	defeat_detail = ""
+	_shot_weapon.fill(0)
 	runner.reset_inventory(true)
 	runner.reset(spawn.position)
 	runner.yaw = wrapf(-spawn.rotation.y - PI / 2, -PI, PI)
@@ -173,6 +187,32 @@ func _refresh_camera() -> void:
 		if hands.visible:
 			hands.pose(runner, seconds, maxi(0, local_slot), local_team)
 
+func scope_active() -> bool:
+	return mode == Mode.PLAY and runner.hp > 0 and runner.weapon == 4 and runner.aim_blend >= Ballistics.SCOPE_IN
+
+func _rangefinder() -> void:
+	if not scope_active():
+		scope_range = 0
+		return
+	if scope_range and ticks % 7 != 0:
+		return
+	# Measure the visible line through the glass at 10 Hz. A nearer wall
+	# stops the reading. This never contributes damage or moves the aim.
+	var origin := runner.camera.global_position
+	var ray := -runner.camera.global_transform.basis.z
+	var reach := Ballistics.shot_range(4)
+	var contact := trace(origin, origin + ray * reach)
+	var nearest := reach if contact.is_empty() else origin.distance_to(contact.position)
+	for other: Operator in avatars.values():
+		if not other.alive or (team_mode and other.team == local_team):
+			continue
+		var pos := other.global_position
+		var height := Runner.CROUCHED if other.is_crouched() else Runner.STANDING
+		var hit := HitZones.intersect(origin, ray, Vector4(pos.x, pos.y, pos.z, height))
+		if hit.x >= 0.0:
+			nearest = minf(nearest, hit.x)
+	scope_range = maxi(1, roundi(nearest)) if nearest < reach else -1
+
 func title_input(key: int, left: bool, accept: bool, _event: InputEvent) -> void:
 	if key == KEY_ESCAPE:
 		return_to_title()
@@ -185,6 +225,10 @@ func return_to_title() -> void:
 	switch_scene("res://scenes/main.tscn")
 
 func _input(event: InputEvent) -> void:
+	# Block the campaign's right-click weapon cycling in every arena menu.
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		_right_held = event.pressed and not mobile and mode == Mode.PLAY and not connecting and runner.can_aim()
+		return
 	if mode == Mode.ARMORY:
 		armory.handle(event)
 		return
@@ -223,6 +267,14 @@ func _input(event: InputEvent) -> void:
 				open_match_panel()
 			return
 	super._input(event)
+
+func take_command() -> Command:
+	var cmd := super.take_command()
+	cmd.aim = cmd.aim or _right_held
+	# Keep the same screen-space sensitivity through the entire focus pull.
+	# Server, replay and AI commands already carry the final view angles.
+	cmd.look /= runner.magnification()
+	return cmd
 
 func navigate_back() -> void:
 	if mode == Mode.ARMORY:
@@ -285,6 +337,10 @@ func select_weapon(which: int) -> void:
 		toast("PURCHASE FAILED", 90)
 
 func _clear_feedback() -> void:
+	_right_held = false
+	incoming = Vector2.ZERO
+	incoming_ticks = 0
+	scope_range = 0
 	_awaiting_weapon = 0
 	hit_zone = HitZones.BODY
 	hit_damage = 0
@@ -458,6 +514,7 @@ func _snapshot(states: Array) -> void:
 	var refresh: bool = life != current.life or (runner.hp > 0 and current.hp <= 0)
 	if life != current.life:
 		_clear_feedback()
+		defeat_detail = ""
 		_barrels.clear()
 		life = current.life
 		_pending = Command.new()
@@ -484,6 +541,8 @@ func _snapshot(states: Array) -> void:
 		note_time = 0
 		sound.play("blast")
 	runner.hp = current.hp
+	if runner.hp <= 0:
+		runner.clear_aim()
 	arena.reconcile_gear(runner, current)
 	if runner.hp <= 0:
 		_close_armory()
@@ -553,6 +612,7 @@ func discharge() -> void:
 func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) -> void:
 	if not online:
 		return
+	_shot_weapon[slot] = weapon
 	var own := slot == local_slot
 	var muzzle: Vector3
 	if own:
@@ -581,8 +641,17 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 	if victim == local_slot:
 		# HP comes exclusively from snapshots. This event only drives feedback.
 		runner.hurt = minf(1, runner.hurt + 0.65)
-		var face := runner.facing()
-		runner.hit_side = Vector3(-face.z, 0, face.x).dot((source - runner.position).normalized())
+		var to_source := source - runner.eye()
+		incoming = Vector2(to_source.x, to_source.z).normalized()
+		incoming_ticks = 52
+		runner.hit_side = threat_direction().x
+		if lethal:
+			# SHOT and HURT are ordered together on the reliable channel.
+			var gun := _shot_weapon[attacker]
+			var label := Ballistics.weapon_name(gun) if Ballistics.valid_weapon(gun) else "HIT"
+			var part := "HEADSHOT" if zone == HitZones.HEAD else ("LEGS" if zone == HitZones.LEGS else "BODY")
+			defeat_detail = "%s  /  %s  /  %d M" % [label, part, roundi(to_source.length())]
+			hud.queue_redraw()
 		sound.play("hurt")
 	elif attacker == local_slot:
 		runner.mark = 1.0
@@ -596,6 +665,12 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		var target: Operator = avatars.get(victim, rival)
 		target.hit()
 		sound.play("head" if zone == HitZones.HEAD else "hit")
+
+# A world direction sampled once at impact. Turning rotates the indicator,
+# without tracking a moving opponent behind cover.
+func threat_direction() -> Vector2:
+	var ahead := Vector2.from_angle(runner.yaw)
+	return Vector2(ahead.cross(incoming), -ahead.dot(incoming))
 
 func _physics_process(delta: float) -> void:
 	if mode != Mode.PLAY and (not online or bot_mode):
@@ -616,6 +691,7 @@ func step(cmd: Command, delta: float) -> void:
 	seconds += delta
 	note_time = maxi(0, note_time - 1)
 	hit_time = maxi(0, hit_time - 1)
+	incoming_ticks = maxi(0, incoming_ticks - 1)
 	_headshot_ticks = maxi(0, _headshot_ticks - 1)
 	if _awaiting_weapon and ticks >= _buy_deadline:
 		_awaiting_weapon = 0
@@ -631,6 +707,10 @@ func step(cmd: Command, delta: float) -> void:
 		combat.tick(delta)
 		trails.tick(delta, runner.camera)
 		return
+	runner.aim_rules = not online or bot_mode or arena.aim_enabled
+	if cmd.aim:
+		cmd.sprint = false
+	var previous_gun := runner.weapon
 	runner.run_tick(cmd, delta, sound)
 	if not online and runner.position.y < -8.0:
 		reset()
@@ -639,6 +719,11 @@ func step(cmd: Command, delta: float) -> void:
 	if cmd.shoot and runner.can_fire():
 		combat.shoot()
 		_refresh_camera()
+	_rangefinder()
+	if runner.weapon != previous_gun or runner.reload_ticks > 0:
+		_right_held = false
+		if mobile:
+			touch.cancel_aim()
 	if bot_mode:
 		bot_match.step(cmd, delta)
 	elif online:

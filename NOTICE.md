@@ -4,7 +4,7 @@ This is a Godot implementation of [Dusk Relay](https://github.com/MachineCheckEx
 
 The optional 256-color display uses a lookup texture in `art/ui/palette.png` generated from the [Freedoom base palette](https://github.com/freedoom/freedoom/blob/feecabe22fd1da73a149ca8abd2b0b82026347bf/lumps/playpal/playpal-base.lmp). The associated copyright and license are reproduced in [Freedoom.txt](licenses/Freedoom.txt). No music or third-party game engine source is included.
 
-The local Dust II practice and two-player scene uses map geometry and 34 textures supplied by the user in `de_dust2-cs-map.zip`. The converted mesh, collision data, baked lighting, floor plan and textures are in `art/dust_ii/`. Dust II images in the documentation show this content. The map and its textures are third-party material. The Dusk Relay source license does not grant redistribution rights for them. The local test builds include the supplied map.
+The Dust II training, bot, duel and team modes use map geometry and 34 textures supplied by the user in `de_dust2-cs-map.zip`. The converted mesh, collision data, baked lighting, floor plan and textures are in `art/dust_ii/`. Dust II images in the documentation show this content. The map and its textures are third-party material. The Dusk Relay source license does not grant redistribution rights for them. The supplied map is included in this repository and in the local test builds.
 
 The Tide and Ember models, Pulse, Scatter, Viper and Pike equipment, first-person arms and the accompanying Blender construction scripts were made for Dusk Relay. The gunshot, footstep and landing samples in `art/effects/` are original generated sound effects edited for this game.
 

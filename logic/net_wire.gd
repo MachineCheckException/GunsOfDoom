@@ -6,7 +6,8 @@ const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 
 enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
-	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY }
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM }
+const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Both arena modes require per-life gun state and four weapon IDs.
 const REVISION := 6
@@ -103,6 +104,17 @@ static func options() -> PackedByteArray:
 static func supports_packed(data: PackedByteArray) -> bool:
 	return data.size() == 6 and data[0] == Kind.OPTIONS and data[5] == PACKED_REVISION and data.decode_u32(1) == MAGIC
 
+# A separate reliable handshake leaves the 0.7 greeting, compact codecs and
+# record lengths intact. Old hosts ignore AIM and see ordinary controls.
+static func aim_option() -> PackedByteArray:
+	var data := packet(Kind.AIM, 6)
+	data.encode_u32(1, MAGIC)
+	data[5] = AIM_REVISION
+	return data
+
+static func supports_aim(data: PackedByteArray) -> bool:
+	return data.size() == 6 and data[0] == Kind.AIM and data[5] == AIM_REVISION and data.decode_u32(1) == MAGIC
+
 static func _put_vector(data: PackedByteArray, offset: int, p: Vector3) -> void:
 	data.encode_float(offset, p.x)
 	data.encode_float(offset + 4, p.y)
@@ -162,9 +174,12 @@ static func valid_gear(gear: int, credits: int, weapon: int) -> bool:
 			return false
 	return true
 
-static func input_frame(cmd: Command, body: Runner, seen_tick: int) -> PackedByteArray:
+static func input_flags(cmd: Command, body: Runner, allow_aim: bool) -> int:
 	var flags := int(cmd.shoot) | (int(cmd.crouch) << 1) | (int(cmd.jump) << 2) | (int(cmd.sprint) << 3)
-	var data := packet(flags | ((body.weapon - 1) << 4) | (int(cmd.reload) << 6), INPUT_BYTES)
+	return flags | ((body.weapon - 1) << 4) | (int(cmd.reload) << 6) | (int(allow_aim and cmd.aim) << 7)
+
+static func input_frame(cmd: Command, body: Runner, seen_tick: int, allow_aim := false) -> PackedByteArray:
+	var data := packet(input_flags(cmd, body, allow_aim), INPUT_BYTES)
 	var move := cmd.move.limit_length()
 	data.encode_float(1, move.x)
 	data.encode_float(5, move.y)
@@ -181,11 +196,11 @@ static func inputs(life: int, sequence: int, frames: Array[PackedByteArray]) -> 
 		data.append_array(frame)
 	return data
 
-static func decode_input(data: PackedByteArray, offset: int) -> Command:
+static func decode_input(data: PackedByteArray, offset: int, allow_aim := false) -> Command:
 	var flags := data[offset]
 	var move := Vector2(data.decode_float(offset + 1), data.decode_float(offset + 5))
 	var angles := Vector2(data.decode_float(offset + 9), data.decode_float(offset + 13))
-	if flags > 127 or not move.is_finite() or not angles.is_finite():
+	if (not allow_aim and flags > 127) or not move.is_finite() or not angles.is_finite():
 		return null
 	if move.length_squared() > 1.01 or absf(angles.x) > PI + 0.001 or absf(angles.y) > 1.5:
 		return null
@@ -195,6 +210,7 @@ static func decode_input(data: PackedByteArray, offset: int) -> Command:
 	cmd.look = angles
 	cmd.switch_to = 1 + ((flags >> 4) & 3)
 	cmd.reload = bool(flags & 64)
+	cmd.aim = bool(flags & 128)
 	cmd.shoot = bool(flags & 1)
 	cmd.crouch = bool(flags & 2)
 	cmd.jump = bool(flags & 4)

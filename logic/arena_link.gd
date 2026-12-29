@@ -26,6 +26,7 @@ var _team := -1
 var team_scores: Array[int] = [0, 0]
 var _sent_hello := false
 var _packed := false
+var aim_enabled := false
 var _window := InputWindow.new()
 var _assembly := Frame.Assembly.new()
 var _last_receive := 0
@@ -79,6 +80,7 @@ func leave() -> void:
 	team_scores.fill(0)
 	_sent_hello = false
 	_packed = false
+	aim_enabled = false
 	_server_tick = 0
 	_assembly = Frame.Assembly.new()
 	_new_life(0)
@@ -115,6 +117,7 @@ func _physics_process(_delta: float) -> void:
 		Wire.tune(link.get_peer(1))
 		Wire.send(link, 1, Wire.hello(_team))
 		Wire.send(link, 1, Wire.options())
+		Wire.send(link, 1, Wire.aim_option())
 	while link == _peer and link.get_available_packet_count() > 0:
 		var sender := link.get_packet_peer()
 		var data := link.get_packet()
@@ -147,6 +150,9 @@ func _dispatch(data: PackedByteArray) -> void:
 			if _slot >= 0 and Wire.supports_packed(data):
 				_packed = true
 				_frames.clear()
+		Wire.Kind.AIM:
+			if _slot >= 0 and Wire.supports_aim(data):
+				aim_enabled = true
 		Wire.Kind.WELCOME:
 			if _slot < 0 and data.size() == 2 and data[1] < limit:
 				if _team >= 0 and Wire.side(data[1]) != _team:
@@ -205,7 +211,7 @@ func buy_weapon(which: int) -> bool:
 func submit(cmd: Command, body: Runner) -> void:
 	if _slot < 0 or _life == 0 or not _peer:
 		return
-	if _packed and not _window.push(cmd, body, _server_tick):
+	if _packed and not _window.push(cmd, body, _server_tick, aim_enabled):
 		return
 	_seq += 1
 	_predicted[_seq % PREDICTIONS] = body.position
@@ -214,7 +220,7 @@ func submit(cmd: Command, body: Runner) -> void:
 	if _packed:
 		packet = _window.encode(_life, _seq, _ack)
 	else:
-		_frames.append(Wire.input_frame(cmd, body, _server_tick))
+		_frames.append(Wire.input_frame(cmd, body, _server_tick, aim_enabled))
 		if _frames.size() > Wire.MAX_REDUNDANCY:
 			_frames.pop_front()
 		packet = Wire.inputs(_life, _seq, _frames)

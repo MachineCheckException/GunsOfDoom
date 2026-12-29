@@ -26,6 +26,14 @@ const MAX_CREDITS := 0x7fffffff
 # IDs are shared by the authoritative match, input, HUD and the two rigs.
 const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE"]
 const PRICES := [0, 0, 200, 350]
+# Zoom is optical magnification, relative to the 65-degree hip camera.
+# Settle time, movement and accuracy all use the same weapon index.
+const SCOPE_IN := 0.80
+const ZOOM := [1.45, 1.18, 1.32, 3.2]
+const AIM_TICKS := [12, 14, 9, 18]
+const AIM_SPEED := [3.45, 3.05, 4.1, 2.45]
+const AIM_SPREAD := [0.58, 0.75, 0.56, 0.49]
+const AIM_KICK := [0.72, 0.85, 0.70, 0.78]
 const RELOAD_TICKS := [126, 168, 98, 147]
 const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, 23]
 const REACH := [PULSE_RANGE, SCATTER_RANGE, 65.0, 225.0]
@@ -33,6 +41,7 @@ const KICK := [1.0, 1.6, 0.61, 1.8]
 # Per projectile, in HitZones order: torso, head, legs.
 const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30]]
 var profile := 1
+var steady := 0.0
 var offset := Vector2.ZERO
 var heat := 0.0
 var pace := 0.0
@@ -94,6 +103,7 @@ func end_burst() -> void:
 func reset() -> void:
 	end_burst()
 	profile = 1
+	steady = 0.0
 	pace = 0.0
 	_number = 0
 	_air = false
@@ -126,12 +136,16 @@ func deviation() -> float:
 		degrees = heat * 0.6 + 4.6 * pace
 	if _air:
 		degrees += JUMP_DEGREES
-	elif _low:
-		degrees *= 0.56
+	else:
+		degrees *= lerpf(1.0, AIM_SPREAD[profile - 1], steady)
+		if _low:
+			degrees *= 0.56
 	return deg_to_rad(degrees)
 
 func kick(heavy: bool) -> void:
 	var control := 0.77 if _low and not _air else 1.0
+	if not _air:
+		control *= lerpf(1.0, AIM_KICK[profile - 1], steady)
 	var lateral := float(BURST_DRIFT[_burst % BURST_DRIFT.size()])
 	_burst += 1
 	# The shot has already been resolved. Recoil from round three starts
@@ -186,8 +200,9 @@ func directions(yaw: float, pitch: float, heavy: bool) -> PackedVector3Array:
 		return rays
 	# One central pellet plus a rotated, evenly distributed pattern.
 	var turn := _rng.randf() * TAU
+	var pellet_cone := PELLET_CONE * (1.0 if _air else lerpf(1.0, 0.89, steady))
 	for i in SCATTER_PELLETS - 1:
-		var r := sqrt((i + 1.0) / (SCATTER_PELLETS - 1)) * PELLET_CONE
+		var r := sqrt((i + 1.0) / (SCATTER_PELLETS - 1)) * pellet_cone
 		var azimuth := turn + i * 2.39996323 + _rng.randf_range(-0.10, 0.10)
 		rays[i + 1] = (centre + r * (right*cos(azimuth) + up*sin(azimuth))).normalized()
 	return rays

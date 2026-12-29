@@ -118,6 +118,19 @@ func _drive() -> void:
 	await _expect("damage", true, false)
 	p.hurt = 0
 	await _expect("damage cleared", true, false)
+	run.incoming = Vector2.RIGHT
+	run.incoming_ticks = 52
+	await _expect("incoming fire leaves the pad cached", true, false)
+	run.incoming_ticks = 21
+	await _expect("threat fading", true, false)
+	p.yaw += PI * 0.5
+	await _expect("threat rotates with view", true, false)
+	run.incoming_ticks = 0
+	await _expect("threat cleared", true, false)
+	p.aim_blend = 1.0
+	await _expect("sights raised", true, false)
+	p.clear_aim()
+	await _expect("sights lowered", true, false)
 	run.toast("TEST", 2)
 	await _expect("notice", true, false)
 	run.note_time = 0

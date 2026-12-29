@@ -1,7 +1,6 @@
 extends SceneTree
 ## Exercise the same pause button and local match transitions as on Android.
 const Run = preload("res://logic/dust_run.gd")
-const Command = preload("res://logic/controls.gd")
 const Sound = preload("res://logic/sound.gd")
 const DT := 1.0 / 70.0
 var level: Run
@@ -42,7 +41,7 @@ func _tap(point: Vector2) -> void:
 func _advance(count: int, fire := false) -> void:
 	for i in count:
 		await physics_frame
-		var cmd := Command.new()
+		var cmd := level.take_command()
 		cmd.shoot = fire
 		level.step(cmd, DT)
 
@@ -78,6 +77,9 @@ func _run() -> void:
 	_check(level.mode == Run.Mode.MAP and level.bot_match.tick == frozen, "map freeze")
 	_tap(pad.map.get_center())
 	var old_life: int = level.rival.life
+	_tap(pad.aim_button)
+	await _advance(15)
+	_check(level.runner.aim_blend == 1.0 and level.bot_match.fighters[1].body.aim_blend == 1.0, "offline aim prediction")
 	await _advance(3, true)
 	await _capture("shot")
 	await _advance(63, true)
@@ -104,8 +106,10 @@ func _run() -> void:
 			break
 	_check(heard_shots > 0 and heard_steps > 0, "missing opponent sounds")
 	_check(level.runner.hp == 0 and level.rival_kills == 1 and level.deaths == 1, "bot shot player")
+	_check(not level.defeat_detail.is_empty() and not level.defeat_detail.begins_with("HIT"), "local bot shot attribution")
 	await _capture("death")
 	level.sound.muted = true
+	level.sound.stop_all()
 	await _advance(194)
 	_check(level.runner.hp == 100 and level.runner.position.distance_to(spawn) >= 10, "new position after death")
 	level.leave_match()

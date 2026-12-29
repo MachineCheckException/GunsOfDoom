@@ -65,6 +65,7 @@ func _replace(f: Fighter, new_id: int) -> void:
 	fighters.erase(f.id)
 	f.id = new_id
 	f.bot = new_id < 0
+	f.aim_enabled = false
 	f.kills = 0
 	f.deaths = 0
 	f.body.reset_inventory()

@@ -39,6 +39,7 @@ var requested := 0
 var old_build := false
 var burst := false
 var saw_scatter := false
+var aimed_shots := 0
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -85,6 +86,8 @@ func _server_event(data: PackedByteArray, _reliable: bool) -> void:
 	if data[0] != Wire.Kind.SHOT or data[1] != link._slot:
 		return
 	var shooter = host.teams.fighters.values()[0]
+	if not old_build and shooter.body.aim_blend >= 0.999:
+		aimed_shots += 1
 	if not shot_frames.has(shooter.ack):
 		_fail("shot duplicated or assigned to a different input")
 		return
@@ -170,6 +173,10 @@ func _physics_process(_dt: float) -> bool:
 		if burst:
 			cmd.switch_to = 2 if frame == 260 else 1 if frame == 472 else 0
 			cmd.shoot = (frame >= 16 and frame < 245) or (frame >= 290 and frame < 461) or (frame >= 505 and frame < 625)
+			if not old_build:
+				cmd.aim = (frame >= 66 and frame < 206) or (frame >= 310 and frame < 440) or (frame >= 520 and frame < 600)
+				if cmd.aim:
+					cmd.sprint = false
 		cmd.look.x = 0.0025 * cos(frame * 0.071) if frame > 330 else 0.0
 	runner.run_tick(cmd, DT, host._sound)
 	link.submit(cmd, runner)
@@ -194,12 +201,15 @@ func _physics_process(_dt: float) -> bool:
 		"correction_max_m": corrections.back(), "correction_p95_m": corrections[p95],
 		"input_lag_p95_ticks": lags[p95], "max_gap_ticks": peak_gap, "highest_ack": highest_ack,
 		"burst": burst, "requested": requested, "resolved": server_delay.size(), "commands": link._seq,
+		"aimed_shots": aimed_shots,
 		"fire_median_ticks": server_delay[server_delay.size() >> 1],
 		"fire_max_ticks": server_delay.back(),
 	}))
 	if link.has_method("net_stats"):
 		print("NET_METRICS ", link.call("net_stats"))
-	if not jumped or (burst and not saw_scatter) or strikes < (12 if old_build else requested) or highest_ack < link._seq - 35 or snaps < 228 or drift > 0.10:
+	if burst and not old_build and (aimed_shots < 10 or host.teams.fighters.values()[0].body.aim_blend != 0.0):
+		_fail("aim or release lost over impaired link")
+	elif not jumped or (burst and not saw_scatter) or strikes < (12 if old_build else requested) or highest_ack < link._seq - 35 or snaps < 228 or drift > 0.10:
 		_fail("movement, firing or delivery")
 	elif problem.is_empty():
 		print("PASS: UDP/ENet 30v30 rough=", rough)

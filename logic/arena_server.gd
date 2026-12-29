@@ -98,6 +98,11 @@ func _poll() -> void:
 				if not _packed.has(id) and (fighters.has(id) or teams.fighters.has(id)) and Wire.supports_packed(data):
 					_packed[id] = true
 					Wire.send(_peer, id, Wire.options())
+			Wire.Kind.AIM:
+				var f: Fighter = fighters.get(id) if fighters.has(id) else teams.fighters.get(id)
+				if f and not f.aim_enabled and Wire.supports_aim(data):
+					f.aim_enabled = true
+					Wire.send(_peer, id, Wire.aim_option())
 			Wire.Kind.INPUT, Wire.Kind.BATCH:
 				if data[0] == Wire.Kind.BATCH and not _packed.has(id):
 					continue

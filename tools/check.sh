@@ -38,6 +38,10 @@ run_check --headless --fixed-fps 70 --script res://tests/ballistics.gd
 run_check --headless --fixed-fps 70 --script res://tests/hit_zones.gd
 run_check --headless --fixed-fps 70 --script res://tests/loadout.gd
 run_check --headless --fixed-fps 70 --script res://tests/weapon_models.gd
+run_check --headless --fixed-fps 70 --script res://tests/aim_models.gd
+run_check --headless --fixed-fps 70 --script res://tests/aim_touch.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/aim.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/aim.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute

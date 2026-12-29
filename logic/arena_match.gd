@@ -48,6 +48,8 @@ class Fighter:
 	var slot: int
 	var team := -1
 	var bot := false
+	var aim_enabled := false
+	var held_aim := false
 	var body: Runner
 	var kills := 0
 	var deaths := 0
@@ -138,6 +140,7 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 	f.recover_until = 0
 	f.history.clear()
 	f.queue.clear()
+	f.held_aim = false
 	print("SPAWN slot=", f.slot, " life=", f.life, " point=", index, " position=", f.body.position)
 
 # Reliable requests contain no client-supplied prices or balance. The current
@@ -156,7 +159,7 @@ func _inputs(f: Fighter, data: PackedByteArray) -> void:
 	var packed := data[0] == Wire.Kind.BATCH
 	var count: int
 	if packed:
-		count = _window.unpack(data, tick)
+		count = _window.unpack(data, tick, f.aim_enabled)
 	else:
 		var length := data.size() - 9
 		if length > Wire.INPUT_BYTES * Wire.MAX_REDUNDANCY or length % Wire.INPUT_BYTES != 0:
@@ -167,7 +170,7 @@ func _inputs(f: Fighter, data: PackedByteArray) -> void:
 	for i in range(maxi(0, f.received - last + count), count):
 		var seq := last - count + i + 1
 		var offset := 9 + i * Wire.INPUT_BYTES
-		var cmd := _window.command(i) if packed else Wire.decode_input(data, offset)
+		var cmd := _window.command(i) if packed else Wire.decode_input(data, offset, f.aim_enabled)
 		var seen := _window.seen_tick(i) if packed else data.decode_u32(offset + 17)
 		if not cmd or seen > tick:
 			return
@@ -216,6 +219,7 @@ func _next_command(f: Fighter, _delta: float) -> Command:
 		f.ack = entry.seq
 		f.view_tick = entry.seen
 		cmd = entry.cmd
+		f.held_aim = cmd.aim
 		cmd.look -= Vector2(body.yaw, body.pitch)
 		cmd.look.x = wrapf(cmd.look.x, -PI, PI)
 	else:
@@ -232,6 +236,7 @@ func _next_command(f: Fighter, _delta: float) -> Command:
 		f.skipped = 0
 		cmd = Command.new()
 		cmd.crouch = body.crouched
+		cmd.aim = f.held_aim and f.idle <= 20
 	return cmd
 
 func _advance(delta: float) -> void:
@@ -258,6 +263,7 @@ func _broadcast(data: PackedByteArray, reliable := true) -> void:
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	victim.body.hp = 0
 	victim.body.reload_ticks = 0
+	victim.body.clear_aim()
 	victim.body.velocity = Vector3.ZERO
 	victim.deaths += 1
 	victim.respawn = RESPAWN_DELAY

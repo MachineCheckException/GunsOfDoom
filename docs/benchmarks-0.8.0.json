@@ -1,0 +1,140 @@
+{
+  "version": "0.8.0",
+  "engine": "Godot 4.8",
+  "platform": "macOS arm64",
+  "transport": "loopback UDP / ENet",
+  "command": "./tools/check.sh --network",
+  "team_size": 30,
+  "duel_size": 2,
+  "tick_hz": 70,
+  "snapshot_hz": 35,
+  "samples": [
+    {
+      "test": "SIM_RESULT",
+      "frame_bytes": 1209.80040816327,
+      "frames": 2450,
+      "max_us": 3888,
+      "mean_us": 1475.56469387755,
+      "p50_us": 1438,
+      "p95_us": 1972,
+      "p99_us": 2335,
+      "scores": [
+        111,
+        87
+      ],
+      "ticks": 4900
+    },
+    {
+      "test": "NET_RESULT",
+      "aimed_shots": 0,
+      "burst": false,
+      "bytes": [
+        29319,
+        413372
+      ],
+      "commands": 679,
+      "correction_max_m": 0.0181677658110857,
+      "correction_p95_m": 0.0,
+      "dropped": [
+        0,
+        0
+      ],
+      "final_error_m": 0.0149720665067434,
+      "fire_max_ticks": 1,
+      "fire_median_ticks": 1,
+      "highest_ack": 678,
+      "input_lag_p95_ticks": 3,
+      "jump": true,
+      "max_gap_ticks": 3,
+      "packets": [
+        732,
+        420
+      ],
+      "requested": 16,
+      "resolved": 16,
+      "rough": false,
+      "seconds": 10.0,
+      "shots": 16,
+      "snapshots": 349
+    },
+    {
+      "test": "NET_RESULT",
+      "aimed_shots": 0,
+      "burst": false,
+      "bytes": [
+        34593,
+        413573
+      ],
+      "commands": 679,
+      "correction_max_m": 0.0181677658110857,
+      "correction_p95_m": 0.0,
+      "dropped": [
+        57,
+        32
+      ],
+      "final_error_m": 0.0150172961875796,
+      "fire_max_ticks": 5,
+      "fire_median_ticks": 5,
+      "highest_ack": 676,
+      "input_lag_p95_ticks": 9,
+      "jump": true,
+      "max_gap_ticks": 8,
+      "packets": [
+        738,
+        425
+      ],
+      "requested": 16,
+      "resolved": 16,
+      "rough": true,
+      "seconds": 10.0,
+      "shots": 16,
+      "snapshots": 318
+    },
+    {
+      "test": "NET_RESULT",
+      "aimed_shots": 19,
+      "burst": true,
+      "bytes": [
+        35071,
+        414907
+      ],
+      "commands": 701,
+      "correction_max_m": 0.0249840021133423,
+      "correction_p95_m": 0.0,
+      "dropped": [
+        59,
+        33
+      ],
+      "final_error_m": 0.0148028768599033,
+      "fire_max_ticks": 5,
+      "fire_median_ticks": 5,
+      "highest_ack": 693,
+      "input_lag_p95_ticks": 9,
+      "jump": true,
+      "max_gap_ticks": 7,
+      "packets": [
+        770,
+        441
+      ],
+      "requested": 34,
+      "resolved": 34,
+      "rough": true,
+      "seconds": 10.0,
+      "shots": 34,
+      "snapshots": 319
+    },
+    {
+      "test": "LOAD_RESULT",
+      "min_frames": 349,
+      "payload": 45488822,
+      "server_max_us": 5192,
+      "server_p50_us": 1389,
+      "server_p99_us": 4229,
+      "server_shots": [
+        3300,
+        110
+      ],
+      "ticks": 700
+    }
+  ]
+}

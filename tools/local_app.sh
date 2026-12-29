@@ -37,8 +37,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>org.duskrelay.spillway</string>
   <key>CFBundleIconFile</key><string>Dusk.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.7.0</string>
-  <key>CFBundleVersion</key><string>8</string>
+  <key>CFBundleShortVersionString</key><string>0.8.0</string>
+  <key>CFBundleVersion</key><string>9</string>
   <key>NSLocalNetworkUsageDescription</key><string>Connect to a Dusk Relay match on your local network.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -78,6 +78,12 @@ if ! grep -q '^PASS armory' "$tmp/armory.log" || grep -q 'ERROR:' "$tmp/armory.l
     exit 1
 fi
 grep '^PASS armory' "$tmp/armory.log"
+(cd "$tmp" && "$app/Contents/MacOS/DuskRelay" --headless --fixed-fps 70 --script "$root/tests/aim.gd" -- --mute > aim.log 2>&1)
+if ! grep -q '^PASS: .* ADS checks' "$tmp/aim.log" || grep -q 'ERROR:' "$tmp/aim.log"; then
+    cat "$tmp/aim.log" >&2
+    exit 1
+fi
+grep '^PASS: .* ADS checks' "$tmp/aim.log"
 if [ -e "$destination" ]; then
     mv "$destination" "$tmp/previous.app"
 fi
