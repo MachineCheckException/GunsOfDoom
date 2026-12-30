@@ -1,0 +1,76 @@
+extends RefCounted
+## Rules that belong to one round of one friends room. The usual score,
+## aim, inventory, movement and connection machinery stays on the match.
+const Rules = preload("res://logic/party_rules.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const Guns = Wire.Ballistics
+const Layout = preload("res://logic/arena_layout.gd")
+const Tactics = preload("res://logic/team_tactics.gd")
+const HZ := int(Wire.HZ)
+var room
+var tactics: Tactics
+var status := {}
+var done := false
+var winner := -1
+var custom_clock := false
+var custom_score := false
+var own_departures := false
+
+func _init(host) -> void:
+	room = host
+	tactics = Tactics.new(host, host.layout.arena)
+
+func publish() -> void:
+	room.changed.emit()
+
+func finish(side: int, reason: String) -> void:
+	if done:
+		return
+	winner = side
+	status.reason = reason
+	done = true
+
+func by_slot(slot: int):
+	for f in room.fighters.values():
+		if f.slot == slot:
+			return f
+	return null
+
+func name_of(slot: int) -> String:
+	for row in room.members.values():
+		if row.slot == slot:
+			return row.name
+	return "БОТ-%02d" % (slot + 1)
+
+func begin() -> void:
+	pass
+
+func joined() -> void:
+	pass
+
+func spawn(_f) -> bool:
+	return false
+
+func kit(_f) -> bool:
+	return false
+
+func before() -> void:
+	pass
+
+func after() -> void:
+	pass
+
+func death(_victim, _attacker) -> void:
+	pass
+
+func struck(_attacker, _victim, _amount: int) -> void:
+	pass
+
+func leave(_f, _member: Dictionary) -> void:
+	pass
+
+func frozen(f) -> bool:
+	return bool(status.get("frozen", 0) & (1 << f.slot))
+
+func summary() -> Dictionary:
+	return status.duplicate(true)

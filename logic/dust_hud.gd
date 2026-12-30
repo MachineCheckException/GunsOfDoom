@@ -422,6 +422,10 @@ func _match_status() -> void:
 		_scoreboard()
 		var alive := session.runner.hp > 0
 		var notice := _notice if alive else ""
+		if alive and session.friends:
+			var detail: String = session.arena.room_state.get("objective", {}).get("detail", "")
+			if not detail.is_empty():
+				notice = detail
 		if _income.y > 0 and (alive or _income.x == Ballistics.Income.ASSIST):
 			var label := "Убийство"
 			match _income.x:
@@ -465,7 +469,10 @@ func _friends_score() -> void:
 	cut(Rect2(168, 10, 144, 26), Color(COAL, 0.9))
 	if session.race_step and not session.mobile:
 		_race_display()
-	if Run.PartyRules.chamber(state.rules):
+	if state.has("objective") and not state.objective.get("title", "").is_empty():
+		caption(240, 18, clock, 11, CHALK, MID, true)
+		caption(240, 29, state.objective.title, 9, ORANGE, MID, true)
+	elif Run.PartyRules.chamber(state.rules):
 		var lives := maxi(0, Run.PartyRules.LIVES - session.deaths)
 		caption(240, 18, clock, 11, CHALK, MID, true)
 		caption(240, 29, "Жизни %d" % lives, 9, LIGHT if lives > 1 else ORANGE, MID)

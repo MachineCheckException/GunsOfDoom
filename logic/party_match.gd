@@ -28,6 +28,8 @@ var _reason := Rules.NONE
 var _results: Array[Dictionary] = []
 
 var trade := preload("res://logic/weapon_trade.gd").new()
+const VariantRules = preload("res://logic/match_variant.gd")
+var variant: VariantRules
 var race := Race.new()
 var series := Series.new()
 var layout := Layout.new()
@@ -382,6 +384,7 @@ func _clear_fighters() -> void:
 	_invalidate_contacts()
 
 func _reset_round() -> void:
+	variant = null
 	_clear_fighters()
 	race.reset({})
 	_results.clear()
@@ -420,6 +423,10 @@ func _launch() -> void:
 	_shot_ray.collision_mask = Layout.mask(layout.arena)
 	configure_bots(rules.get("skill", 1), layout.arena)
 	phase = Rules.LIVE
+	match Rules.scenario(rules):
+		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
+	if variant:
+		variant.begin()
 	for peer in members:
 		var slot: int = members[peer].slot
 		var f := _create_fighter(peer, slot)
@@ -429,6 +436,8 @@ func _launch() -> void:
 	if rules.bots:
 		_fill_vacancies()
 	_seconds = rules.minutes * 60
+	if variant:
+		variant.joined()
 
 func _finish(reason: int, winner: int) -> void:
 	series.record(Rules.arena(rules), winner, members)
@@ -464,15 +473,23 @@ func step(delta: float) -> void:
 			return
 		_launch()
 		previous = -1
-	if rules.minutes > 0:
+	if rules.minutes > 0 and not (variant and variant.custom_clock):
 		var left: int = start_tick + rules.minutes * 60 * int(Wire.HZ) - tick
 		if left <= 0:
 			_finish(Rules.TIME, _leader())
 			changed.emit()
 			return
 		_seconds = ceili(left / Wire.HZ)
-	_advance(delta)
-	if (rules.limit > 0 or Rules.chamber(rules)) and _at_limit():
+	if variant:
+		variant.before()
+	if not variant or not variant.done:
+		_advance(delta)
+	if variant and not variant.done:
+		variant.after()
+	if variant and variant.done:
+		_finish(Rules.LIMIT, variant.winner)
+		changed.emit()
+	elif not (variant and variant.custom_score) and (rules.limit > 0 or Rules.chamber(rules)) and _at_limit():
 		_finish(Rules.LIMIT, _leader())
 		changed.emit()
 	elif _seconds != previous or (rules.minutes == 0 and (tick - start_tick) % int(Wire.HZ) == 0):
@@ -517,6 +534,8 @@ func _leader() -> int:
 
 func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
 	super._start_life(f, index, position_at, yaw)
+	if variant and variant.kit(f):
+		return
 	var issued := Rules.fixed_weapon(rules)
 	if race.needed:
 		race.spawn(f.slot, tick)
@@ -565,6 +584,8 @@ func _die(victim: Fighter, attacker: Fighter) -> void:
 	super._die(victim, attacker)
 	if before == victim.deaths:
 		return
+	if variant:
+		variant.death(victim, attacker)
 	if Rules.chamber(rules):
 		if attacker and attacker.body.hp > 0:
 			attacker.body.magazines[Ballistics.PISTOL - 1] = 1
@@ -607,6 +628,8 @@ func buy(f: Fighter, data: PackedByteArray) -> bool:
 	return f.body.purchase(data[5])
 
 func _spawn(f: Fighter) -> void:
+	if variant and variant.spawn(f):
+		return
 	if layout.arena != Layout.FULL:
 		if rules.mode == Rules.FFA:
 			f.team = -1
@@ -700,6 +723,8 @@ func state() -> Dictionary:
 			"rules": rules.duplicate(), "seconds": _seconds, "red": scores[0], "yellow": scores[1],
 			"winner": _winner, "reason": _reason, "players": _rows(), "can_start": waiting and hint.is_empty(),
 			"hint": hint, "start_tick": start_tick}
+	if variant and phase in [Rules.LIVE, Rules.RESULTS] and not variant.status.is_empty():
+		result.objective = variant.summary()
 	if waiting:
 		series.add_snapshot(result)
 	return result

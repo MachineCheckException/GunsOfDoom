@@ -91,9 +91,44 @@ func _friends() -> void:
 			check(a.body.credits == 150 and events[-1][6] == 0, "no income or streak")
 	check(not Rules.valid({"size": 3, "mode": Rules.FFA, "bots": false, "minutes": 5, "cash": 0, "limit": 25, "friendly_fire": true}), "no friendly FFA")
 
+func _mirror() -> void:
+	begin(Rules.preset(Rules.MIRROR), 8)
+	var f := room.fighters[1]
+	var other := room.fighters[2]
+	check(room.fighters.size() == 8 and f.body.weapon == 1, "same opening rifle")
+	room.tick = room.start_tick + 27 * 70
+	room.step(DT)
+	var packet := Packet.packets(room.state())[0]
+	var state := Packet.state(packet, 1)
+	check(state.objective.detail.contains("JUDGE") and state.objective.until == room.start_tick + 2100, "advance warning")
+	check(Packet.state(packet.slice(0, -1), 1).is_empty(), "truncated objective")
+	f.body.magazines[0] = 4
+	f.body.tick_reload(true)
+	room._die(other, null)
+	room.tick = room.start_tick + 30 * 70
+	room.step(DT)
+	check(f.body.weapon == Guns.JUDGE and not f.body.reload_ticks and f.body.ammo() == 6, "pending reload cancelled")
+	for actor in room.fighters.values():
+		check(not actor.body.hp or actor.body.weapon == Guns.JUDGE, "atomic switch")
+	room._spawn(other)
+	check(other.body.weapon == Guns.JUDGE, "current kit when respawning")
+	check(not room.buy(f, Wire.buy(f.life, 2)), "fixed shop")
+	var sync := preload("res://logic/objective_wire.gd")
+	var rich := {"title": "Раунд", "sides": true, "yellow": 1 << 59, "out": 1 << 10,
+			"marks": [Vector3(1, 2, 3)], "points": {1: 14, 59: 25}, "revives": {2: 6}}
+	var data := sync.pack({"objective": rich})
+	for i in data.size():
+		check(sync.unpack(data.slice(0, i)).is_empty(), "bounded extension")
+	var obj: Dictionary = sync.unpack(data).objective
+	for key in rich:
+		check(rich[key] == obj[key], "objective field " + key)
+	data[57] = 255
+	check(sync.unpack(data).is_empty(), "oversized marker list")
+
 func _run() -> void:
 	_heads()
 	_friends()
+	_mirror()
 	if not failed:
 		print("PASS short modes checks=", checks)
 	quit(int(failed))

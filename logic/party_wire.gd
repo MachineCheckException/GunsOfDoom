@@ -319,4 +319,5 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 			return {}
 	elif at != data.size():
 		return {}
+	preload("res://logic/objective_wire.gd").apply(result)
 	return result

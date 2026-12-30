@@ -494,7 +494,8 @@ func reconcile_gear(body: Runner, state: Dictionary) -> void:
 		return
 	var before := body.weapon
 	body.restore_gear(state)
-	if before != body.weapon and _member and state.hp > 0 and Rules.race_step(room_state.get("rules", {})):
+	if before != body.weapon and _member and state.hp > 0 and (Rules.race_step(room_state.get("rules", {})) \
+			or Rules.scenario(room_state.get("rules", {})) == Rules.MIRROR):
 		# Old snapshots and pending input belong to a different gun.
 		release_required = _trigger_down
 		reset_prediction()

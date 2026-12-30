@@ -1,7 +1,7 @@
 extends RefCounted
 ## Low-rate room extensions live behind a presence bit. Each block owns a
 ## distinct key set and validates its own bounded fields before merge.
-const BLOCKS := [preload("res://logic/series_wire.gd")]
+const BLOCKS := [preload("res://logic/series_wire.gd"), preload("res://logic/objective_wire.gd")]
 
 static func append(data: PackedByteArray, state: Dictionary) -> bool:
 	var start := data.size()
