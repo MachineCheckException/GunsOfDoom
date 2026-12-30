@@ -4,6 +4,9 @@ extends "res://logic/arena_canvas.gd"
 signal applied(rules: Dictionary)
 signal canceled
 const Rules = preload("res://logic/party_rules.gd")
+const Labels = preload("res://logic/party_labels.gd")
+const Budget = preload("res://logic/charge_budget.gd")
+const Catalog = preload("res://logic/device_catalog.gd")
 const Guns = preload("res://logic/ballistics.gd")
 const Menu = preload("res://logic/front_menu.gd")
 const MATCH := "match"
@@ -92,14 +95,8 @@ func back() -> void:
 		canceled.emit()
 
 static func arsenal_label(r: Dictionary) -> String:
-	var name := Rules.fixed_weapon(r)
-	if Rules.race_step(r):
-		return "Гонка"
-	if name:
-		return Guns.weapon_name(name) + ("" if Rules.single_weapon(r) else " + DART")
-	if r.get("arsenal") == FIXED:
-		return Guns.weapon_name(r.get("kit", 1))
-	return ARSENAL[r.get("arsenal", 0)]
+	var fixed := Labels.loadout(r)
+	return fixed if not fixed.is_empty() else ARSENAL[r.get("arsenal", 0)]
 
 static func _assign(r: Dictionary, key: String, value: Variant) -> void:
 	if DEFAULTS.has(key) and DEFAULTS[key] == value:
@@ -139,9 +136,9 @@ func _include(key: String) -> bool:
 	var arsenal: int = _draft.get("arsenal", 0)
 	match key:
 		"bots": return _draft.mode == Rules.TEAMS or Rules.scenario(_draft) != Rules.CLASSIC
-		"bot_limit", "skill": return _draft.bots
+		"bot_limit", "skill": return _draft.bots and not Rules.scenario(_draft)
 		"friendly_fire": return _draft.mode == Rules.TEAMS
-		"devices": return arsenal not in [FIXED, FREE] and not _draft.get("headshots", false)
+		"devices": return Rules.shop_enabled(_draft) and arsenal not in [FIXED, FREE] and not Rules.heads(_draft)
 		"kit": return arsenal == FIXED
 		"allowed_mask": return arsenal == GROUP
 		"single_primary", "shields": return arsenal != FIXED and Rules.shop_enabled(_draft)
@@ -175,17 +172,23 @@ func _choice(key: String) -> Array:
 func _get_value(key: String) -> Variant:
 	if key == "single_primary":
 		return Rules.single_primary(_draft)
+	if key == "headshots":
+		return Rules.heads(_draft)
+	if key == "cash" and Rules.charge(_draft):
+		return Budget.OPENING
+	if key == "devices" and not _editing:
+		return not Catalog.available(_draft).is_empty()
 	return _draft.get(key, DEFAULTS.get(key))
 
 func _value(key: String) -> String:
 	var value: Variant = _get_value(key)
 	match key:
 		"arena": return Rules.arena_title(Rules.arena(_draft))
-		"mode": return "Команды" if value == Rules.TEAMS else "Каждый за себя"
-		"size": return "%d на %d" % [value, value] if _draft.mode == Rules.TEAMS else str(value)
-		"minutes": return "%d мин" % value if value else "Без лимита"
-		"limit": return str(value) if value else "Без лимита"
-		"bots": return "Заполнить" if value else "Без ботов"
+		"mode": return Labels.format_name(_draft)
+		"size": return Labels.places(_draft)
+		"minutes": return Labels.duration(_draft)
+		"limit": return Labels.goal(_draft) if Rules.scenario(_draft) else (str(value) if value else "Без лимита")
+		"bots": return "Противники" if Rules.co_op(_draft) else ("Заполнить" if value else "Без ботов")
 		"skill": return ["Легко", "Обычно", "Сложно"][value]
 		"bot_limit": return str(value) if value else "Без ограничений"
 		"arsenal": return ARSENAL[value] if _editing or _draft.has("arsenal") else arsenal_label(_draft)
@@ -229,6 +232,8 @@ func _issue() -> String:
 func _hint() -> String:
 	match _page:
 		"match":
+			if Rules.scenario(_draft):
+				return Labels.note(_draft)
 			var name := Rules.arena_title(Rules.arena(_draft))
 			return "%s · до %d игроков" % [name, Rules.arena_capacity(Rules.arena(_draft))]
 		"guns":
@@ -240,6 +245,8 @@ func _hint() -> String:
 				return "Выдачу определяет режим"
 			return "Покупка за заработанные очки"
 		"bots_page":
+			if Rules.co_op(_draft):
+				return "Все игроки в одном отряде"
 			if not _draft.bots:
 				return "Свободные места останутся пустыми"
 			var bots: int = _draft.get("bot_limit", 0)
@@ -464,6 +471,15 @@ func _pick() -> void:
 			draw_rect(r.grow(-1), CHALK, false)
 		_caption(r.get_center(), Guns.weapon_name(which), r.size.x - 10, 13, ORANGE if allowed else LIGHT, true)
 
+func _field_title(key: String) -> String:
+	if key == "limit" and Rules.scenario(_draft):
+		return "Цель"
+	if key == "minutes":
+		return Labels.time_label(_draft)
+	if key == "bots" and Rules.co_op(_draft):
+		return "Боты"
+	return TITLES[key]
+
 func _settings() -> void:
 	for key: String in _tabs:
 		var rect := _boxes[key]
@@ -480,7 +496,7 @@ func _settings() -> void:
 		if _focused(key):
 			draw_rect(rect, PLATE)
 		draw_line(Vector2(136, rect.end.y), Vector2(448, rect.end.y), DIVIDER, 0.5)
-		caption(137, y, TITLES[key], 13, LIGHT)
+		caption(137, y, _field_title(key), 13, LIGHT)
 		if active and key != "allowed_mask":
 			stroke(Vector2(290, y), [Vector2(2, -4), Vector2(-2, 0), Vector2(2, 4)], LIGHT, 1.5)
 		if active:
@@ -499,7 +515,10 @@ func _settings() -> void:
 			ROTATION: note = "Три матча. Каждый сыграет с каждым в паре."
 			_: note = "Побеждает команда или игрок, набравшие нужное число побед."
 	elif _page == "bots_page":
-		note = "Боты занимают места, которые не заняли игроки." if _draft.bots else "В матче будут только игроки."
+		if Rules.co_op(_draft):
+			note = "Боты играют против отряда. Места в отряде остаются за друзьями."
+		else:
+			note = "Боты занимают места, которые не заняли игроки." if _draft.bots else "В матче будут только игроки."
 	if not note.is_empty():
 		draw_multiline_string(_medium, Vector2(137, 59 + ROW * _fields.size()), note, LEFT, 295, 13, 2, LIGHT)
 

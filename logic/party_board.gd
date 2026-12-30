@@ -3,6 +3,7 @@ extends "res://logic/arena_canvas.gd"
 signal action(what: String, args: Dictionary)
 
 const Rules = preload("res://logic/party_rules.gd")
+const Labels = preload("res://logic/party_labels.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Teams = preload("res://logic/duel_panel.gd")
 const FrontMenu = preload("res://logic/front_menu.gd")
@@ -354,7 +355,9 @@ func _reason() -> String:
 		Rules.LIMIT:
 			if Rules.chamber(_state.rules):
 				return "Остался последний боец"
-			return "Гонка завершена" if Rules.race_step(_state.rules) else "Достигнут лимит убийств"
+			if Rules.race_step(_state.rules):
+				return "Гонка завершена"
+			return "Цель достигнута" if Rules.scenario(_state.rules) else "Достигнут лимит убийств"
 		Rules.LEFT: return "Соперник вышел"
 	return ""
 
@@ -396,11 +399,11 @@ func _header() -> void:
 		caption(right, 19, reason, 13, LIGHT, RIGHT)
 		right -= measure(reason, 13) + 12
 	else:
-		if _state.rules.minutes > 0:
+		if _state.rules.minutes > 0 or _state.seconds > 0:
 			caption(right, 19, Rules.clock(_state.seconds), 20, ORANGE, RIGHT, true)
 			right -= 60
-		if _state.rules.limit > 0:
-			var goal := "До %d убийств" % _state.rules.limit
+		if _state.rules.limit > 0 or Rules.scenario(_state.rules):
+			var goal := Labels.goal(_state.rules)
 			caption(right, 19, goal, 13, LIGHT, RIGHT)
 			right -= measure(goal, 13) + 12
 	var title := _title()
@@ -510,6 +513,8 @@ func _summary() -> void:
 		caption(12, y, "В реванше меняемся сторонами", 11, LIGHT)
 	elif series.active():
 		caption(12, y, _reason(), 11, LIGHT)
+	elif _teams and not _results and not Labels.role(_state, 0).is_empty():
+		caption(12, y, "Красные — %s     Жёлтые — %s" % [Labels.role(_state, 0).to_lower(), Labels.role(_state, 1).to_lower()], 12, LIGHT)
 	elif _teams:
 		caption(12, y, "К   убийства       С   смерти       П   помощь", 11, LIGHT)
 	if _results:

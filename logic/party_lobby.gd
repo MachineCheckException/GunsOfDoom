@@ -3,6 +3,7 @@ extends "res://logic/arena_canvas.gd"
 ## leaving, so team, readiness and permissions always come from the snapshot.
 signal action(what: String, args: Dictionary)
 const Rules = preload("res://logic/party_rules.gd")
+const Labels = preload("res://logic/party_labels.gd")
 const Options = preload("res://logic/party_options.gd")
 const Series = preload("res://logic/party_series.gd")
 const Access = preload("res://logic/room_access.gd")
@@ -686,14 +687,12 @@ func _arrow(at: Vector2, step: int, ink: Color) -> void:
 
 func _value(key: String) -> String:
 	var r: Dictionary = _state.rules
-	if Rules.scenario(r) == Rules.ROYALE and key == "limit":
-		return "Один выживший"
 	match key:
-		"mode": return "Команды" if _teams() else "Каждый за себя"
-		"size": return "%d на %d" % [r.size, r.size] if _teams() else str(r.size)
-		"bots": return "Да" if r.bots else "Нет"
-		"minutes": return "%d мин" % r.minutes if r.minutes else "Без лимита"
-		"limit": return str(r.limit) if r.limit else "Без лимита"
+		"mode": return Labels.format_name(r)
+		"size": return Labels.places(r)
+		"bots": return Labels.bot_status(r)
+		"minutes": return Labels.duration(r)
+		"limit": return Labels.goal(r) if Rules.scenario(r) else (str(r.limit) if r.limit else "Без лимита")
 		"cash": return str(r.cash)
 	return ""
 
@@ -723,11 +722,21 @@ func _settings() -> void:
 
 func _summary(rules: Dictionary) -> String:
 	var id := Rules.scenario(rules)
-	if not Rules.objective_arenas(id).is_empty():
-		return Rules.arena_title(Rules.arena(rules)) + " · " + Rules.summary(id).get_slice(" · ", 1)
-	if id:
+	var arena := Rules.arena_title(Rules.arena(rules))
+	# The published summary can refer to a range of sizes or omit the map.
+	# Use the actual voted arena and current equipment in the lobby.
+	if Rules.charge(rules) or id in [Rules.POINT, Rules.MOVING, Rules.FLAGS, Rules.SURVIVAL, Rules.SHIFT, Rules.HUNT]:
+		return arena + " · магазин"
+	if id in [Rules.WEEKEND, Rules.WEEKEND_FIVE]:
+		return arena + " · магазин · 400 очков"
+	if id == Rules.PAIRS:
+		return arena + " · один основной"
+	if id == Rules.ROYALE:
+		return arena + " · DART и подбор"
+	if Rules.race_step(rules) or id in [Rules.TERMINAL_BRAWL, Rules.ROOF_KNIVES, Rules.BARRAGE,
+			Rules.PRECISION, Rules.SNIPERS, Rules.SNIPER_PAIRS, Rules.TOURNAMENT]:
 		return Rules.summary(id)
-	return Rules.arena_title(Rules.arena(rules)) + " · " + Options.arsenal_label(rules)
+	return arena + " · " + Options.arsenal_label(rules)
 
 func _card(id: int) -> void:
 	var x := RIGHT_EDGE - COLUMN
@@ -753,8 +762,10 @@ func _card(id: int) -> void:
 	for key: String in ["size", "minutes", "limit", "bots"]:
 		draw_line(Vector2(x + 10, y - 13), Vector2(RIGHT_EDGE - 10, y - 13), DIVIDER, 0.5)
 		var title: String = "Мест" if key == "size" and not _teams() else LABELS[key]
-		if id == Rules.ROYALE and key == "limit":
+		if id and key == "limit":
 			title = "Цель"
+		elif key == "minutes":
+			title = Labels.time_label(_state.rules)
 		if key == "size" and _host() and not Rules.squad_sizes(id).is_empty():
 			if _held(key) or _focused(key):
 				draw_rect(_rect(key), PRESSED if _held(key) else PLATE)
@@ -764,40 +775,20 @@ func _card(id: int) -> void:
 			caption(RIGHT_EDGE - 72, y, _value(key), 13, CHALK, MID, true)
 		else:
 			caption(x + 10, y, title, 12, LIGHT)
-			caption(RIGHT_EDGE - 10, y, _value(key), 13, CHALK, RIGHT, true)
+			var value := _value(key)
+			var value_px := 13
+			while value_px > 10 and measure(title, 12) + measure(value, value_px, true) > COLUMN - 28:
+				value_px -= 1
+			caption(RIGHT_EDGE - 10, y, value, value_px, CHALK, RIGHT, true)
 		y += 26
-	var note := "Без покупок и щитов" if id == Rules.LONG_DUEL else "Правила заданы режимом"
-	if id == Rules.ROYALE:
-		note = "Ищите оружие на земле"
-	var auto: bool = _state.rules.get("auto_fire", false)
-	if not id and "auto_fire" in Rules.OPTIONS:
-		note = "Автоогонь разрешён" if auto else "Автоогонь выключен"
-	elif not id:
-		note = "Правила выбрал ведущий"
-	caption(x + 10, 183, note, 12, ORANGE if auto else LIGHT)
+	var note := Labels.note(_state.rules)
+	var note_px := 12
+	while note_px > 10 and measure(note, note_px) > COLUMN - 20:
+		note_px -= 1
+	caption(x + 10, 183, note, note_px, ORANGE if _state.rules.get("auto_fire", false) else LIGHT)
 
 func _details(r: Dictionary) -> String:
-	if Rules.scenario(r) == Rules.ROYALE:
-		return "%d мест  ·  3 сужения зоны" % r.size
-	if Rules.scenario(r) == Rules.MISSION:
-		return "2 игрока  ·  4 мин  ·  3 попытки"
-	if Rules.scenario(r) == Rules.TOURNAMENT:
-		return "1×1  ·  PULSE  ·  Без ботов"
-	if Rules.co_op(r):
-		return "5 волн  ·  15 с на закупку"
-	var details := ["%d×%d" % [r.size, r.size] if r.mode == Rules.TEAMS else "Мест %d" % r.size]
-	if r.minutes:
-		details.append("%d мин" % r.minutes)
-	if Rules.infection(r):
-		return "3 мин  ·  8 с на разбег" + ("  ·  С ботами" if r.bots else "")
-	if Rules.scenario(r) == Rules.RELAY:
-		details.append("по очереди")
-	elif Rules.scenario(r) == Rules.HUNT or Rules.jugger(r):
-		details.append("до %d очков" % r.limit)
-	elif r.limit:
-		details.append("до %d убийств" % r.limit)
-	details.append("С ботами" if r.bots else "Без ботов")
-	return "  ·  ".join(details)
+	return Labels.details(r)
 
 func _picker() -> void:
 	caption(14, 19, "Быстрые правила", 21, CHALK, LEFT, true)

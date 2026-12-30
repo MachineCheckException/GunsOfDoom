@@ -4,6 +4,7 @@ extends "res://logic/arena_canvas.gd"
 const Mode = preload("res://logic/first_person.gd").Mode
 const Wire = preload("res://logic/net_wire.gd")
 const Rules = preload("res://logic/party_rules.gd")
+const Labels = preload("res://logic/party_labels.gd")
 const Runner = preload("res://logic/runner.gd")
 const Actor = preload("res://logic/rival.gd")
 const SWIPE := 38.0
@@ -63,11 +64,7 @@ func sync(run, eliminated: bool) -> void:
 		return
 	_collect(run.arena.room_state)
 	var room: Dictionary = run.arena.room_state
-	var clock := ""
-	if room.has("bracket"):
-		clock = room.objective.title + "    ·    " + Rules.clock(room.seconds) if room.seconds else "Пауза  ·  ждём игрока"
-	elif Rules.scenario(room.get("rules", {})) == Rules.ROYALE:
-		clock = "Живы %d    ·    %s    ·    %s" % [room.red, room.objective.title, Rules.clock(room.seconds)]
+	var clock := _observer_clock(room, run.local_team)
 	if _round_clock != clock:
 		_round_clock = clock
 		queue_redraw()
@@ -78,9 +75,33 @@ func sync(run, eliminated: bool) -> void:
 	if target == -1:
 		var line := "Красные    %d  :  %d    Жёлтые" % run.team_scores if run.team_mode \
 				else "Убийства   %d       Смерти   %d" % [run.kills, run.deaths]
+		if Rules.scenario(room.get("rules", {})) == Rules.SURVIVAL:
+			line = "Волна %d из 5" % room.objective.stage
 		if _summary != line:
 			_summary = line
 			queue_redraw()
+
+# Use only public information when the selected camera changes. A private
+# plant in progress must never be exposed to an observing defender.
+static func _observer_clock(room: Dictionary, side: int) -> String:
+	var r: Dictionary = room.get("rules", {})
+	var seconds: int = room.get("seconds", 0)
+	var clock := Rules.clock(seconds)
+	if room.has("bracket"):
+		return room.objective.title + "    ·    " + clock if seconds else "Пауза  ·  ждём игрока"
+	if Rules.scenario(r) == Rules.ROYALE:
+		return "Живы %d    ·    %s    ·    %s" % [room.red, room.objective.title, clock]
+	if Rules.charge(r) and side in [0, 1]:
+		var phase: int = room.get("objective", {}).get("stage", 1)
+		var action: String = ["Красные", "Жёлтые"][side] + "  ·  " + Labels.role(room, side)
+		if phase == 3 or phase == 4:
+			action += "  ·  Заряд"
+		return action + "  ·  " + clock
+	if Rules.chamber(r):
+		return "Один патрон  ·  " + clock
+	if Rules.scenario(r) == Rules.SURVIVAL:
+		return "Волна %d из 5" % room.objective.stage
+	return ""
 
 func stop() -> void:
 	if not active:
@@ -294,7 +315,8 @@ func _draw() -> void:
 		var title := "Союзников не осталось" if _run.team_mode else "Нет живых игроков"
 		caption(cx, size.y * 0.5 - 27, title, 19, CHALK, MID, true)
 		caption(cx, size.y * 0.5, _summary, 15, ORANGE, MID, true)
-		caption(cx, size.y * 0.5 + 25, "Ждём итогов раунда", 13, LIGHT, MID)
+		var waiting := _round_clock if not _round_clock.is_empty() else "Ждём итогов раунда"
+		caption(cx, size.y * 0.5 + 25, waiting, 13, LIGHT, MID)
 	var board := _boxes.board
 	var pause := _boxes.pause
 	draw_rect(board, PRESSED if _held == "board" else FIELD)
@@ -309,9 +331,13 @@ func _draw() -> void:
 	var text := "Наблюдение    " + _index
 	if not _round_clock.is_empty():
 		text = _round_clock
-	var width := measure(text, 13, true) + 28
+	var available := 2 * minf(cx - board.end.x, pause.position.x - cx) - 4
+	var font_size := 13
+	while font_size > 9 and measure(text, font_size, true) + 28 > available:
+		font_size -= 1
+	var width := measure(text, font_size, true) + 28
 	draw_rect(Rect2(cx - width * 0.5, board.position.y, width, 28), FIELD)
-	caption(cx, board.position.y + 14, text, 13, CHALK, MID, true)
+	caption(cx, board.position.y + 14, text, font_size, CHALK, MID, true)
 	var info := Rect2(left.end.x + 3, left.position.y, right.position.x - left.end.x - 6, left.size.y)
 	draw_rect(info, Color("13171bed"))
 	var px := 17
