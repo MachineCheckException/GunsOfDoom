@@ -392,8 +392,13 @@ func _table(side: int, x: float, width: float) -> void:
 			caption(x + names, 48, "Очки", 11, LIGHT, RIGHT)
 		elif Rules.race_step(_state.rules):
 			caption(x + names, 48, "Прогресс", 11, LIGHT, RIGHT)
+	# For a team objective the fourth column is personal contribution.
+	var scored: bool = _teams and not _state.objective.get("points", {}).is_empty()
 	for i in STATS.size():
-		caption(x + cols[i], 48, TERMS[i] if _teams else FULL_TERMS[i], 11, LIGHT, MID, true)
+		var label: String = TERMS[i] if _teams else FULL_TERMS[i]
+		if scored and i == 3:
+			label = "Сек" if Rules.scenario(_state.rules) in [Rules.POINT, Rules.MOVING] else "Цель"
+		caption(x + cols[i], 48, label, 11, ORANGE if scored and i == 3 else LIGHT, MID, true)
 	for n in range(page * ROWS, mini(rows.size(), (page + 1) * ROWS)):
 		var row: Dictionary = rows[n]
 		var y := 60 + (n % ROWS + 0.5) * _row_height
@@ -425,7 +430,7 @@ func _table(side: int, x: float, width: float) -> void:
 		var title := _fit(row.name, name_px, space - measure(suffix, name_px, me), me) + suffix
 		caption(x + 23, y, title, name_px, ink, LEFT, me)
 		for i in STATS.size():
-			var value := str(row[STATS[i]])
+			var value := str(row.get("objective", 0)) if scored and i == 3 else str(row[STATS[i]])
 			var px := 13
 			if _teams and value.length() > 3:
 				px = _font_size(value, 34 if i == 3 else 22, 13, i == 0, 8)

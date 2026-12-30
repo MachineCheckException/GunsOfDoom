@@ -44,6 +44,8 @@ const INFECTION := 22
 const INFECTED_BOTS := 23
 const JUGGER := 24
 const HEAVY_BOTS := 25
+const POINT := 26
+const MOVING := 27
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -96,7 +98,11 @@ const CARDS := {
 	JUGGER: {"title": "Джаггернаут", "summary": "3–8 · удерживай RIVET", "arena": 6,
 		"mode": FFA, "size": 8, "min": 3, "minutes": 5, "limit": 12, "weapon": 1},
 	HEAVY_BOTS: {"title": "Джаггернаут с ИИ", "summary": "1–4 · тренировка", "arena": 6,
-		"mode": FFA, "size": 4, "minutes": 5, "limit": 12, "weapon": 1, "bots": true}
+		"mode": FFA, "size": 4, "minutes": 5, "limit": 12, "weapon": 1, "bots": true},
+	POINT: {"title": "Одна точка", "summary": "3×3 · держите центр до 90", "arena": 6,
+		"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 90, "cash": 400, "single_primary": true},
+	MOVING: {"title": "Смена точки", "summary": "3×3 · новый участок каждые 45 с", "arena": 8,
+		"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 90, "cash": 400, "single_primary": true}
 }
 
 static func presets() -> Array[int]:

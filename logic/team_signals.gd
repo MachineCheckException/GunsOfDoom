@@ -11,6 +11,7 @@ const MAP_FRAME := Rect2(128, 26, 224, 220)
 var messages := Marks.new()
 var picker := preload("res://logic/signal_picker.gd").new()
 var mini := preload("res://logic/mini_map.gd").new()
+var targets := preload("res://logic/objective_targets.gd").new()
 var _boxes: Array[Rect2] = []
 var _last_tick := -1
 var _run
@@ -61,6 +62,7 @@ func _send(kind: int) -> void:
 
 func reset() -> void:
 	picker.cancel()
+	targets.clear()
 	messages.rows.clear()
 	_boxes.clear()
 	hide()
@@ -98,6 +100,7 @@ func sync() -> void:
 					_marks.append(mark)
 				if _scenario == Rules.HUNT or _marks.size() == Wire.SPOTS:
 					break
+	targets.sync(_scenario, _marks, room.get("objective", {}), _run)
 	picker.sync()
 	messages.prune(Marks.channel(_run), _run.ticks)
 	mini.sync()
@@ -114,7 +117,7 @@ func receive(slot: int, team: int, kind: int, at: Vector3) -> bool:
 	return true
 
 func _refresh() -> void:
-	var active := not messages.rows.is_empty()
+	var active := not messages.rows.is_empty() or not targets.rows.is_empty()
 	set_process(active or (_until > 0 and not _marks.is_empty()))
 	visible = active and _run.mode == Mode.PLAY and _run.runner.hp > 0 and not _run.spectator.active
 	if visible:
@@ -126,9 +129,10 @@ func _process(_delta: float) -> void:
 		_marks.clear()
 		_until = 0
 		changed = true
-	if not messages.rows.is_empty() and _last_tick != _run.ticks:
+	if (not messages.rows.is_empty() or not targets.rows.is_empty()) and _last_tick != _run.ticks:
 		_last_tick = _run.ticks
-		changed = messages.prune(Marks.channel(_run), _run.ticks) or changed
+		if not messages.rows.is_empty():
+			changed = messages.prune(Marks.channel(_run), _run.ticks) or changed
 		_refresh()
 	elif changed:
 		_refresh()
@@ -164,8 +168,10 @@ func _target(hud, center: Vector2, number: int) -> void:
 func draw_map(hud) -> void:
 	var marks := objectives()
 	if not messages.rows.is_empty() and Marks.channel(_run) != Marks.OFF:
-		_map_signals(hud, marks.size())
-	if not marks.is_empty():
+		_map_signals(hud, maxi(marks.size(), targets.rows.size() + 1 if not targets.rows.is_empty() else 0))
+	if not targets.rows.is_empty():
+		targets.draw_map(hud, _run)
+	elif not marks.is_empty():
 		_map_objectives(hud, marks)
 	mini.draw_wounds(hud)
 
@@ -253,19 +259,20 @@ func _free(box: Rect2) -> bool:
 			return false
 	return true
 
-func _place(point: Vector2, area: Rect2) -> Rect2:
-	var span := Vector2(104, 27)
+func _place(point: Vector2, area: Rect2, span := Vector2(104, 27)) -> Rect2:
 	var limit := area.end - span
 	if limit.x < area.position.x or limit.y < area.position.y:
 		return Rect2()
-	var start := (point - Vector2(52, 33)).round().clamp(area.position, limit)
+	var start := (point - Vector2(span.x * 0.5, span.y + 6)).round().clamp(area.position, limit)
 	var left := point.x < size.x * 0.5
 	var near := area.position.x if left else limit.x
 	var far := limit.x if left else area.position.x
 	var offset_x := minf(52, absf(near - far) / 2.0) * (1 if left else -1)
-	for x: float in [start.x, near, near + offset_x, far, far - offset_x]:
-		for offset in [0, 32, -32, 64, -64, 96, -96, 128, -128]:
-			var box := Rect2(Vector2(x, clampf(start.y + offset, area.position.y, limit.y)), span)
+	var step := 21 if span.y < 21 else 32
+	var beside := clampf(size.x * 0.5 + (-44 - span.x if left else 44), area.position.x, limit.x)
+	for x: float in [start.x, beside, near, near + offset_x, far, far - offset_x]:
+		for offset in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]:
+			var box := Rect2(Vector2(x, clampf(start.y + step * offset, area.position.y, limit.y)), span)
 			if _free(box):
 				return box
 	return Rect2()
@@ -306,9 +313,12 @@ func _draw() -> void:
 	if _run.mobile:
 		area = _run.touch.touch_layout.safe
 	area = area.grow_individual(-8, -45, -8, -45)
+	targets.draw_field(self, area)
+	if messages.rows.is_empty():
+		return
 	var team := Marks.channel(_run)
 	for row in messages.rows:
 		if row.team == team and row.expires > _run.ticks:
 			_label(row, area, _run.runner.camera)
-			if _boxes.size() >= LABELS:
+			if _boxes.size() >= LABELS + mini(2, targets.rows.size()):
 				break

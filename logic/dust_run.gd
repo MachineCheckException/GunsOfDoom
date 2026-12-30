@@ -65,6 +65,7 @@ var _finding_side := -2
 var _retry_default := false
 var _explicit_host := false
 var armory := ArmoryPanel.new()
+var control_ring := preload("res://logic/control_ring.gd").new()
 var equipment := preload("res://logic/loadout_devices.gd").new()
 var options := Options.new()
 var settings := SettingsPanel.new()
@@ -140,6 +141,7 @@ func _ready() -> void:
 	add_child(range_session)
 	range_session.armory_requested.connect(open_armory)
 	range_session.impact.connect(_range_impact)
+	add_child(control_ring)
 	add_child(ground_view)
 	arena.ground_list.connect(ground_view.refresh)
 	arena.equipped.connect(func(which: int): _equip_on_sync = which)
@@ -1108,6 +1110,7 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, mask))
 
 func _clear_round() -> void:
+	control_ring.hide()
 	equipment.clear()
 	assist.reset()
 	_stop_range()
@@ -1485,6 +1488,7 @@ func step(cmd: Command, delta: float) -> void:
 	equipment.tick(delta)
 	_nearby()
 	if friends:
+		control_ring.sync(arena.room_state)
 		arena.hold(action.kind == &"objective" and action.held)
 	note_time = maxi(0, note_time - 1)
 	hit_time = maxi(0, hit_time - 1)

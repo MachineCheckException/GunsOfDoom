@@ -110,9 +110,15 @@ func _sample() -> Dictionary:
 			if ally(peer) and peer.hp > 0:
 				_pin(pins, center, peer.position, BOT if peer.get("bot", false) else ALLY, false)
 	var goals: PackedVector3Array = _signals.objectives()
-	for point in goals:
-		_pin(pins, center, point, Marks.Kind.ENEMY if _signals._scenario == Rules.HUNT else GOAL)
-	if not goals.is_empty():
+	if not _signals.targets.rows.is_empty():
+		var primary: Dictionary = _signals.targets.rows[0]
+		for row: Dictionary in _signals.targets.rows:
+			_pin(pins, center, row.at, GOAL if row.color == ORANGE else Marks.Kind.COVER)
+		hint = "%s   %d м" % [primary.name, roundi(here.distance_to(primary.at))]
+		ink = primary.color
+	elif not goals.is_empty():
+		for point in goals:
+			_pin(pins, center, point, Marks.Kind.ENEMY if _signals._scenario == Rules.HUNT else GOAL)
 		var label := "Лидер" if _signals._scenario == Rules.HUNT else ("Стрелок" if _signals._scenario == Rules.RELAY else "Цель")
 		hint = "%s   %d м" % [label, roundi(here.distance_to(goals[0]))]
 		ink = DANGER if _signals._scenario == Rules.HUNT else ORANGE
