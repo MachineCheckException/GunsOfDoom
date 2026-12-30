@@ -243,7 +243,6 @@ func _setup_brain(f: Fighter, joining: bool) -> void:
 	var brain := _brains[f.slot]
 	var member := f.slot % Wire.TEAM_SIZE
 	brain.reset(member + maxi(f.team, 0) * Wire.TEAM_SIZE, f.deaths, _bot_skill, _bot_arena)
-	brain._pilot._ray.collision_mask = _shot_ray.collision_mask
 	if _bot_arena != Board.FULL and f.bot:
 		if not _routes:
 			_routes = Routes.new()
@@ -253,6 +252,8 @@ func _setup_brain(f: Fighter, joining: bool) -> void:
 			var half := _board.team_spawn_count() >> 1
 			start = maxi(0, f.team) * half + member % half
 		brain.set_routes(_routes, start, member, f.deaths, joining)
+	# Route graphs use the static map. Sight must include room-specific barriers.
+	brain._pilot._ray.collision_mask = _shot_ray.collision_mask
 
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	var before := victim.deaths
