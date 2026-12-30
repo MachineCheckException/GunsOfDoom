@@ -275,6 +275,8 @@ func _draw() -> void:
 			_pause()
 		return
 	if session.mode == Run.Mode.MAP:
+		if session.range_session.active:
+			return
 		draw_rect(Rect2(Vector2.ZERO, size), Color("14181cf6"))
 	elif runner.hp > 0 and session.mode == Run.Mode.PLAY:
 		if runner.hurt > 0.02:
@@ -634,6 +636,8 @@ func _pause() -> void:
 	caption(240, 237, "Esc   Продолжить           Q   Главное меню", 11, LIGHT, MID)
 
 func _location(p: Vector3) -> String:
+	if session.range_session.active:
+		return "Рубеж 01"
 	if Run.Layout.original(session.layout.arena):
 		return session.layout.zone(p)
 	# The bridge to A spans the lower passage through CT spawn.

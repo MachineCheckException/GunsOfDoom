@@ -4,17 +4,18 @@ signal chosen(action: String)
 const LOGO := preload("res://art/ui/title.png")
 const Wire = preload("res://logic/net_wire.gd")
 const HOME := ["play", "settings", "exit"]
-const MODES := ["friends", "bot", "teams", "roam", "duel", "campaign", "back"]
+const MODES := ["friends", "bot", "teams", "roam", "duel", "campaign", "range", "back"]
 # Preserve the familiar 1..4 shortcuts for the quick modes.
-const SHORTCUTS := ["teams", "bot", "roam", "campaign", "friends", "duel", "back"]
+const SHORTCUTS := ["teams", "bot", "roam", "campaign", "friends", "duel", "range", "back"]
 const TITLES := ["Играть", "Настройки", "Выход"]
-const MODE_TITLES := ["С друзьями", "Бой с ботом", "Командный бой", "Свободная игра", "Дуэль", "Кампания", "Назад"]
+const MODE_TITLES := ["С друзьями", "Бой с ботом", "Командный бой", "Свободная игра", "Дуэль", "Кампания", "Тир", "Назад"]
 const SUBTITLES := ["Свои правила и команды", "Тренировка один на один",
-	"%d на %d с ботами" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], "Dust II без противников", "Один на один по сети", "The Spillway"]
+	"%d на %d с ботами" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], "Dust II без противников", "Один на один по сети", "The Spillway", "Мишени от 1 до 40 м"]
 const HOME_RECTS := [Rect2(0, 122, 200, 41), Rect2(0, 169, 200, 34), Rect2(0, 208, 200, 34)]
 const MODE_RECTS := [Rect2(0, 46, 209, 48), Rect2(216, 46, 209, 48),
 	Rect2(0, 100, 209, 48), Rect2(216, 100, 209, 48),
-	Rect2(0, 154, 209, 48), Rect2(216, 154, 209, 48), Rect2(0, 218, 126, 35)]
+	Rect2(0, 154, 209, 48), Rect2(216, 154, 209, 48),
+	Rect2(0, 208, 209, 48), Rect2(216, 208, 209, 48)]
 
 # Only accept a pointer release inside the button where that press began.
 class Buttons:
@@ -154,7 +155,7 @@ func handle(event: InputEvent) -> void:
 		var number := code - (KEY_KP_1 if code >= KEY_KP_1 else KEY_1)
 		if code in [KEY_UP, KEY_DOWN]:
 			var col := _buttons.focus % 2
-			var row := posmod(_buttons.focus / 2 + (1 if code == KEY_DOWN else -1), 4 if col == 0 else 3)
+			var row := posmod(_buttons.focus / 2 + (1 if code == KEY_DOWN else -1), MODE_RECTS.size() / 2)
 			_buttons.reset(row * 2 + col)
 			queue_redraw()
 			return
@@ -266,6 +267,12 @@ func _icon(x: int, y: int, action: String, color: Color) -> void:
 			for s in [-1, 1]:
 				bar(x+3*s-1, y, 2, 3, color)
 				bar(x+10*s-1, y-1, 2, 5, color)
+		"range":
+			var center := Vector2(x, y)
+			draw_arc(center, 8, 0, TAU, 28, color, 1.8, true)
+			draw_circle(center, 2.4, color, true, -1, true)
+			for direction: Vector2 in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+				draw_line(center + direction * 5, center + direction * 11, color, 1.6, true)
 		"roam":
 			for j in 3:
 				var dy := -2 if j == 1 else 0

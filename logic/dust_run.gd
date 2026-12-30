@@ -19,6 +19,7 @@ const PartyRules = preload("res://logic/party_rules.gd")
 const RoomDirectory = preload("res://logic/room_directory.gd")
 const ReturnWindow = preload("res://logic/return_window.gd")
 const Layout = preload("res://logic/arena_layout.gd")
+const RangeSession = preload("res://logic/range_session.gd")
 const FRIEND_SEARCH := -3
 const FrontMenu = preload("res://logic/front_menu.gd")
 const LanRoom = preload("res://logic/lan_room.gd")
@@ -40,6 +41,7 @@ var _remote_room := false
 var _room_host := ""
 var _room_port := 0
 var layout := Layout.new()
+var range_session := RangeSession.new()
 var _equip_on_sync := 0
 var ground_view := preload("res://logic/ground_view.gd").new()
 var highlights := preload("res://logic/highlights.gd").new()
@@ -130,6 +132,9 @@ func _ready() -> void:
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	get_viewport().audio_listener_enable_3d = true
 	add_child(layout)
+	add_child(range_session)
+	range_session.armory_requested.connect(open_armory)
+	range_session.impact.connect(_range_impact)
 	add_child(ground_view)
 	arena.ground_list.connect(ground_view.refresh)
 	arena.equipped.connect(func(which: int): _equip_on_sync = which)
@@ -236,6 +241,8 @@ func _ready() -> void:
 			_request_team(TEAM_NAMES.find(choice))
 	elif at >= 0:
 		begin_match(server_address, server_port)
+	elif "--range" in args:
+		begin_range()
 	elif "--dust" in args or "--solo" in args:
 		reset()
 	elif "--play" in args:
@@ -265,6 +272,7 @@ func change_mode(next: Mode) -> void:
 		runner.clear_aim()
 		_refresh_camera()
 	super.change_mode(next)
+	range_session.set_playing(next == Mode.PLAY)
 	if next != Mode.PLAY:
 		action.dismiss(true)
 	var title_view := next in [Mode.TITLE, Mode.FRIENDS] or (next == Mode.NETWORK and _panel_from == Mode.TITLE) \
@@ -305,6 +313,12 @@ func reset(next := Mode.PLAY) -> void:
 	_clear_feedback()
 	defeat_detail = ""
 	_shot_weapon.fill(0)
+	if range_session.active and next == Mode.PLAY:
+		range_session.restart()
+		_refresh_camera()
+		change_mode(next)
+		return
+	_stop_range()
 	runner.reset_inventory(true)
 	runner.reset(spawn.position)
 	runner.yaw = wrapf(-spawn.rotation.y - PI / 2, -PI, PI)
@@ -335,6 +349,8 @@ func _rangefinder() -> void:
 	var reach := Ballistics.shot_range(4)
 	var contact := trace(origin, origin + ray * reach)
 	var nearest := reach if contact.is_empty() else origin.distance_to(contact.position)
+	if range_session.active:
+		nearest = range_session.distance(origin, ray, nearest)
 	for other: Operator in avatars.values():
 		if not other.alive or (team_mode and other.team == local_team):
 			continue
@@ -355,8 +371,34 @@ func _menu_choice(action: String) -> void:
 			open_match_panel()
 		"teams": open_team_panel()
 		"roam": reset()
+		"range": begin_range()
 		"bot": begin_bot()
 		"campaign": switch_scene("res://scenes/main.tscn")
+
+func begin_range() -> void:
+	if online or connecting or friends:
+		return
+	_clear_round()
+	reset()
+	$DustII.visible = false
+	range_session.start(runner, $Interface)
+	_refresh_camera()
+	hud.queue_redraw()
+	touch.queue_redraw()
+
+func _stop_range() -> void:
+	if range_session.active:
+		range_session.stop()
+		$DustII.visible = true
+
+func _range_impact(amount: int, zone: int, shield: int, _lethal: bool) -> void:
+	runner.mark = 1.0
+	hit_zone = zone
+	hit_damage = amount
+	hit_shield = shield
+	hit_time = 32
+	combat.hits += 1
+	sound.play("head" if zone == HitZones.HEAD else "hit")
 
 func return_to_title() -> void:
 	_cancel_search()
@@ -382,6 +424,8 @@ func _nearby() -> void:
 	action.dismiss()
 
 func _input(event: InputEvent) -> void:
+	if range_session.handle(event):
+		return
 	if spectator.handle(event):
 		return
 	if mode == Mode.PLAY and action.handle(event):
@@ -906,6 +950,7 @@ func begin_bot() -> void:
 		return
 	if online or connecting:
 		leave_match()
+	_stop_range()
 	reset()
 	bot_mode = true
 	connecting = true
@@ -921,6 +966,9 @@ func begin_match(host: String, port := DEFAULT_PORT, team := -1) -> Error:
 		return ERR_ALREADY_IN_USE
 	if team not in [-1, 0, 1]:
 		return ERR_INVALID_PARAMETER
+	if range_session.active:
+		_stop_range()
+		reset(mode)
 	if team >= 0:
 		Operator.prepare_teams()
 	server_address = host
@@ -998,9 +1046,11 @@ func _clear_match() -> void:
 		reset(mode if mode in [Mode.PLAY, Mode.NETWORK] else Mode.PAUSE)
 
 func trace(a: Vector3, b: Vector3) -> Dictionary:
-	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, Layout.mask(layout.arena)))
+	var mask := RangeSession.MASK if range_session.active else Layout.mask(layout.arena)
+	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, mask))
 
 func _clear_round() -> void:
+	_stop_range()
 	trade_hint.clear()
 	highlights.reset()
 	spectator.stop()
@@ -1231,12 +1281,16 @@ func discharge() -> void:
 			_barrels.pop_front()
 	else:
 		var ends := PackedVector3Array()
-		var reach := Ballistics.shot_range(runner.weapon)
-		for direction in runner.shot_directions():
-			var target := origin + direction * reach
-			var contact := trace(origin, target)
-			ends.append(target if contact.is_empty() else contact.position)
-		if runner.weapon != Ballistics.BLADE:
+		var rays := runner.shot_directions()
+		if range_session.active:
+			ends = range_session.fire(origin, rays)
+		else:
+			var reach := Ballistics.shot_range(runner.weapon)
+			for direction in rays:
+				var target := origin + direction * reach
+				var contact := trace(origin, target)
+				ends.append(target if contact.is_empty() else contact.position)
+		if runner.weapon not in [Ballistics.BLADE, Ballistics.BOLT, Ballistics.HAMMER]:
 			trails.launch(muzzle, origin, ends, runner.weapon, true)
 	runner.kick_weapon()
 
@@ -1373,6 +1427,8 @@ func step(cmd: Command, delta: float) -> void:
 		cmd.shoot = false
 	var previous_gun := runner.weapon
 	runner.run_tick(cmd, delta, sound)
+	if range_session.active:
+		range_session.tick(delta)
 	if not online and runner.position.y < -8.0:
 		reset()
 		return

@@ -3,7 +3,7 @@ extends SceneTree
 const Front = preload("res://logic/front_menu.gd")
 const Sides = preload("res://logic/duel_panel.gd")
 const HOME := ["play", "settings", "exit"]
-const MODES := ["friends", "bot", "teams", "roam", "duel", "campaign", "back"]
+const MODES := ["friends", "bot", "teams", "roam", "duel", "campaign", "range", "back"]
 var front := Front.new()
 var sides := Sides.new()
 var events := []
@@ -93,7 +93,7 @@ func _pages() -> void:
 		else:
 			for action in MODES:
 				_tap(front, front.button(action).get_center())
-			_check(events == ["friends", "bot", "teams", "roam", "duel", "campaign"], "mode actions")
+			_check(events == ["friends", "bot", "teams", "roam", "duel", "campaign", "range"], "mode actions")
 			_check(not front.modes, "back did not restore home")
 	events.clear()
 	_tap(front, front.button("settings").get_center())
@@ -127,13 +127,14 @@ func _keyboard() -> void:
 	_key(front, KEY_4)
 	_key(front, KEY_5)
 	_key(front, KEY_6)
+	_key(front, KEY_7)
 	_key(front, KEY_ESCAPE)
 	_check(not front.modes, "escape")
 	_key(front, KEY_DOWN)
 	_key(front, KEY_ENTER)
 	_key(front, KEY_TAB)
 	_key(front, KEY_SPACE)
-	_check(events == ["teams", "bot", "roam", "campaign", "friends", "duel", "settings", "exit"], "keyboard menu")
+	_check(events == ["teams", "bot", "roam", "campaign", "friends", "duel", "range", "settings", "exit"], "keyboard menu")
 	events.clear()
 	sides.edit()
 	for key in [KEY_ENTER, KEY_R, KEY_Y, KEY_1, KEY_KP_2, KEY_ESCAPE]:
