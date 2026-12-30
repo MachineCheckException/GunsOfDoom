@@ -129,19 +129,22 @@ func _rotation() -> void:
 		check(not _send(a,Net.USE,WALL) and field.count() == 1,"one cover per owner")
 		# A bot following a straight route must walk around the cover using
 		# normal movement, without a jump, map rebuild, or teleport.
-		var target := HERE - dir*2
-		var passed := false
-		for j in 215:
-			var cmd := Match.Command.new()
-			var to := target - b.body.position
-			b.body.yaw = atan2(to.z,to.x)
-			cmd.move = Vector2.RIGHT
-			field.steer(b.body,cmd)
-			b.body.run_tick(cmd,DT,room._sound)
-			if b.body.position.distance_to(target) < .28:
-				passed = true
-				break
-		check(passed,"bot bypass angle %d, at %s" % [i,b.body.position])
+		for approach in 32:
+			var side := dir.rotated(Vector3.UP,TAU*approach/32)
+			_pose(b,row.pos+side*3)
+			var target: Vector3 = row.pos - side*3
+			var passed := false
+			for j in 215:
+				var cmd := Match.Command.new()
+				var to := target - b.body.position
+				b.body.yaw = atan2(to.z,to.x)
+				cmd.move = Vector2.RIGHT
+				field.steer(b.body,cmd)
+				b.body.run_tick(cmd,DT,room._sound)
+				if b.body.position.distance_to(target) < .28:
+					passed = true
+					break
+			check(passed,"bot bypass angle %d, approach %d, at %s" % [i,approach,b.body.position])
 		field.forget(a.slot)
 		check(a.body.collision_mask == (1 | LAYER) and room._shot_ray.collision_mask == (1 | LAYER),"turn preserves mask")
 	check(_send(a,Net.USE,WALL),"replace after removal")

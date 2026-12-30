@@ -79,10 +79,12 @@ func steer(body: Runner, cmd) -> void:
 	var id: int = _by_body.get(_obstacle.get_collider_rid(),0)
 	if not id or _live[id].kind != BARRIER:
 		return
-	var wall := _live[id]
-	var axis := wall.facing.cross(Vector3.UP)
-	var side := -1.0 if axis.dot(body.position-wall.pos) < 0 else 1.0
-	var lateral := Vector2(axis.x,axis.z)*side
+	# Follow the local contact tangent. Resolve the turn relative to the
+	# panel centre, keeping the same turn as the contact rounds a corner.
+	var away := body.position - _live[id].pos
+	var normal := _obstacle.get_normal()
+	var side := -1.0 if Vector2(away.x,away.z).cross(wish) < 0 else 1.0
+	var lateral := Vector2(-normal.z,normal.x).normalized()*side
 	cmd.move = Vector2(facing.dot(lateral),facing.cross(lateral)) * cmd.move.length()
 	cmd.jump = false
 
