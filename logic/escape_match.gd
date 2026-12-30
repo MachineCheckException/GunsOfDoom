@@ -1,6 +1,7 @@
 extends "res://logic/match_variant.gd"
 ## One portable case and one delivery. The spectator snapshot is also the
 ## opponent's view. Movement packets must never become objective signals.
+const Orders = preload("res://logic/escape_orders.gd")
 const Plan = preload("res://logic/escape_plan.gd")
 const HOLD := 18 * HZ
 const REACH := 1.4
@@ -12,6 +13,8 @@ var team := -1
 var cargo := Vector3.ZERO
 var _ready_at := 0
 var _next_update := 0
+var _orders_due := 0
+var _last_stage := -1
 var _ray := PhysicsRayQueryParameters3D.new()
 
 func begin() -> void:
@@ -27,6 +30,7 @@ func begin() -> void:
 	_reset()
 
 func joined() -> void:
+	tactics = Orders.new(room, room.layout.arena)
 	for f in room.fighters.values():
 		status.points[f.slot] = 0
 
@@ -38,7 +42,7 @@ func for_side(side: int) -> Dictionary:
 	obj.marks[0] = cargo
 	if status.stage == Plan.TRANSIT:
 		obj.title = "ГРУЗ У НАС"
-		obj.detail = "A · насосная 6 с     B · галерея 3 с"
+		obj.detail = "A · насосная %d с     B · галерея %d с" % Plan.SECONDS
 	elif Plan.blocked(status.stage):
 		obj.detail = "Выбейте врага из круга"
 	else:
@@ -184,6 +188,7 @@ func _deliver(runner, exit_id: int) -> void:
 	if changed:
 		if Plan.site(status.stage) != exit_id:
 			_clear_pad()
+			room.noise(-1, point, 64.0)
 		status.stage = stage
 		status.total = Plan.SECONDS[exit_id] * HZ
 		# The public signal is fixed at the door, never on a hidden runner.
@@ -206,6 +211,14 @@ func _deliver(runner, exit_id: int) -> void:
 		cargo = runner.body.position
 		_next_update = room.tick + REFRESH
 		publish()
+
+func before() -> void:
+	if _last_stage == status.stage and room.tick < _orders_due:
+		return
+	_last_stage = status.stage
+	_orders_due = room.tick + HZ / 2
+	for side in 2:
+		(tactics as Orders).escape(side, for_side(side))
 
 func after() -> void:
 	if done:

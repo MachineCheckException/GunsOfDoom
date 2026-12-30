@@ -54,6 +54,7 @@ const CHARGE_FIVE := 32
 const TOURNAMENT := 33
 const MISSION := 34
 const ROYALE := 35
+const ESCAPE := 36
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -126,7 +127,9 @@ const CARDS := {
 	MISSION: {"title": "Второй контур", "summary": "The Spillway · вдвоём", "arena": 10,
 		"mode": TEAMS, "size": 2, "min": 2, "minutes": 0, "limit": 0, "weapon": 1},
 	ROYALE: {"title": "Королевская битва", "summary": "Full · 6–12 · одна жизнь", "arena": 0,
-		"mode": FFA, "size": 12, "bots": true, "minutes": 2, "limit": 0, "weapon": 5, "single_primary": true}
+		"mode": FFA, "size": 12, "bots": true, "minutes": 2, "limit": 0, "weapon": 5, "single_primary": true},
+	ESCAPE: {"title": "Побег с грузом", "summary": "Смена · 2×2 · вывезите кейс", "arena": 6,
+		"mode": TEAMS, "size": 2, "bots": true, "minutes": 5, "limit": 1, "weapon": 1}
 }
 
 static func presets() -> Array[int]:

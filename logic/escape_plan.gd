@@ -3,7 +3,7 @@ extends RefCounted
 enum { DEPOT, DROPPED, TRANSIT, EXTRACT_A, EXTRACT_B, BLOCK_A, BLOCK_B, OUT }
 const SITES := ["A", "B"]
 const NAMES := ["Насосная", "Галерея"]
-const SECONDS := [6, 3]
+const SECONDS := [8, 6]
 const RADIUS := 2.2
 
 static func site(stage: int) -> int:
