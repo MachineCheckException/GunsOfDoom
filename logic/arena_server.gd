@@ -27,12 +27,19 @@ func _ready() -> void:
 	add_child(teams)
 	party.name = "Friends"
 	add_child(party)
+	income.connect(_send_income)
+	teams.income.connect(_send_income)
+	party.income.connect(_send_income)
 	outgoing.connect(_broadcast_to.bind(fighters))
 	teams.outgoing.connect(_bundle.bind(_team_events, teams.fighters))
 	party.outgoing.connect(_bundle.bind(_party_events, party.members))
 	snapshot_ready.connect(_send_snapshot)
 	teams.snapshot_ready.connect(_send_snapshot.bind(_team_events, teams.fighters))
 	party.snapshot_ready.connect(_send_snapshot.bind(_party_events, party.members))
+
+func _send_income(id: int, reason: int, amount: int) -> void:
+	if _peer:
+		Wire.send(_peer, id, Wire.income(reason, amount))
 
 func listen(address: String, port: int) -> Error:
 	if not address.is_valid_ip_address() or port < 1 or port > 65535:
@@ -68,7 +75,7 @@ func _remove(id: int) -> void:
 		var f := fighters[id]
 		print("LEAVE slot=", f.slot, " score=", f.kills, "/", f.deaths)
 		f.body.queue_free()
-		fighters.erase(id)
+		_detach_fighter(f)
 
 func _drop(id: int) -> void:
 	_remove(id)

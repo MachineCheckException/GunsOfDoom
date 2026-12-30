@@ -154,7 +154,7 @@ func purchase(which: int, free := false) -> bool:
 	return true
 
 # Shield points absorb damage before health. Return only actual damage,
-# including the part spent on the shield, so overkill never earns credits.
+# including the shield, for the scoreboard and assist tracking.
 func take_hit(damage: int) -> int:
 	if hp <= 0 or damage <= 0:
 		return 0

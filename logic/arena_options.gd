@@ -5,6 +5,9 @@ const TOGGLE := ["OFF", "ON"]
 const LOOK := ["НИЗКАЯ", "ОБЫЧНАЯ", "ВЫСОКАЯ", "МАКС"]
 const SPEED := [0.72, 1.0, 1.35, 1.7]
 const ZOOM_SPEED := [0.50, 0.65, 0.80, 0.90, 1.0, 1.15, 1.30, 1.50]
+const STICKS_TAB := 4
+const MOVE_SPEED := [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5]
+const FIRE_SPEED := [0.2, 0.3, 0.4] + MOVE_SPEED
 const FRAME_LIMIT := [30, 45, 60, 90, 120, 144, 0]
 enum Quality { LOW, MEDIUM, HIGH }
 const QUALITY := ["LOW", "MEDIUM", "HIGH"]
@@ -16,12 +19,14 @@ const OPACITY := [0.4, 0.55, 0.7, 0.85, 1.0]
 # Each value is an index. A malformed entry cannot disable the other options.
 const CHOICES := {
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
+	"move_stick": MOVE_SPEED, "fire_stick": FIRE_SPEED,
 	"fps": FRAME_LIMIT, "quality": QUALITY, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
 	"sound": TOGGLE, "gun": LEVEL, "step": LEVEL, "effects": LEVEL,
 	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
 }
 const DEFAULTS := {
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
+	"move_stick": 5, "fire_stick": 4,
 	"fps": 2, "quality": Quality.MEDIUM, "scale": PRESET_SCALE[Quality.MEDIUM], "palette": 0, "fullscreen": 0, "opacity": 4,
 	"sound": 1, "gun": 5, "step": 5, "effects": 5,
 	"damage": 1, "threat": 1, "stats": 0, "dot": 0
@@ -92,7 +97,9 @@ func rows(tab: int) -> Array:
 		0: return ["restore", "touch" if mobile else "mouse", "ads", "invert"]
 		1: return ["damage", "threat", "dot", "stats"]
 		2: return ["fps", "quality", "palette", "opacity" if mobile else "fullscreen"]
-		_: return ["sound", "gun", "step", "effects"]
+		3: return ["sound", "gun", "step", "effects"]
+		STICKS_TAB: return ["move_stick", "fire_stick"] if mobile else []
+		_: return []
 
 func display(key: String) -> String:
 	var choice: Variant = CHOICES[key][values[key]]
@@ -133,6 +140,8 @@ func apply(game, key: String) -> void:
 	match key:
 		"restore": game.restore_aim = enabled
 		"touch": game.touch.set_look_index(value)
+		"move_stick": game.touch.move_sensitivity = MOVE_SPEED[value]
+		"fire_stick": game.touch.fire_sensitivity = FIRE_SPEED[value]
 		"mouse": game.sensitivity = _base_sensitivity * SPEED[value]
 		"ads": game.ads_sensitivity = ZOOM_SPEED[value]
 		"invert": game.invert_y = enabled

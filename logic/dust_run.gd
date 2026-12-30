@@ -58,7 +58,10 @@ var ads_sensitivity := 1.0
 var show_damage := true
 var show_direction := true
 var hit_time := 0
-var _headshot_ticks := 0
+var income_ticks := 0
+var income_reason := -1
+var income_amount := 0
+var frag_label := ""
 var _right_held := false
 var incoming := Vector2.ZERO
 var incoming_ticks := 0
@@ -117,6 +120,7 @@ func _ready() -> void:
 	add_child(trails)
 	arena.impact.connect(_hurt)
 	arena.receipt.connect(_receipt)
+	arena.income.connect(_income)
 	armory.name = "Armory"
 	armory.hide()
 	$Interface.add_child(armory)
@@ -250,6 +254,8 @@ func reset(next := Mode.PLAY) -> void:
 	ticks = 0
 	seconds = 0
 	note_time = 0
+	income_ticks = 0
+	frag_label = ""
 	rng.seed = 124679
 	sound.stop_all()
 	combat.reset()
@@ -518,6 +524,15 @@ func select_weapon(which: int) -> void:
 func _item_title(which: int) -> String:
 	return Ballistics.weapon_name(which) if Ballistics.valid_weapon(which) else Ballistics.item_name(which).to_lower()
 
+func _income(reason: int, amount: int) -> void:
+	# Presentation only. Inventory reconciliation is the sole source of
+	# money for purchases, even if a receipt beats its snapshot.
+	if not online:
+		return
+	income_amount = amount
+	income_reason = reason
+	income_ticks = 91
+
 func _receipt(item: int, granted: bool) -> void:
 	# Reliable replies are ordered. A rejected duplicate may arrive before
 	# the first inventory snapshot, but cannot undo the successful order.
@@ -550,7 +565,7 @@ func _clear_feedback() -> void:
 	hit_damage = 0
 	hit_shield = 0
 	hit_time = 0
-	_headshot_ticks = 0
+	frag_label = ""
 
 func open_friends() -> void:
 	if online or connecting:
@@ -819,6 +834,8 @@ func _clear_round() -> void:
 	team_scores.fill(0)
 	life = -1
 	respawn = 0
+	income_ticks = 0
+	frag_label = ""
 	kills = 0
 	deaths = 0
 	rival_kills = 0
@@ -894,8 +911,6 @@ func _snapshot(states: Array) -> void:
 			_steps.clear()
 			rival_kills = 0
 			toast("Соперник вышел", 125)
-	if not friends and not first and current.kills > kills and _headshot_ticks == 0:
-		toast("Противник убит    +1", 65)
 	kills = current.kills
 	deaths = current.deaths
 	combat.kills = kills
@@ -1058,12 +1073,13 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		hit_damage = amount
 		hit_shield = shield
 		hit_time = 32
-		if zone == HitZones.HEAD and lethal:
-			_headshot_ticks = 60
-			toast("В голову    +1", 75)
-		if lethal and friends:
-			var nick: String = PartyRules.by_slot(arena.room_state, victim).get("name", "")
-			toast(("В голову    " if zone == HitZones.HEAD else "Убит    ") + nick + "    +1", 75)
+		if lethal:
+			frag_label = "В голову" if zone == HitZones.HEAD else "Убийство"
+			if friends:
+				var nick: String = PartyRules.by_slot(arena.room_state, victim).get("name", "")
+				if not nick.is_empty():
+					frag_label += "    " + nick
+			toast(frag_label, 91)
 		combat.hits += 1
 		var target: Operator = avatars.get(victim, rival)
 		target.hit()
@@ -1095,7 +1111,7 @@ func step(cmd: Command, delta: float) -> void:
 	note_time = maxi(0, note_time - 1)
 	hit_time = maxi(0, hit_time - 1)
 	incoming_ticks = maxi(0, incoming_ticks - 1)
-	_headshot_ticks = maxi(0, _headshot_ticks - 1)
+	income_ticks = maxi(0, income_ticks - 1)
 	if _awaiting_weapon and ticks >= _buy_deadline:
 		_awaiting_weapon = 0
 		toast("Сервер не подтвердил покупку", 90)

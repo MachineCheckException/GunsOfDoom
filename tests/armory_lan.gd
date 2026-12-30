@@ -1,6 +1,6 @@
 extends SceneTree
-## Two complete clients on loopback. No grants: all money in this test
-## comes from confirmed hits on the other client. Optional GPU captures.
+## Two complete clients on loopback. All spending comes from server-confirmed
+## kills and respawns, including the first rifle after losing a duel.
 const Host = preload("res://logic/arena_server.gd")
 const Run = preload("res://logic/dust_run.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
@@ -90,6 +90,8 @@ func _starter(body: Runner, balance: int) -> bool:
 func _buy(item: int, before: int, after: int, shield := 0) -> void:
 	var equipped := a.runner.weapon
 	var old_shield := a.runner.armor
+	var other_balance := b.runner.credits
+	var other_life := b.life
 	_tap(a.touch.armory.get_center())
 	_check(a.mode == Run.Mode.ARMORY and a.armory.credits == before and a.armory.armor == old_shield, "shop opened at authoritative balance")
 	await _step(3)
@@ -106,7 +108,9 @@ func _buy(item: int, before: int, after: int, shield := 0) -> void:
 	else:
 		equipped = item
 		_check(a.runner.has_weapon(item) and auth.has_weapon(item) and a.runner.armor == old_shield, "purchased weapon keeps shield")
-	_check(a.runner.weapon == equipped and b.rival.weapon == equipped and auth.weapon == equipped and b.runner.credits == 0, "equipped weapon %d replicated" % item)
+	if b.life != other_life:
+		other_balance = Ballistics.respawn_credits(other_balance)
+	_check(a.runner.weapon == equipped and b.rival.weapon == equipped and auth.weapon == equipped and b.runner.credits == other_balance, "equipped weapon %d replicated" % item)
 	await _capture("equipped_%d" % item)
 
 func _earn_pike() -> void:
@@ -132,12 +136,18 @@ func _earn_pike() -> void:
 				await _step(20, a)
 			remaining -= damage
 			_check(b.runner.hp == remaining and a.hit_zone == Hit.HEAD and a.hit_damage == damage and a.hit_time > 0, "DART head feedback at %d HP" % remaining)
-			var wallet := n * 150 + 100 - remaining + (50 if remaining == 0 else 0)
-			_check(a.runner.credits == wallet and auth.credits == wallet, "actual damage and kill reward")
+			var wallet := (n + int(remaining == 0)) * Ballistics.KILL_REWARD
+			_check(a.runner.credits == wallet and auth.credits == wallet, "only the lethal shot pays")
 			if n == 0 and remaining == 83:
 				await _capture("headshot")
 		_check(a.note.begins_with("В голову") and a.kills == n + 1, "DART head kill")
+		_check(a.income_reason == Ballistics.Income.KILL and a.income_amount == 150 and a.income_ticks > 0,
+			"private kill receipt")
+		if not n:
+			await _capture("kill")
 		await _step(181)
+		_check(b.runner.credits == 150 + 75 * n and b.income_ticks > 0 and b.income_reason == Ballistics.Income.RESPAWN
+			and b.income_amount == (150 if n == 0 else 75), "single respawn payment and HUD amount")
 	await _stage()
 	_check(a.runner.ammo() == 11 and auth.ammo() == 11, "no magazine reset on opponent respawn")
 
@@ -196,6 +206,7 @@ func _viper() -> void:
 	_check(b.runner.hp == 90 and a.hit_zone == Hit.LEGS and a.hit_damage == 10, "SMG leg hit")
 	await _step(11, a, 1.12)
 	_check(b.runner.hp == 76 and a.hit_zone == Hit.BODY and a.hit_damage == 14, "SMG chest hit")
+	_check(a.runner.credits == 0, "body and leg hits do not fund purchases")
 	await _step(32)
 	# Empty the SMG into the sky, then continue holding through the reload.
 	var fired := a.combat.shots
@@ -208,6 +219,7 @@ func _viper() -> void:
 func _shield_and_death() -> void:
 	var auth := host.fighters[a.arena._peer.get_unique_id()].body
 	var life := a.life
+	var before := b.runner.credits
 	a.runner.yaw = -PI * 0.5 + 0.25
 	a.runner.pitch = -0.07
 	_tap(a.touch.aim_button)
@@ -215,26 +227,30 @@ func _shield_and_death() -> void:
 	await _step(20, b)
 	_check(a.incoming_ticks > 0 and a.incoming.is_equal_approx(Vector2.UP), "incoming fire points to shooter")
 	_check(a.runner.hp == 100 and a.runner.armor == 33 and auth.armor == 33 and a.hud._vitals.z == 33, "shield absorbs first hit")
-	_check(b.runner.credits == 17 and b.hit_shield == Host.Wire.SHIELD_HIT and b.hud._hit_shield == Host.Wire.SHIELD_HIT, "shield hit marker and reward")
+	_check(b.runner.credits == before and b.hit_shield == Host.Wire.SHIELD_HIT and b.hud._hit_shield == Host.Wire.SHIELD_HIT, "shield hit marker without money")
 	await _capture("threat")
 	await _step(20, b)
-	_check(a.runner.hp == 100 and a.runner.armor == 16 and b.runner.credits == 34, "shield absorbs second hit")
+	_check(a.runner.hp == 100 and a.runner.armor == 16 and b.runner.credits == before, "shield absorbs second hit")
 	await _step(20, b)
 	_check(a.runner.hp == 99 and a.runner.armor == 0 and auth.armor == 0 and a.note == "Щит пробит", "break spills one point into HP")
-	_check(b.runner.credits == 51 and b.hit_shield == Host.Wire.SHIELD_BROKEN and b.hud._hit_shield == Host.Wire.SHIELD_BROKEN, "shield break marker and reward")
+	_check(b.runner.credits == before and b.hit_shield == Host.Wire.SHIELD_BROKEN and b.hud._hit_shield == Host.Wire.SHIELD_BROKEN, "shield break marker without money")
 	for i in 6:
 		await _step(20, b)
-	_check(a.runner.hp == 0 and b.runner.credits == 200 and b.hit_damage == 14, "reward capped at 50 shield + 100 HP + kill")
-	_check(_starter(a.runner, 24) and _starter(auth, 24), "death strips purchases immediately and preserves wallet")
+	_check(a.runner.hp == 0 and b.runner.credits == before + 150 and b.hit_damage == 14, "shielded victim pays one kill")
+	_check(_starter(a.runner, 0) and _starter(auth, 0), "death strips purchases, stipend awaits next life")
 	_check(a.runner.aim_blend == 0.0 and not a.touch.aim_requested(), "death clears the lens and touch latch")
 	await _capture("defeat")
 	await _step(181)
-	_check(a.life != life and a.runner.hp == 100 and _starter(a.runner, 24) and _starter(auth, 24), "respawn keeps wallet and DART only")
+	_check(a.life != life and a.runner.hp == 100 and _starter(a.runner, 150) and _starter(auth, 150), "losing all gear leaves enough to buy PULSE")
+	_check(a.income_reason == Ballistics.Income.RESPAWN and a.income_amount == 150 and a.income_ticks > 0, "respawn receipt")
+	await _capture("respawn")
 	_tap(a.touch.armory.get_center())
-	_check(a.mode == Run.Mode.ARMORY and a.armory.owned_mask == 16 and a.armory.armor == 0 and a.armory.credits == 24, "shop after death")
+	_check(a.mode == Run.Mode.ARMORY and a.armory.owned_mask == 16 and a.armory.armor == 0 and a.armory.credits == 150, "shop after death")
 	_tap((a.armory.size * 0.5).round() + a.armory.weapon_button(3).get_center())
 	_check(a.mode == Run.Mode.ARMORY and a._awaiting_weapon == 0, "unaffordable VIPER is disabled")
 	a.navigate_back()
+	await _buy(1, 150, 0)
+	_check(a.runner.weapon == 1 and a.runner.ammo() == 30, "repurchase after a lost duel")
 
 func _rivet() -> void:
 	var auth := host.fighters[a.arena._peer.get_unique_id()].body
@@ -247,8 +263,8 @@ func _rivet() -> void:
 	_tap(a.touch.aim_button)
 	await _step(22)
 	await _step(14, a, 1.12)
-	_check(a.runner.ammo() == 99 and auth.ammo() == 99 and b.runner.hp == 82 and a.runner.credits == 68,
-		"RIVET torso hit, debit and damage reward")
+	_check(a.runner.ammo() == 99 and auth.ammo() == 99 and b.runner.hp == 82 and a.runner.credits == 50,
+		"RIVET torso hit does not pay")
 	_tap(a.touch.reload_button)
 	await _step(112)
 	_check(a.runner.reload_ticks > 0 and b.rival._reload_ticks > 0 and auth.reload_ticks > 0 and a.waiting_for_aim(),
@@ -284,8 +300,11 @@ func _rivet() -> void:
 	_check(a.runner.ammo() == 100 and auth.ammo() == 100 and b.runner.hp == 82, "no extra rounds during reload")
 	for i in 6:
 		await _step(20, b)
-	_check(_starter(a.runner, 68) and _starter(auth, 68) and a.runner.spin == 0 and auth.spin == 0,
+	_check(_starter(a.runner, 50) and _starter(auth, 50) and a.runner.spin == 0 and auth.spin == 0,
 		"RIVET and spin lost on death, unspent credits retained")
+	await _step(180)
+	_check(_starter(a.runner, 150) and _starter(auth, 150) and a.income_amount == 100,
+		"50 retained plus exactly 100 for the next rifle")
 
 func _run() -> void:
 	_world().add_child(host)

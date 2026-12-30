@@ -154,15 +154,17 @@ func _ffa() -> void:
 	_shot(a, c)
 	_shot(a, c)
 	_shot(b, c)
+	_check(a.body.credits == 400 and b.body.credits == 400, "no reward for shield and HP damage alone")
 	_shot(b, c)
 	var table := room.state()
 	_check(c.body.hp == 0 and c.deaths == 1 and b.kills == 1 and room.scores == [0, 0], "actual lethal hit between same-side wire slots")
 	_check(Rules.player(table, 1).damage == 18 and Rules.player(table, 2).damage == 12, "effective shield plus HP only")
 	_check(Rules.player(table, 1).assists == 1 and Rules.player(table, 2).assists == 0, "one assist despite multiple hits")
+	_check(a.body.credits == 475 and b.body.credits == 550 and c.body.credits == 325, "assist and kill exactly once before respawn")
 	var old_life := c.life
 	var previous := c.last_spawn
 	_step(176)
-	_check(c.life > old_life and c.last_spawn != previous and c.body.credits == 325 and c.body.armor == 0, "spawn changed and wallet retained")
+	_check(c.life > old_life and c.last_spawn != previous and c.body.credits == 400 and c.body.armor == 0, "respawn retains credits and adds 75")
 	_check(not room.buy(c, Wire.buy(old_life, Guns.LIGHT_SHIELD)), "previous life rejected")
 	b.kills = 9
 	c.body.hp = 1
@@ -188,6 +190,7 @@ func _ffa() -> void:
 	var c2 := room.fighters[12]
 	_check(room.round_id == 2 and c2.slot == c.slot and c2.life > c.life, "stable slots and fresh lives for rematch")
 	_check(c2.body.credits == 400 and c2.body.owned_mask == Guns.STARTER_MASK and Rules.player(room.state(), 1).damage == 0, "new round starts clean")
+	_check(room.fighters[10].body.credits == 400 and room.fighters[10].assists == 0, "rematch drops earned credits and assists")
 	_check(c2.body.position.distance_to(room.fighters[10].body.position) >= 42, "separated duel spawns")
 	room.depart(10)
 	result = room.state()
@@ -311,7 +314,7 @@ func _migrate_countdown() -> void:
 		if target.body.hp == 0:
 			break
 	_check(target.deaths == 1 and shooter.kills == 1 and Rules.player(room.state(), 2).damage == 100, "compact input to lethal hit")
-	_check(room.scores == [0, 0] and shooter.body.credits == 100 + Guns.KILL_REWARD, "duel wallet and score")
+	_check(room.scores == [0, 0] and shooter.body.credits == Guns.KILL_REWARD, "duel wallet and score")
 	room.depart(11)
 	_check(room.state().winner == target.slot, "last connected contender wins even while respawning")
 	_reset()
@@ -321,13 +324,21 @@ func _bot_round(size: int) -> void:
 	for slot in room._brains.size():
 		room._brains[slot]._pilot._rng.seed = 100 + slot
 	room.admit(10, "Host")
-	_ok(10, "config", _rules(Rules.TEAMS, size, true, 5, 10, 150))
+	_ok(10, "config", _rules(Rules.TEAMS, size, true, 5, 10, 0))
 	_start(10)
-	# Run the real team AI on the map with an idle human. No staged hits.
+	# Run real bots from a pistol start. They need to earn the first
+	# purchase from a kill, assists or the respawn allowance.
 	var before := events
+	var armed := false
 	while room.phase == Rules.LIVE and room.tick - room.start_tick < 300 * 70:
 		_step()
+		if not armed:
+			for fighter: Party.Fighter in room.fighters.values():
+				if fighter.bot and fighter.body.has_weapon(1):
+					armed = true
+					break
 	var result := room.state()
+	_check(armed, "bots earned an upgrade from a pistol start")
 	_check(result.phase == Rules.RESULTS and result.reason == Rules.LIMIT, "bot combat reaches frag target")
 	_check(maxi(result.red, result.yellow) >= 10 and result.players.size() == 2 * size, "bot scoreboard")
 	_check(events - before <= 1 + floori((room.tick - room.start_tick) / Wire.HZ), "damage never floods room updates")

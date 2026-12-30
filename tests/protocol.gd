@@ -345,11 +345,33 @@ func _meter() -> void:
 	meter.snapshot(146, 4029)
 	_check(meter.read(0).correction_cm == 0 and meter.incoming == 0, "measurement reset")
 
+func _payments() -> void:
+	var link := preload("res://logic/arena_link.gd").new()
+	root.add_child(link)
+	var got: Array[Vector2i] = []
+	link.income.connect(func(reason, amount): got.append(Vector2i(reason, amount)))
+	var packet := Wire.income(Guns.Income.KILL, 150)
+	link._receive(packet)
+	_check(got.is_empty(), "no income notification before admission")
+	link._slot = 0
+	for data in [packet.slice(0, 2), packet + PackedByteArray([0]), Wire.income(255, 75),
+			Wire.income(Guns.Income.ASSIST, 76), Wire.income(Guns.Income.RESPAWN, 151),
+			Wire.income(Guns.Income.KILL, 0), Wire.income(Guns.Income.KILL, 151)]:
+		link._receive(data)
+	_check(got.is_empty(), "invalid income notifications rejected")
+	link._receive(packet)
+	link._receive(Wire.income(Guns.Income.ASSIST, 75))
+	link._receive(Wire.income(Guns.Income.RESPAWN, 112))
+	_check(got == [Vector2i(Guns.Income.KILL, 150), Vector2i(Guns.Income.ASSIST, 75),
+		Vector2i(Guns.Income.RESPAWN, 112)], "private income notifications")
+	link.queue_free()
+
 func _run() -> void:
 	_check(Engine.physics_ticks_per_second == Wire.HZ, "engine and protocol clock must agree")
 	_check(Wire.hello()[5] == 9 and Wire.hello(1)[5] == 9 and Wire.options()[5] == 9, "negotiated revision")
 	_frames()
 	_events()
+	_payments()
 	_inputs()
 	_meter()
 	if not failed:

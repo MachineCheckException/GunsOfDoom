@@ -62,12 +62,14 @@ func release(id: int) -> void:
 		scores.fill(0)
 
 func _replace(f: Fighter, new_id: int) -> void:
-	fighters.erase(f.id)
+	_detach_fighter(f)
 	f.id = new_id
 	f.bot = new_id < 0
 	f.aim_enabled = false
 	f.kills = 0
 	f.deaths = 0
+	f.damage = 0
+	f.assists = 0
 	f.body.reset_inventory()
 	fighters[new_id] = f
 	_spawn(f)

@@ -1,0 +1,255 @@
+extends SceneTree
+## Touch events use the same command path as the arena. No network or OS input.
+const Run = preload("res://logic/dust_run.gd")
+const Pad = preload("res://logic/touch_panel.gd")
+const HZ := 70
+var game: Run
+var pad: Pad
+var photos := ""
+var failures := 0
+var draws := 0
+
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if "--touch" not in args:
+		printerr("FAIL use -- --touch --mute")
+		quit(1)
+		return
+	if "--photos" in args:
+		photos = ProjectSettings.globalize_path(args[args.find("--photos") + 1])
+		DirAccess.make_dir_recursive_absolute(photos)
+	_test.call_deferred()
+
+func _check(ok: bool, message: String) -> void:
+	if not ok:
+		printerr("FAIL fire stick: ", message)
+		failures += 1
+
+func _touch(id: int, pos: Vector2, down := true, canceled := false) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = id
+	event.position = pos
+	event.pressed = down
+	event.canceled = canceled
+	game._input(event)
+
+func _drag(id: int, pos: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = id
+	event.position = pos
+	game._input(event)
+
+func _capture(label: String) -> void:
+	await process_frame
+	await RenderingServer.frame_post_draw
+	var frame := root.get_texture().get_image()
+	_check(frame.save_png(photos.path_join("fire_" + label + ".png")) == OK, "capture " + label)
+
+func _pictures() -> void:
+	await _capture("rest")
+	_touch(1, pad.fire)
+	await _capture("center")
+	_drag(1, pad.fire + Vector2(21, -16))
+	await _capture("diagonal")
+	_drag(1, pad.fire + Vector2.LEFT * 40)
+	await _capture("left")
+	_touch(1, pad.fire, false)
+	pad.release_all()
+
+func _idle(message: String) -> void:
+	var cmd := game.take_command()
+	_check(not cmd.shoot and cmd.move == Vector2.ZERO and cmd.look == Vector2.ZERO, message)
+
+func _angles() -> void:
+	var at := pad.fire
+	_touch(0, at)
+	_touch(0, at, false)
+	var tap := game.take_command()
+	_check(tap.shoot and tap.look == Vector2.ZERO, "quick tap missed or turned")
+	_idle("tap repeated")
+	_touch(0, at)
+	_drag(0, at + Vector2.LEFT * 30)
+	_touch(0, at, false, true)
+	_idle("canceled tap fired")
+	var full := deg_to_rad(108.0) / HZ
+	for dir: Vector2 in [Vector2.ZERO, Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		var origin := at + dir * 31
+		_touch(0, origin)
+		var held := game.take_command()
+		_check(held.shoot and held.look == Vector2.ZERO, "rim press turned " + str(dir))
+		_drag(0, origin + Vector2(1.5, -1.5))
+		_check(game.take_command().look == Vector2.ZERO, "diagonal jitter")
+		_drag(0, origin + Vector2.RIGHT * 26)
+		var angle := 0.0
+		var steady := true
+		# A single drag followed by a full second with no further events.
+		for tick in HZ:
+			var cmd := game.take_command()
+			angle += cmd.look.x
+			steady = steady and cmd.shoot and cmd.move == Vector2.ZERO and cmd.look.is_equal_approx(Vector2.RIGHT * full)
+		_check(steady and absf(rad_to_deg(angle) - 108.0) < 0.001, "held yaw from " + str(dir))
+		_drag(0, origin + Vector2.UP * 200)
+		_check(game.take_command().look.is_equal_approx(Vector2.DOWN * full * 0.77), "vertical cap")
+		_drag(0, origin + Vector2(-60, 80))
+		_check(game.take_command().look.is_equal_approx(Vector2(-0.6, -0.8 * 0.77) * full), "diagonal cap")
+		_drag(0, origin)
+		held = game.take_command()
+		_check(held.look == Vector2.ZERO and held.shoot, "return to neutral")
+		_drag(0, origin + Vector2.LEFT * 40)
+		_touch(0, origin, false)
+		_idle("release retained steering")
+
+func _sensitivity() -> void:
+	_touch(0, pad.fire)
+	var previous := 0.0
+	for d in range(3, 27):
+		_drag(0, pad.fire + Vector2.RIGHT * d)
+		var speed := rad_to_deg(game.take_command().look.x) * HZ
+		_check(speed > previous and speed <= 108.001, "response at " + str(d))
+		if d == 5:
+			_check(speed < 5.0, "fine aim too fast")
+		if d == 14:
+			_check(speed > 20.0 and speed < 45.0, "mid travel")
+		previous = speed
+	for factor in [0.2, 0.6, 1.0, 1.5]:
+		pad.fire_sensitivity = factor
+		var speed := rad_to_deg(game.take_command().look.x) * HZ
+		_check(absf(speed - 180.0 * factor) < 0.001, "fire sensitivity " + str(factor))
+	pad.fire_sensitivity = 0.6
+	_touch(0, pad.fire, false)
+	previous = 0.0
+	for factor in [0.5, 1.0, 1.5]:
+		pad.move_sensitivity = factor
+		var at := pad.stick_home
+		_touch(1, at)
+		_drag(1, at + Vector2.UP * 3)
+		_check(game.take_command().move == Vector2.ZERO, "movement dead zone")
+		_drag(1, at + Vector2.UP * 15)
+		var strength := game.take_command().move.x
+		_check(strength > previous, "move sensitivity " + str(factor))
+		if factor == 1.0:
+			_check(is_equal_approx(strength, 12.0 / 25.0), "changed default movement")
+		previous = strength
+		_drag(1, at + Vector2.UP * 38)
+		var sprint := game.take_command()
+		_check(sprint.sprint and sprint.move == Vector2.RIGHT, "full run " + str(factor))
+		_drag(1, at + Vector2(80, -60))
+		_check(game.take_command().move.is_equal_approx(Vector2(0.6, 0.8)), "uncapped diagonal move")
+		_touch(1, at, false)
+	pad.move_sensitivity = 1.0
+
+func _fingers() -> void:
+	_touch(1, pad.stick_home + Vector2.UP * 32)
+	_touch(2, pad.fire)
+	_drag(2, pad.fire + Vector2(16, -12))
+	var held := game.take_command()
+	_check(held.shoot and held.move.x == 1.0 and held.look.x > 0 and held.look.y > 0, "run and aim")
+	_touch(3, pad.fire)
+	_drag(3, pad.jump)
+	_touch(3, pad.jump, false)
+	_check(game.take_command().look == held.look, "second fire finger took over view")
+	_touch(3, pad.center)
+	_drag(3, pad.center + Vector2(-10, 0))
+	var both := game.take_command()
+	_check(both.look.is_equal_approx(held.look + Vector2(-0.105, 0)), "swipe and stick did not add")
+	pad.set_look_index(3)
+	_check(game.take_command().look == held.look, "swipe persisted or changed fire sensitivity")
+	_touch(3, pad.center, false)
+	pad.set_look_index(1)
+	_touch(4, pad.aim_button)
+	game.invert_y = true
+	game.ads_sensitivity = 0.65
+	game.runner.aim_blend = 1.0
+	var ads := game.take_command()
+	var expected := held.look * Vector2(1, -1) * 0.65 / game.runner.magnification()
+	_check(ads.aim and ads.shoot and ads.look.is_equal_approx(expected), "ADS gain or inversion")
+	game.invert_y = false
+	game.ads_sensitivity = 1.0
+	game.runner.clear_aim()
+	_touch(2, pad.fire, false, true)
+	var after := game.take_command()
+	_check(not after.shoot and after.look == Vector2.ZERO and after.move.x == 1.0 and after.aim,
+			"cancel leaked steering or dropped unrelated fingers")
+	pad.release_all()
+
+func _interruptions() -> void:
+	var old := pad.fire
+	_touch(1, old)
+	_drag(1, pad.jump)
+	_touch(2, pad.pause)
+	_check(game.mode == Run.Mode.PAUSE, "pause")
+	game.change_mode(Run.Mode.PLAY)
+	_drag(1, pad.jump)
+	_idle("pause kept a finger")
+	_touch(1, old)
+	_drag(1, pad.jump)
+	pad.begin_layout_edit()
+	_touch(2, old)
+	_idle("editor retained fire")
+	var moved := Vector2(72, 96)
+	pad.touch_layout.move("fire", moved)
+	pad.sync_controls()
+	_check(pad.end_layout_edit(true) and pad.fire == moved, "fire placement")
+	_touch(0, old)
+	_touch(0, old, false)
+	_idle("old button after relocation")
+	_touch(1, moved + Vector2.LEFT * 30)
+	_drag(1, pad.aim_button)
+	var cmd := game.take_command()
+	_check(cmd.shoot and not cmd.aim and cmd.look.x > 0 and cmd.move == Vector2.ZERO, "left-hand stick")
+	pad.layout_controls()
+	_idle("resize retained steering")
+	pad.begin_layout_edit()
+	pad.touch_layout.toggle("fire")
+	pad.end_layout_edit(true)
+	_touch(1, moved)
+	_check(not game.take_command().shoot, "hidden button fired")
+	pad.release_all()
+
+func _cache() -> void:
+	pad.draw.connect(func(): draws += 1)
+	_touch(1, pad.fire)
+	await process_frame
+	await process_frame
+	_check(draws == 1, "press did not highlight")
+	draws = 0
+	_drag(1, pad.fire + Vector2.LEFT * 2)
+	game.take_command()
+	await process_frame
+	_check(draws == 0, "dead zone redrew")
+	_drag(1, pad.fire + Vector2.RIGHT * 40)
+	await process_frame
+	await process_frame
+	_check(draws == 1, "changed direction not drawn")
+	draws = 0
+	for tick in 8:
+		_drag(1, pad.fire + Vector2.RIGHT * (40 + tick))
+		_check(game.take_command().look.x > 0, "stationary aim")
+		await process_frame
+	_check(draws == 0, "saturated stick redrew")
+	_touch(1, pad.fire, false)
+	await process_frame
+	await process_frame
+	_check(draws == 1, "release did not reset drawing")
+
+func _test() -> void:
+	game = load("res://scenes/dust_run.tscn").instantiate()
+	game.automated = true
+	root.add_child(game)
+	game.reset()
+	pad = game.touch
+	_check(Engine.physics_ticks_per_second == HZ, "simulation frequency")
+	_check(pad.move_sensitivity == 1.0 and pad.fire_sensitivity == 0.6, "stick defaults")
+	if not photos.is_empty():
+		await _pictures()
+	pad.set_anchors_preset(Control.PRESET_TOP_LEFT, true)
+	for size: Vector2 in [Vector2(585, 270), Vector2(480, 360), Vector2(480, 270)]:
+		pad.size = size
+		pad.layout_controls()
+		_angles()
+	_sensitivity()
+	_fingers()
+	await _cache()
+	_interruptions()
+	print("PASS" if failures == 0 else "FAIL", " fire stick, 108 deg/s, three layouts, edge starts, ADS, movement, editing and cache")
+	quit(1 if failures else 0)

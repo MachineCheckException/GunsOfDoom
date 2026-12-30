@@ -35,11 +35,15 @@ const RAMP_STEP := 6
 const RAMP_MAX := 36
 const STARTER_MASK := 1 << (PISTOL - 1)
 const ALL_WEAPONS := (1 << WEAPON_COUNT) - 1
-const KILL_REWARD := 50
+enum Income { KILL, ASSIST, RESPAWN }
+const KILL_REWARD := 150
+const ASSIST_REWARD := 75
+const RESPAWN_REWARD := 75
 const MAX_CREDITS := (1 << 22) - 1
 # IDs are shared by the authoritative match, input, HUD and the two rigs.
 const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET"]
 const PRICES := [150, 100, 200, 350, 0, 400, 75, 125]
+const RESPAWN_MIN: int = PRICES[0] # PULSE
 # Zoom is optical magnification, relative to the 65-degree hip camera.
 # Settle time, movement and accuracy all use the same weapon index.
 const SCOPE_IN := 0.80
@@ -173,6 +177,9 @@ static func weapon_name(weapon: int) -> String:
 
 static func price(weapon: int) -> int:
 	return PRICES[weapon - 1]
+
+static func respawn_credits(balance: int) -> int:
+	return mini(MAX_CREDITS, maxi(RESPAWN_MIN, balance + RESPAWN_REWARD))
 
 static func reload_duration(weapon: int) -> int:
 	return RELOAD_TICKS[weapon - 1]

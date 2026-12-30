@@ -15,16 +15,6 @@ var _seconds := 0
 var _winner := -1
 var _reason := Rules.NONE
 var _results: Array[Dictionary] = []
-var _damage := PackedInt32Array()
-var _assists := PackedInt32Array()
-# A bit per contributor for each victim's current life, including slot 59.
-var _contributors := PackedInt64Array()
-
-func _ready() -> void:
-	super._ready()
-	_damage.resize(Wire.TEAM_SLOTS)
-	_assists.resize(Wire.TEAM_SLOTS)
-	_contributors.resize(Wire.TEAM_SLOTS)
 
 func admit(peer: int, nickname: String) -> int:
 	if phase != Rules.LOBBY or peer <= 0 or members.has(peer) or members.size() >= Rules.capacity(rules):
@@ -196,17 +186,10 @@ func _depart_live(peer: int, member: Dictionary) -> void:
 		_finish(Rules.LEFT, victor)
 		_results.append(departed)
 		return
-	# A replacement bot must neither inherit the old owner's contributions
-	# nor earn assists for damage dealt to the old owner before it spawned.
-	_damage[f.slot] = 0
-	_assists[f.slot] = 0
-	var keep := ~(1 << f.slot)
-	for i in _contributors.size():
-		_contributors[i] &= keep
 	if rules.bots:
 		_replace(f, -1 - f.slot)
 	else:
-		fighters.erase(peer)
+		_detach_fighter(f)
 		f.body.queue_free()
 		_invalidate_contacts()
 
@@ -219,9 +202,6 @@ func _clear_fighters() -> void:
 func _reset_round() -> void:
 	_clear_fighters()
 	_results.clear()
-	_damage.fill(0)
-	_assists.fill(0)
-	_contributors.fill(0)
 	scores.fill(0)
 	_winner = -1
 	_reason = Rules.NONE
@@ -320,7 +300,6 @@ func _leader() -> int:
 	return leader
 
 func _spawn(f: Fighter) -> void:
-	_contributors[f.slot] = 0
 	if rules.mode == Rules.TEAMS:
 		super._spawn(f)
 		return
@@ -362,25 +341,10 @@ func _ffa_spawn(f: Fighter) -> int:
 			choice = i
 	return choice
 
-func _record_damage(attacker: Fighter, victim: Fighter, amount: int) -> void:
-	_damage[attacker.slot] += amount
-	_contributors[victim.slot] |= 1 << attacker.slot
-
-func _die(victim: Fighter, attacker: Fighter) -> void:
-	super._die(victim, attacker)
-	var helpers := _contributors[victim.slot]
-	_contributors[victim.slot] = 0
-	if attacker:
-		helpers &= ~(1 << attacker.slot)
-		for slot in Wire.TEAM_SLOTS:
-			if helpers & (1 << slot):
-				_assists[slot] += 1
-
 func _row(member: Dictionary, f: Fighter) -> Dictionary:
-	var slot: int = member.slot
-	return {"id": member.id, "name": member.name, "slot": slot, "ready": member.ready,
+	return {"id": member.id, "name": member.name, "slot": member.slot, "ready": member.ready,
 			"left": false, "kills": f.kills if f else 0, "deaths": f.deaths if f else 0,
-			"damage": _damage[slot], "assists": _assists[slot]}
+			"damage": f.damage if f else 0, "assists": f.assists if f else 0}
 
 func _rows() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []

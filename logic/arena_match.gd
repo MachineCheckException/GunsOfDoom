@@ -3,6 +3,7 @@ extends Node3D
 ## input validation, ballistics, hit volumes and respawn timers.
 signal outgoing(data: PackedByteArray, reliable: bool)
 signal snapshot_ready(server_tick: int, fighters: Array, team_scores: Array[int])
+signal income(peer_id: int, reason: int, amount: int)
 const HitZones = preload("res://logic/hit_zones.gd")
 const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
@@ -53,6 +54,11 @@ class Fighter:
 	var body: Runner
 	var kills := 0
 	var deaths := 0
+	var damage := 0
+	var assists := 0
+	# One bit for each attacker who dealt real damage during this life.
+	var contributors := 0
+	var respawn_bonus := false
 	var life := 0
 	var life_start := 0
 	var respawn := 0.0
@@ -106,6 +112,16 @@ func _create_fighter(id: int, slot := -1) -> Fighter:
 	_spawn(f)
 	return f
 
+func _detach_fighter(f: Fighter) -> void:
+	# A respawn keeps credit for helping against other targets. A change
+	# of owner must remove it before the same slot can be reused.
+	fighters.erase(f.id)
+	f.respawn_bonus = false
+	f.contributors = 0
+	var keep := ~(1 << f.slot)
+	for other: Fighter in fighters.values():
+		other.contributors &= keep
+
 func _other(f: Fighter) -> Fighter:
 	for other: Fighter in fighters.values():
 		if other != f:
@@ -123,6 +139,7 @@ func _spawn(f: Fighter) -> void:
 
 func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
 	f.last_spawn = index
+	f.contributors = 0
 	f.body.lose_loadout()
 	f.body.reset(position_at)
 	f.body.yaw = yaw
@@ -142,6 +159,9 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 	f.history.clear()
 	f.queue.clear()
 	f.held_aim = false
+	if f.respawn_bonus:
+		f.respawn_bonus = false
+		_reward(f, Ballistics.Income.RESPAWN)
 	print("SPAWN slot=", f.slot, " life=", f.life, " point=", index, " position=", f.body.position)
 
 # Reliable requests contain no client-supplied prices or balance. The current
@@ -274,10 +294,34 @@ func _snapshot(active: Array) -> void:
 func _broadcast(data: PackedByteArray, reliable := true) -> void:
 	outgoing.emit(data, reliable)
 
-func _record_damage(_attacker: Fighter, _victim: Fighter, _amount: int) -> void:
-	pass
+func _record_damage(attacker: Fighter, victim: Fighter, amount: int) -> void:
+	if amount > 0:
+		attacker.damage += amount
+		victim.contributors |= 1 << attacker.slot
+
+func _reward(f: Fighter, reason: int) -> void:
+	var before := f.body.credits
+	match reason:
+		Ballistics.Income.KILL:
+			f.body.credits = mini(Ballistics.MAX_CREDITS, before + Ballistics.KILL_REWARD)
+		Ballistics.Income.ASSIST:
+			f.body.credits = mini(Ballistics.MAX_CREDITS, before + Ballistics.ASSIST_REWARD)
+		Ballistics.Income.RESPAWN:
+			f.body.credits = Ballistics.respawn_credits(before)
+	if f.body.credits > before and not f.bot and f.id > 0:
+		income.emit(f.id, reason, f.body.credits - before)
 
 func _die(victim: Fighter, attacker: Fighter) -> void:
+	# take_hit already reduced HP to zero. The respawn timer marks a death
+	# we have processed, including a fall without a credited attacker.
+	if victim.respawn > 0 or fighters.get(victim.id) != victim:
+		return
+	if attacker and (attacker == victim or fighters.get(attacker.id) != attacker \
+			or (attacker.team >= 0 and attacker.team == victim.team)):
+		return
+	var helpers := victim.contributors
+	victim.contributors = 0
+	victim.respawn_bonus = attacker != null
 	victim.body.hp = 0
 	victim.body.lose_loadout()
 	victim.held_aim = false
@@ -287,8 +331,17 @@ func _die(victim: Fighter, attacker: Fighter) -> void:
 	victim.queue.clear()
 	if attacker:
 		attacker.kills += 1
+		_reward(attacker, Ballistics.Income.KILL)
 		if attacker.team >= 0:
 			scores[attacker.team] += 1
+		helpers &= ~(1 << attacker.slot)
+		if helpers:
+			# Dead contributors still belong to the match. Count and pay
+			# each assist together so a capped wallet cannot affect rank.
+			for helper: Fighter in fighters.values():
+				if helpers & (1 << helper.slot):
+					helper.assists += 1
+					_reward(helper, Ballistics.Income.ASSIST)
 	print("KILL attacker=", attacker.slot if attacker else -1, " victim=", victim.slot, " life=", victim.life)
 
 func _fire(f: Fighter, active: Array) -> void:
@@ -350,7 +403,6 @@ func _fire(f: Fighter, active: Array) -> void:
 		if armor_before > 0:
 			shield = Wire.SHIELD_HIT if enemy.body.armor > 0 else Wire.SHIELD_BROKEN
 		var lethal := enemy.body.hp == 0
-		body.credits = mini(Ballistics.MAX_CREDITS, body.credits + amount + (Ballistics.KILL_REWARD if lethal else 0))
 		_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, totals.max_axis_index(), lethal, shield))
 		if lethal:
 			_die(enemy, f)

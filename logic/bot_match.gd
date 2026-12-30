@@ -9,10 +9,15 @@ var _ready_tick := 0
 
 func start() -> void:
 	tick = 1
+	income.connect(_notify_player)
 	_create_fighter(1)
 	_create_fighter(2).bot = true
 	packet.emit(Wire.welcome(0))
 	packet.emit(Wire.state(tick, fighters.values()))
+
+func _notify_player(id: int, reason: int, amount: int) -> void:
+	if id == 1:
+		packet.emit(Wire.income(reason, amount))
 
 func _spawn_index(f: Fighter, opponent: Runner) -> int:
 	if f.life == 0:

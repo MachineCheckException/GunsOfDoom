@@ -178,17 +178,17 @@ func _run() -> void:
 	# and the twelfth must be lethal without paying for overkill.
 	for burst in 11:
 		if burst == 10:
-			_check(a.runner.hp == 1 and b.combat.hits == 11, "premature pistol kill")
+			_check(a.runner.hp == 1 and b.combat.hits == 11 and b.runner.credits == 0, "no credits before pistol kill")
 		await _fire(b, a, 4)
 		await _advance(22)
 	await _advance(12)
 	_check(a.runner.hp == 0 and a.respawn > 1.0, "automatic respawn countdown")
 	_check(a.deaths == 1 and b.kills == 1 and a.rival_kills == 1, "score")
-	_check(b.combat.hits == 12 and b.runner.ammo() == 18 and b.runner.credits == 150, "DART hits and rewards")
+	_check(b.combat.hits == 12 and b.runner.ammo() == 18 and b.runner.credits == 150, "DART kill reward")
 	_check(not a.hands or not a.hands.visible, "weapon visible after death")
 	await _snap("death")
 	await _advance(195)
-	_check(a.runner.hp == 100 and a.life != old_life and a.deaths == 1, "new life")
+	_check(a.runner.hp == 100 and a.life != old_life and a.deaths == 1 and a.runner.credits == 150, "new life and buy money")
 	_check(a.runner.weapon == 5 and a.runner.owned_mask == 16 and a.runner.ammo() == 30,
 		"pistol-only respawn")
 	_check(a.runner.position.distance_to(old_pos) > 9.0, "same spawn")

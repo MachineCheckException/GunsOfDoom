@@ -53,6 +53,7 @@ run_check --headless --fixed-fps 70 --script res://tests/ballistics.gd
 run_check --headless --fixed-fps 70 --script res://tests/weapon_balance.gd
 run_check --headless --fixed-fps 70 --script res://tests/hit_zones.gd
 run_check --headless --fixed-fps 70 --script res://tests/loadout.gd
+run_check --headless --fixed-fps 70 --script res://tests/economy.gd
 run_check --headless --fixed-fps 70 --script res://tests/weapon_models.gd
 run_check --headless --fixed-fps 70 --script res://tests/aim_models.gd
 run_check --headless --fixed-fps 70 --script res://tests/aim_touch.gd -- --touch --mute
@@ -64,6 +65,7 @@ run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touc
 run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute --rivet
 run_check --headless --fixed-fps 70 --script res://tests/effects.gd
 run_check --headless --fixed-fps 70 --script res://tests/touch.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/fire_stick.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/shooting.gd -- --touch --mute
@@ -106,7 +108,7 @@ if [ "${1:-}" = "--photos" ]; then
         --script res://tests/dust.gd -- --photos "$PWD/build/frames"
     run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
         --script res://tests/touch.gd -- --touch --mute --photos "$PWD/build/frames"
-    for test in client shooting bot team_ui team_client hud_perf settings party_client; do
+    for test in client shooting bot team_ui team_client hud_perf settings party_client fire_stick; do
         run_check --audio-driver Dummy --resolution 1170x540 --disable-vsync --fixed-fps 70 \
             --script "res://tests/$test.gd" -- --touch --mute --photos "$PWD/build/frames"
     done

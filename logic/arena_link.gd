@@ -21,6 +21,7 @@ signal snapshot(players: Array)
 signal shot(slot: int, origin: Vector3, end: Vector3, weapon: int)
 signal volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int)
 signal receipt(item: int, granted: bool)
+signal income(reason: int, amount: int)
 signal hurt(victim: int, attacker: int, amount: int, source: Vector3)
 signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool, shield: int)
 
@@ -225,7 +226,7 @@ func _receive(data: PackedByteArray) -> void:
 			_room_packet(data)
 			return
 		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.SHOT,
-				Wire.Kind.HURT, Wire.Kind.EVENTS, Wire.Kind.RECEIPT]:
+				Wire.Kind.HURT, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
 	if data[0] == Wire.Kind.EVENTS:
 		if _slot >= 0 and (_team >= 0 or _member):
@@ -291,6 +292,9 @@ func _dispatch(data: PackedByteArray) -> void:
 					var start := Wire.vector(data, 3)
 					shot.emit(data[1], start, ends[0], data[2])
 					volley.emit(data[1], start, ends, data[2])
+		Wire.Kind.INCOME:
+			if _slot >= 0 and Wire.valid_income(data):
+				income.emit(data[1], data[2])
 		Wire.Kind.RECEIPT:
 			if _slot >= 0 and data.size() == 7 and data.decode_u32(1) == _life \
 					and Wire.Ballistics.valid_item(data[5]) and data[6] <= 1:

@@ -122,6 +122,11 @@ func _run() -> void:
 	var main: Game = current_scene
 	var controls: Pad = main.touch
 	_check(main.mode == Game.Mode.PLAY, "start campaign")
+	var prefs := Game.Options.new()
+	prefs.read("", true)
+	prefs.change(main, "move_stick", 0)
+	prefs.change(main, "fire_stick", 8)
+	_check(is_equal_approx(controls.move_sensitivity, 0.5) and is_equal_approx(controls.fire_sensitivity, 1.0), "campaign uses both stick sensitivities")
 	_tap(controls.jump)
 	_check(main.take_command().interact, "campaign use button")
 	await _capture("mission")

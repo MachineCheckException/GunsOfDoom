@@ -7,6 +7,7 @@ const Rules = preload("res://logic/party_rules.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Frame = preload("res://logic/net_frame.gd")
 const Command = preload("res://logic/controls.gd")
+const Guns = Wire.Ballistics
 const PORT := 31970
 const HOST := "127.0.0.1"
 var server := Server.new()
@@ -23,6 +24,7 @@ class Phone extends Link:
 	var paid := false
 	var last_round := 0
 	var early := false
+	var payments: Array[Vector2i] = []
 
 	func _ready() -> void:
 		super._ready()
@@ -31,6 +33,7 @@ class Phone extends Link:
 		volley.connect(func(_who, _start, _ends, _weapon): shots += 1)
 		hurt.connect(func(_vic, _att, _value, _pos): hits += 1)
 		receipt.connect(func(_item, ok): paid = ok)
+		income.connect(func(reason, value): payments.append(Vector2i(reason, value)))
 		snapshot.connect(func(states):
 			roster = states
 			frames += 1
@@ -65,6 +68,48 @@ func _stage(client: Phone, z: float, yaw: float) -> Server.Fighter:
 	f.body.yaw = yaw
 	f.body.pitch = -0.06
 	return f
+
+func _payouts(a: Phone, b: Phone, c: Phone, duel: Phone) -> void:
+	# All three wallets must start over. Spend the victim's entire budget.
+	var killer := _stage(a, -25, -PI * 0.5)
+	var victim := _stage(b, -33, PI * 0.5)
+	var helper := _stage(c, -41, PI * 0.5)
+	_check(a.payments == [Vector2i(Guns.Income.KILL, 150)] and b.payments.is_empty() and c.payments.is_empty(),
+		"winning kill has exactly one recipient")
+	a.payments.clear()
+	_check(b.buy_weapon(Guns.RIVET), "spend starting money")
+	await _wait()
+	_check(b.paid and victim.body.credits == 0 and helper.body.credits == 400 and killer.body.credits == 400,
+		"rematch uses configured wallet")
+	var fire := Command.new()
+	fire.shoot = true
+	for tick in 22:
+		await physics_frame
+		c.submit(fire, helper.body)
+	await _wait()
+	_check(victim.body.hp == 82 and helper.body.credits == 400 and c.payments.is_empty(), "two hits, no payment")
+	for tick in 210:
+		await physics_frame
+		if victim.body.hp <= 0:
+			break
+		a.submit(fire, killer.body)
+	await _wait(76)
+	_check(killer.body.credits == 550 and helper.body.credits == 475 and victim.body.credits == 0, "kill and assist only")
+	_check(a.payments == [Vector2i(Guns.Income.KILL, 150)] and c.payments == [Vector2i(Guns.Income.ASSIST, 75)]
+		and b.payments.is_empty() and duel.payments.is_empty(), "no cross-player or cross-room notifications")
+	for p: Phone in [a, b, c]:
+		var line := Rules.player(p.room_state, c._member)
+		_check(line.assists == 1 and line.damage == 18, "scoreboard and credited assistant agree")
+		for actor: Dictionary in p.roster:
+			if actor.slot == helper.slot:
+				_check(actor.credits == 475, "authoritative assist wallet")
+	await _wait(115)
+	_check(victim.body.hp == 100 and victim.body.credits == 150 and b.payments == [Vector2i(Guns.Income.RESPAWN, 150)],
+		"first respawn buys a rifle")
+	_check(b.buy_weapon(1), "buy with respawn money")
+	await _wait()
+	_check(victim.body.has_weapon(1) and not victim.body.has_weapon(Guns.RIVET) and victim.body.credits == 0,
+		"old weapon gone, new one paid exactly once")
 
 func _run() -> void:
 	root.add_child(server)
@@ -150,6 +195,7 @@ func _run() -> void:
 	a.room_action("again")
 	await _wait(240)
 	_check(c.last_round == 2 and a._life > last and a.roster[0].kills == 0 and not a.early, "clean second match")
+	await _payouts(a, b, c, duel)
 	a.leave()
 	await _wait()
 	_check(b.room_state.host == b._member and c.roster.size() == 2 and b.phase() == Rules.LIVE, "host migrated")
@@ -184,5 +230,5 @@ func _run() -> void:
 	await _wait()
 	_check(server._packed.is_empty() and server.fighters.is_empty() and server.teams.fighters.is_empty(), "peer cleanup")
 	if not failures:
-		print("PASS: ENet three-way FFA, room isolation, rejection, winning shot, rematch, host migration, bot fill, timeout")
+		print("PASS: ENet three-way FFA, kill, assist, respawn purchase, private receipts, room isolation, rematch, host migration, bot fill, timeout")
 	quit(int(failures > 0))

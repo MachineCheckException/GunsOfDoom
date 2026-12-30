@@ -6,6 +6,9 @@ const Command = preload("res://logic/controls.gd")
 const TouchLayout = preload("res://logic/touch_layout.gd")
 const Mode = Session.Mode
 const STICK_RANGE := 28.0
+const FIRE_RANGE := 26.0
+const FIRE_DEAD_ZONE := 2.5
+const PITCH_SCALE := 0.77
 const AIM_SPEEDS := [0.72, 1.0, 1.35, 1.7]
 const AIM_NAMES := ["медленный", "обычный", "быстрый", "макс."]
 const TOUCH_SETTINGS := "user://touch_controls.cfg"
@@ -14,6 +17,8 @@ const TAP_SLOP := 7.0
 const TAP_MSEC := 320
 @onready var game: Session = $"../.."
 @onready var dust := game as Run
+var move_sensitivity := 1.0
+var fire_sensitivity := 0.6
 var stick_home := Vector2.ZERO
 var fire := Vector2.ZERO
 var jump := Vector2.ZERO
@@ -36,6 +41,8 @@ var _stick := Vector2.ZERO
 var _look_delta := Vector2.ZERO
 var _look_id := -1
 var _fire_id := -1
+var _fire_origin := Vector2.ZERO
+var _fire_axis := Vector2.ZERO
 var _scope_id := -1
 var _scope_latched := false
 var _scope_drag := false
@@ -137,6 +144,7 @@ func release_all() -> void:
 	_last.clear()
 	_stick_id = -1
 	_fire_id = -1
+	_fire_axis = Vector2.ZERO
 	_look_id = -1
 	_scope_id = -1
 	_scope_latched = false
@@ -225,8 +233,13 @@ func _begin(id: int, pos: Vector2) -> void:
 		_scope_drag = false
 		_scope_start = Time.get_ticks_msec()
 		_scope_origin = pos
-	elif touch_layout.hit("fire", pos) and _fire_id == -1:
+	elif touch_layout.hit("fire", pos):
+		if _fire_id >= 0:
+			return
 		_fire_id = id
+		# A tap anywhere on the button starts neutral, including its rim.
+		_fire_origin = pos
+		_fire_axis = Vector2.ZERO
 		_trigger = true
 	elif touch_layout.hit("jump", pos):
 		_jump = true
@@ -248,10 +261,17 @@ func _begin(id: int, pos: Vector2) -> void:
 	if id != _look_id:
 		queue_redraw()
 
+func _axis(offset: Vector2, dead_zone: float, travel: float) -> Vector2:
+	var distance := offset.length()
+	if distance <= dead_zone:
+		return Vector2.ZERO
+	return offset / distance * minf(1.0, (distance - dead_zone) / (travel - dead_zone))
+
 func _move_stick(pos: Vector2) -> void:
-	var distance := pos - _stick_origin
-	var strength := clampf((distance.length() - 3.0) / (STICK_RANGE - 3.0), 0.0, 1.0)
-	_stick = distance.normalized() * strength
+	# Full travel spans 38..18 units. Even the slowest setting reaches
+	# full sprint at the visible rim, with the original 28 at 100%.
+	var travel := STICK_RANGE + 20.0 * (1.0 - clampf(move_sensitivity, 0.5, 1.5))
+	_stick = _axis(pos - _stick_origin, 3.0, travel)
 
 func _drag(id: int, pos: Vector2) -> void:
 	if not _last.has(id):
@@ -261,7 +281,12 @@ func _drag(id: int, pos: Vector2) -> void:
 		_move_stick(pos)
 		if before != _stick:
 			queue_redraw()
-	elif id == _look_id or id == _fire_id or id == _scope_id:
+	elif id == _fire_id:
+		var axis := _axis(pos - _fire_origin, FIRE_DEAD_ZONE, FIRE_RANGE)
+		if not axis.is_equal_approx(_fire_axis):
+			_fire_axis = axis
+			queue_redraw()
+	elif id == _look_id or id == _scope_id:
 		if id == _scope_id and not _scope_drag:
 			# Reject jitter on a tap, then allow even subpixel adjustments once
 			# held. Remember the last position to avoid a jump at the cutoff.
@@ -275,7 +300,7 @@ func _drag(id: int, pos: Vector2) -> void:
 		# Positions are in logical viewport units, so a swipe over the same
 		# fraction of the display turns equally on different screen densities.
 		var delta := (pos - _last[id]) * 270.0 / size.y
-		_look_delta += Vector2(delta.x, -delta.y * 0.77) * 0.0105 * AIM_SPEEDS[_aim_index]
+		_look_delta += Vector2(delta.x, -delta.y * PITCH_SCALE) * 0.0105 * AIM_SPEEDS[_aim_index]
 	_last[id] = pos
 
 func _finish(id: int, pos: Vector2, canceled: bool) -> void:
@@ -299,6 +324,9 @@ func _finish(id: int, pos: Vector2, canceled: bool) -> void:
 		_look_id = -1
 	if id == _fire_id:
 		_fire_id = -1
+		_fire_axis = Vector2.ZERO
+		if canceled:
+			_trigger = false
 		queue_redraw()
 
 func sample(cmd: Command) -> void:
@@ -306,6 +334,12 @@ func sample(cmd: Command) -> void:
 		cmd.move = Vector2(-_stick.y, _stick.x)
 		cmd.sprint = _stick.length() >= 0.84
 	cmd.look += _look_delta
+	if _fire_id >= 0 and not _fire_axis.is_zero_approx():
+		# Displacement controls angular velocity. Integrate exactly once per
+		# simulation tick, independent of OS drag frequency and swipe speed.
+		var gain := lerpf(0.25, 1.0, _fire_axis.length())
+		var turn := PI * fire_sensitivity * gain / Engine.physics_ticks_per_second
+		cmd.look += Vector2(_fire_axis.x, -_fire_axis.y * PITCH_SCALE) * turn
 	if dust:
 		cmd.aim = aim_requested() and dust.runner.reload_ticks <= 0
 	cmd.shoot = cmd.shoot or _trigger or _fire_id >= 0
@@ -521,17 +555,26 @@ func _disc(at: Vector2, radius: float, down := false, primary := false) -> Color
 	return COAL if down else (ORANGE if primary else CHALK)
 
 func _trigger_icon() -> void:
-	var color := _disc(fire, 26, _fire_id >= 0 or _trigger, true)
+	# Keep the entire indicator in the editor's reserved 32-unit radius,
+	# even when the finger travels across other controls.
+	var engaged := _fire_id >= 0 or _trigger
+	var thumb := fire + _fire_axis * 13.0
+	var color := COAL if engaged else ORANGE
+	_disc(fire, FIRE_RANGE, false, true)
+	if not _fire_axis.is_zero_approx():
+		var angle := _fire_axis.angle()
+		draw_arc(fire, FIRE_RANGE, angle - 0.43, angle + 0.43, 16, ORANGE, 2.7, true)
+	draw_circle(thumb, 14.5, ORANGE if engaged else Color(ORANGE, 0.12), true, -1.0, true)
 	# A tilted round, visually different from the sight's four fine ticks.
 	var path := PackedVector2Array([Vector2(-4, 7), Vector2(-4, -3), Vector2(-3, -5),
 		Vector2(-3, -8), Vector2(-1.6, -11), Vector2(0, -13), Vector2(1.6,-11),
 		Vector2(3, -8), Vector2(3, -5), Vector2(4, -3), Vector2(4, 7)])
 	for i in path.size():
-		path[i] = fire + path[i].rotated(PI / 4.0)
+		path[i] = thumb + path[i].rotated(PI / 4.0) * 0.88
 	draw_colored_polygon(path, color)
 	for i in 2:
-		var base := fire + Vector2(-1, 1) * (6.6 + i * 2.2)
-		draw_line(base - Vector2(3, 3), base + Vector2(3, 3), color, 1.6, true)
+		var base := thumb + Vector2(-1, 1) * (5.8 + i * 1.9)
+		draw_line(base - Vector2(2.6, 2.6), base + Vector2(2.6, 2.6), color, 1.45, true)
 
 func _scope_icon() -> void:
 	var color := _disc(aim_button, 18, _aiming())

@@ -229,8 +229,8 @@ func _draw() -> void:
 	if free_roam:
 		caption(0, 110, "Всё бесплатно.   Любое оружие можно испробовать сразу.", 11, LIGHT, MID)
 	else:
-		caption(-edge, 111, "1 очко за единицу урона, ещё %d за убийство" % Ballistics.KILL_REWARD, 10, LIGHT)
-		caption(edge, 111, "После смерти останутся очки и пистолет", 10, CHALK, RIGHT)
+		caption(-edge, 111, "Убийство  +%d      Помощь  +%d" % [Ballistics.KILL_REWARD, Ballistics.ASSIST_REWARD], 11, CHALK, LEFT, true)
+		caption(edge, 111, "Возрождение  +%d     Баланс от %d" % [Ballistics.RESPAWN_REWARD, Ballistics.RESPAWN_MIN], 11, LIGHT, RIGHT)
 
 func _item(which: int) -> void:
 	var box := weapon_button(which)

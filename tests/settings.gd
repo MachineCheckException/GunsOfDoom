@@ -26,7 +26,8 @@ func _capture(id: String) -> void:
 	if photos.is_empty():
 		return
 	await process_frame
-	await RenderingServer.frame_post_draw
+	# Hidden windows may not receive a display refresh on macOS.
+	RenderingServer.force_draw(false)
 	var file := photos.path_join("settings_" + id + ".png")
 	_check(root.get_texture().get_image().save_png(file) == OK, "save " + id)
 
@@ -115,6 +116,101 @@ func _graphics() -> void:
 	_choose(SettingsPanel.RESET)
 	_check(prefs.values.quality == expected and prefs.values.scale == Options.PRESET_SCALE[expected], "reset graphics")
 
+func _stick_layout() -> void:
+	var view := Control.new()
+	view.hide()
+	root.add_child(view)
+	var panel := SettingsPanel.new()
+	view.add_child(panel)
+	panel.begin(run)
+	panel._activate(Options.STICKS_TAB)
+	var ids := range(panel._tabs.size()) + [panel.EDIT, panel.RESET, panel.DONE]
+	for base in [panel.STICK_DOWN, panel.ROW, panel.STICK_UP]:
+		ids.append_array([base, base + 1])
+	for size: Vector2 in [Vector2(480, 270), Vector2(585, 270), Vector2(600, 270), Vector2(480, 360)]:
+		view.size = size
+		var bounds := Rect2(-panel._origin(), size)
+		var boxes: Array[Rect2] = []
+		for id: int in ids:
+			var box := panel.rect(id)
+			_check(bounds.encloses(box) and box.size.x >= 32 and box.size.y >= 32, "stick target %d %s" % [id, size])
+			_check(panel._target(box.get_center()) == id and panel._target(box.end - Vector2.ONE) == id, "stick hit test")
+			for previous in boxes:
+				_check(not previous.intersects(box), "overlapping stick targets")
+			boxes.append(box)
+			if id < panel._tabs.size():
+				_check(panel.measure(panel._tabs[id], 13, true) < box.size.x - 6, "tab text fits")
+	view.free()
+
+func _sticks() -> void:
+	var prefs := run.options
+	if not run.mobile:
+		_key(KEY_5)
+		_check(menu.page == 3 and not menu.rect(Options.STICKS_TAB).has_area(), "desktop has no sticks tab")
+		_key(KEY_TAB)
+		_check(menu.page == 0 and prefs.rows(Options.STICKS_TAB).is_empty(), "desktop cycles four tabs")
+		_key(KEY_4)
+		return
+	_choose(Options.STICKS_TAB)
+	_check(menu.page == Options.STICKS_TAB and prefs.rows(menu.page) == ["move_stick", "fire_stick"], "touch sticks tab")
+	_check(prefs.display("move_stick") == "100%" and prefs.display("fire_stick") == "60%", "stick defaults")
+	await _capture("sticks")
+	_stick_layout()
+	var look: int = prefs.values.touch
+	var ads: int = prefs.values.ads
+	prefs.change(run, "touch", 2)
+	prefs.change(run, "ads", 1)
+	for row in 2:
+		var key := menu._key(row)
+		var span := 10 if row == 0 else 13
+		var track := menu.rect(menu.ROW + row)
+		var low := menu._origin() + Vector2(track.position.x + menu.STICK_INSET, track.get_center().y)
+		var high := low + Vector2(track.size.x - menu.STICK_INSET * 2, 0)
+		for i in span + 1:
+			_tap(low.lerp(high, float(i) / span))
+			var percent := 150 - 10 * (span - i)
+			var speed: float = run.touch.move_sensitivity if row == 0 else run.touch.fire_sensitivity
+			_check(prefs.display(key) == "%d%%" % percent and is_equal_approx(speed, percent / 100.0), "stick step %s %d" % [key, i])
+		_choose(menu.STICK_UP + row)
+		_check(prefs.values[key] == span, "no wrap at maximum")
+		_choose(menu.STICK_DOWN + row)
+		_check(prefs.values[key] == span - 1, "fine decrement")
+		_point(high, true)
+		_drag(low)
+		_point(high, true, false, 1)
+		_point(high, false, false, 1)
+		_check(menu._thumb == 0 and prefs.values[key] == span - 1, "drag previews, second pointer ignored")
+		_point(low, false, true)
+		_check(prefs.values[key] == span - 1 and menu._pressed == menu.NONE, "system canceled stick")
+		_point(high, true)
+		_drag(low + Vector2(0, 70 if row == 0 else -70))
+		_drag(low)
+		_point(low, false)
+		_check(prefs.values[key] == span - 1, "cross-row drag canceled")
+		_point(high, true)
+		_drag(low - Vector2(25, 0))
+		_point(low - Vector2(25, 0), false)
+		_choose(menu.STICK_DOWN + row)
+		_check(prefs.values[key] == 0, "overshoot clamps, no wrap at minimum")
+		_choose(menu.STICK_UP + row)
+		_check(prefs.values[key] == 1, "fine increment")
+	_key(KEY_5)
+	_key(KEY_DOWN)
+	_key(KEY_PLUS)
+	_key(KEY_DOWN)
+	_key(KEY_LEFT)
+	_check(prefs.values.fire_stick == 2 and prefs.values.move_stick == 0, "independent keyboard adjustments")
+	_choose(menu.RESET)
+	_check(prefs.values.move_stick == 0, "stick reset asks twice")
+	_choose(menu.RESET)
+	_check(run.touch.move_sensitivity == 1.0 and run.touch.fire_sensitivity == 0.6, "reset both sticks")
+	_check(run.touch.look_index() == 2 and run.ads_sensitivity == Options.ZOOM_SPEED[1], "stick adjustment independent from aim and look")
+	prefs.change(run, "touch", look)
+	prefs.change(run, "ads", ads)
+	_key(KEY_TAB)
+	_check(menu.page == 0, "mobile cycles five tabs")
+	_key(KEY_4)
+
 func _persistence() -> void:
 	var file := "user://arena-settings-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var prefs := Options.new()
@@ -124,16 +220,27 @@ func _persistence() -> void:
 	var copy := Options.new()
 	copy.read(file, run.mobile)
 	_check(copy.values.restore == 0 and copy.values.gun == 2, "fresh instance restores settings")
+	_check(copy.values.move_stick == 5 and copy.values.fire_stick == 4, "legacy file gets stick defaults")
+	_check(copy.change(run, "move_stick", 1) and copy.change(run, "fire_stick", 13), "save both sticks")
+	_check(not copy.change(run, "move_stick", 11) and not copy.change(run, "fire_stick", -1), "reject invalid stick changes")
+	prefs.read(file, run.mobile)
+	_check(prefs.values.move_stick == 1 and prefs.values.fire_stick == 13 and prefs.values.gun == 2 and prefs.values.restore == 0, "stick persistence preserves other choices")
+	prefs.apply(run, "move_stick")
+	prefs.apply(run, "fire_stick")
+	_check(run.touch.move_sensitivity == 0.6 and run.touch.fire_sensitivity == 1.5, "restored stick multipliers")
 	var cfg := ConfigFile.new()
 	_check(cfg.load(file) == OK, "read settings file")
 	cfg.set_value("arena", "gun", 99)
 	cfg.set_value("arena", "step", "oops")
 	cfg.set_value("arena", "ads", -5)
 	cfg.set_value("arena", "weapon", 4)
+	cfg.set_value("arena", "move_stick", 11)
+	cfg.set_value("arena", "fire_stick", "4")
 	_check(cfg.save(file) == OK, "write test settings")
 	copy.read(file, run.mobile)
 	_check(copy.values.gun == 5 and copy.values.step == 5 and copy.values.ads == 4 and copy.values.restore == 0, "bad choices reset independently")
 	_check(not copy.values.has("weapon"), "no local authority over gear")
+	_check(copy.values.move_stick == 5 and copy.values.fire_stick == 4, "malformed stick data resets independently")
 	for old in Options.SCALE.size():
 		cfg.set_value("arena", "scale", old)
 		_check(cfg.save(file) == OK, "legacy file")
@@ -199,6 +306,7 @@ func _start() -> void:
 	await _capture("audio")
 	_choose(SettingsPanel.ROW)
 	_check(run.sound.muted, "mute")
+	await _sticks()
 	_choose(SettingsPanel.EDIT)
 	_check(run.mode == Run.Mode.HUD_EDIT and run.editor.visible, "HUD editor from title")
 	await _capture("layout")

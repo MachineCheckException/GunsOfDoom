@@ -46,6 +46,7 @@ var _score_right := 0
 var _place_in_match := 1
 var _opponent := false
 var _notice := ""
+var _income := Vector2i.ZERO
 var _retry := false
 var _tenths := 0
 var _record := Vector2i()
@@ -192,8 +193,10 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 				_record = record
 				dirty = true
 	var notice := session.note if session.note_time > 0 else ""
+	var payment := Vector2i(session.income_reason, session.income_amount) if session.income_ticks > 0 else Vector2i.ZERO
 	var retry := not session.online and session.note_time > 110
-	if dirty or _notice != notice or _retry != retry:
+	if dirty or _notice != notice or _retry != retry or _income != payment:
+		_income = payment
 		_notice = notice
 		_retry = retry
 		if request_draw:
@@ -405,11 +408,22 @@ func _match_status() -> void:
 		_announce(43, "Подключение к серверу…", ORANGE)
 	elif session.online:
 		_scoreboard()
-		if session.runner.hp > 0:
-			if session.note_time > 0:
-				_announce(49, session.note)
-			elif not session.team_mode and not session.bot_mode and session.peers.size() < 2:
-				_announce(49, "Ждём соперника", ORANGE)
+		var alive := session.runner.hp > 0
+		var notice := _notice if alive else ""
+		if _income.y > 0 and (alive or _income.x == Ballistics.Income.ASSIST):
+			var label := "Убийство"
+			match _income.x:
+				Ballistics.Income.KILL:
+					if not notice.is_empty() and notice == session.frag_label:
+						label = notice
+						notice = ""
+				Ballistics.Income.ASSIST: label = "Помощь"
+				Ballistics.Income.RESPAWN: label = "На закупку"
+			_announce(49 if notice.is_empty() else 69, "%s    +%d очк." % [label, _income.y], ORANGE)
+		elif alive and notice.is_empty() and not session.team_mode and not session.bot_mode and session.peers.size() < 2:
+			_announce(49, "Ждём соперника", ORANGE)
+		if not notice.is_empty():
+			_announce(49, notice)
 	elif session.note_time > 0:
 		_announce(42, session.note, ORANGE)
 		if session.note_time > 110:
@@ -510,14 +524,17 @@ func _eliminated() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("140e0f6f"))
 	var x := roundf(size.x * 0.5)
 	var y := roundf(size.y * 0.5)
-	cut(Rect2(x - 106, y - 45, 212, 90), Color(COAL, 0.94), 11)
 	var recap := not session.defeat_detail.is_empty()
+	cut(Rect2(x - 112, y - 45, 224, 108 if recap else 90), Color(COAL, 0.94), 11)
 	caption(x, y - (28 if recap else 21), "Вы погибли", 19, CHALK, MID, true)
 	if recap:
 		caption(x, y - 9, session.defeat_detail, 11, LIGHT, MID)
 	var time := ("%.1f" % session.respawn).replace(".", ",")
 	caption(x, y + 9, "Возрождение через %s с" % time, 13, ORANGE, MID, true)
 	caption(x, y + 28, "Убийства   %d         Смерти   %d" % [session.kills, session.deaths], 10, LIGHT, MID)
+	if recap:
+		var balance := Ballistics.respawn_credits(session.runner.credits)
+		caption(x, y + 46, "После возрождения   %d очк." % balance, 12, CHALK, MID, true)
 
 func _pause() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))

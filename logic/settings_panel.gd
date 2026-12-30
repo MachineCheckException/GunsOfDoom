@@ -1,14 +1,16 @@
 extends "res://logic/arena_canvas.gd"
-## Four short pages fit the same 480 x 270 canvas as the rest of the game.
+## Short pages fit the same 480 x 270 canvas as the rest of the game.
 ## Presses commit on release, so a drag across a row cannot change a choice.
 signal closed
 signal edit_hud
 const Options = preload("res://logic/arena_options.gd")
 const TABS := ["Управление", "Интерфейс", "Графика", "Звук"]
+const MOBILE_TABS := TABS + ["Стики"]
 const LABELS := {
 	"restore": "Вернуть прицел после перезарядки",
 	"touch": "Чувствительность касаний", "mouse": "Чувствительность мыши",
 	"ads": "Чувствительность в прицеле", "invert": "Инверсия по вертикали",
+	"move_stick": "Стик движения", "fire_stick": "Стик огня",
 	"damage": "Показывать урон и место попадания", "threat": "Направление входящего урона",
 	"dot": "Цвет прицела", "stats": "Частота кадров и сеть",
 	"fps": "Лимит FPS", "quality": "Качество 3D",
@@ -26,8 +28,12 @@ const DONE := 8
 const RESET := 9
 const EDIT := 10
 const ROW := 12
+const STICK_DOWN := ROW + 4
+const STICK_UP := STICK_DOWN + 2
+const STICK_INSET := 10.0
 const PANEL := Vector2(448, 250)
 var page := 0
+var _tabs := TABS
 var _focus := 0
 var _id := NONE
 var _pressed := NONE
@@ -48,6 +54,9 @@ func _ready() -> void:
 func begin(game) -> void:
 	_game = game
 	_prefs = game.options
+	_tabs = MOBILE_TABS if game.mobile else TABS
+	if page >= _tabs.size():
+		page = 0
 	_focus = 0
 	_confirm = false
 	_cancel_touch()
@@ -61,6 +70,13 @@ func _origin() -> Vector2:
 	return ((size - PANEL) * 0.5).round()
 
 func rect(action: int) -> Rect2:
+	if page == Options.STICKS_TAB and action >= ROW:
+		var y := 96 + (action - ROW) % 2 * 70
+		if action == ROW or action == ROW + 1:
+			return Rect2(51, y, 346, 36)
+		if action >= STICK_DOWN and action < STICK_UP + 2:
+			return Rect2(11 if action < STICK_UP else 401, y, 36, 36)
+		return Rect2()
 	if action in [SCALE_DOWN, SCALE_UP, SLIDER]:
 		var row := rect(ROW + QUALITY_ROW)
 		if action == SLIDER:
@@ -72,18 +88,27 @@ func rect(action: int) -> Rect2:
 		return Rect2(200, 210, 123, 32)
 	if action == EDIT:
 		return Rect2(11, 210, 183, 32)
-	if action < TABS.size():
+	if action >= 0 and action < _tabs.size():
+		if _tabs.size() == MOBILE_TABS.size():
+			var step := 428.0 / _tabs.size()
+			return Rect2(11 + roundf(action * step), 33, roundf((action + 1) * step) - roundf(action * step) - 2, 32)
 		return Rect2(11 + action * 107, 34, 105, 30)
+	if action < ROW or action >= STICK_DOWN:
+		return Rect2()
 	return Rect2(11, 69 + (action - ROW) * 35, 426, 33)
 
 func _key(row: int) -> String:
 	return _prefs.rows(page)[row]
 
 func _target(pos: Vector2) -> int:
-	for tab in TABS.size():
+	for tab in _tabs.size():
 		if rect(tab).has_point(pos):
 			return tab
-	for row in 4:
+	for row in _prefs.rows(page).size():
+		if page == Options.STICKS_TAB:
+			for part: int in [STICK_DOWN, STICK_UP]:
+				if rect(part + row).has_point(pos):
+					return part + row
 		if rect(ROW + row).has_point(pos):
 			if _key(row) == "quality":
 				for part: int in [SCALE_DOWN, SCALE_UP, SLIDER]:
@@ -102,15 +127,26 @@ func _adjust(row: int, step: int) -> void:
 	var key := _key(row)
 	var count: int = Options.CHOICES[key].size()
 	var next: int = _prefs.values[key] + step
-	var index := clampi(next, 0, count - 1) if key == "quality" else wrapi(next, 0, count)
+	var bounded := key == "quality" or page == Options.STICKS_TAB
+	var index := clampi(next, 0, count - 1) if bounded else wrapi(next, 0, count)
 	if index == _prefs.values[key]:
 		return
 	_save_failed = not _prefs.change(_game, key, index)
 	queue_redraw()
 
-func _quality_at(x: float) -> float:
-	var track := rect(SLIDER)
-	return clampf((x - track.position.x - 28.0) / (track.size.x - 56.0), 0.0, 1.0) * 2.0
+func _slider(id: int) -> bool:
+	return id == SLIDER or (page == Options.STICKS_TAB and id in [ROW, ROW + 1])
+
+func _slider_at(id: int, x: float) -> float:
+	var track := rect(id)
+	var inset := 28.0 if id == SLIDER else STICK_INSET
+	var key := "quality" if id == SLIDER else _key(id - ROW)
+	var fraction := clampf((x - track.position.x - inset) / (track.size.x - inset * 2.0), 0.0, 1.0)
+	return fraction * (Options.CHOICES[key].size() - 1)
+
+func _drag_area(id: int) -> Rect2:
+	# A thumb can overshoot an end stop without pressing the adjacent button.
+	return rect(id) if id == SLIDER else rect(id).grow_individual(40, 5, 40, 5)
 
 func _scale_step(step: int) -> void:
 	_focus = QUALITY_ROW
@@ -124,12 +160,16 @@ func _activate(id: int, x := 400.0) -> void:
 		return
 	if id != RESET:
 		_confirm = false
-	if id < TABS.size():
+	if id < _tabs.size():
 		page = id
 		_focus = 0
-	elif id == SLIDER:
-		_focus = QUALITY_ROW
-		_save_failed = not _prefs.change(_game, "quality", roundi(_quality_at(x)))
+	elif _slider(id):
+		_focus = QUALITY_ROW if id == SLIDER else id - ROW
+		_save_failed = not _prefs.change(_game, _key(_focus), roundi(_slider_at(id, x)))
+	elif id >= STICK_UP:
+		_adjust(id - STICK_UP, 1)
+	elif id >= STICK_DOWN:
+		_adjust(id - STICK_DOWN, -1)
 	elif id == SCALE_DOWN or id == SCALE_UP:
 		_scale_step(-1 if id == SCALE_DOWN else 1)
 	elif id == DONE:
@@ -150,22 +190,25 @@ func _point(id: int, pos: Vector2, down: bool) -> void:
 		_id = id
 		_start = local
 		_pressed = _target(local)
-		if _pressed == SLIDER:
-			_thumb = _quality_at(local.x)
+		if _slider(_pressed):
+			_thumb = _slider_at(_pressed, local.x)
 		queue_redraw()
 	elif not down and _id == id:
 		var action := _pressed
 		_cancel_touch()
-		if action == _target(local) and (action == SLIDER or _start.distance_to(local) <= 24.0):
+		if _slider(action):
+			if _drag_area(action).has_point(local):
+				_activate(action, local.x)
+		elif action == _target(local) and _start.distance_to(local) <= 24.0:
 			_activate(action, local.x)
 
 func _drag(local: Vector2) -> void:
-	if _pressed == SLIDER and rect(SLIDER).has_point(local):
+	if _slider(_pressed) and _drag_area(_pressed).has_point(local):
 		# Preview only. Rebuilding distant actors while dragging would stall
 		# the input loop, and a canceled gesture must leave the file alone.
-		_thumb = _quality_at(local.x)
+		_thumb = _slider_at(_pressed, local.x)
 		queue_redraw()
-	elif _pressed == SLIDER or _start.distance_to(local) > 24.0:
+	elif _slider(_pressed) or _start.distance_to(local) > 24.0:
 		_cancel_touch()
 
 func handle(event: InputEvent) -> void:
@@ -190,21 +233,64 @@ func handle(event: InputEvent) -> void:
 		_cancel_touch()
 		match key:
 			KEY_ESCAPE, KEY_F1: closed.emit()
-			KEY_TAB: _activate(wrapi(page + (-1 if event.shift_pressed else 1), 0, 4))
-			KEY_1, KEY_2, KEY_3, KEY_4: _activate(key - KEY_1)
-			KEY_UP, KEY_W: _focus = wrapi(_focus - 1, 0, 4)
-			KEY_DOWN, KEY_S: _focus = wrapi(_focus + 1, 0, 4)
+			KEY_TAB: _activate(wrapi(page + (-1 if event.shift_pressed else 1), 0, _tabs.size()))
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+				if key - KEY_1 < _tabs.size():
+					_activate(key - KEY_1)
+			KEY_UP, KEY_W: _focus = wrapi(_focus - 1, 0, _prefs.rows(page).size())
+			KEY_DOWN, KEY_S: _focus = wrapi(_focus + 1, 0, _prefs.rows(page).size())
 			KEY_LEFT, KEY_A: _adjust(_focus, -1)
 			KEY_RIGHT, KEY_D, KEY_ENTER, KEY_KP_ENTER, KEY_SPACE: _adjust(_focus, 1)
 			KEY_MINUS, KEY_KP_SUBTRACT:
 				if _key(_focus) == "quality":
 					_scale_step(-1)
+				elif page == Options.STICKS_TAB:
+					_adjust(_focus, -1)
 			KEY_PLUS, KEY_EQUAL, KEY_KP_ADD:
 				if _key(_focus) == "quality":
 					_scale_step(1)
+				elif page == Options.STICKS_TAB:
+					_adjust(_focus, 1)
 			KEY_H: _activate(EDIT)
 			KEY_R: _activate(RESET)
 		queue_redraw()
+
+func _step_button(id: int, increase: bool, enabled: bool, inset: int) -> void:
+	var button := rect(id)
+	var c := button.get_center()
+	var ink := CHALK if enabled else Color(LIGHT, 0.32)
+	draw_rect(button.grow(-inset), PRESSED if _pressed == id and enabled else PLATE)
+	draw_rect(Rect2(c - Vector2(4.5, 0.8), Vector2(9, 1.6)), ink)
+	if increase:
+		draw_rect(Rect2(c - Vector2(0.8, 4.5), Vector2(1.6, 9)), ink)
+
+func _stick_slider(index: int) -> void:
+	var id := ROW + index
+	var key := _key(index)
+	var track := rect(id)
+	var moving := _pressed == id
+	var value: int = roundi(_thumb) if moving else _prefs.values[key]
+	var last: int = Options.CHOICES[key].size() - 1
+	var percent := roundi(Options.CHOICES[key][value] * 100.0)
+	var y := track.get_center().y
+	var hint := "Переход от ходьбы к бегу" if index == 0 else "Поворот камеры при стрельбе"
+	caption(18, y - 33, LABELS[key], 15, CHALK, LEFT, true)
+	caption(139, y - 33, hint, 12, LIGHT)
+	caption(430, y - 33, "%d%%" % percent, 16, ORANGE, RIGHT, true)
+	_step_button(STICK_DOWN + index, false, value > 0, 0)
+	_step_button(STICK_UP + index, true, value < last, 0)
+	var start := Vector2(track.position.x + STICK_INSET, y)
+	var step := Vector2((track.size.x - STICK_INSET * 2.0) / last, 0)
+	var thumb := start + step * value
+	draw_line(start, start + step * last, PRESSED, 2.5, true)
+	if value > 0:
+		draw_line(start, thumb, ORANGE, 2.5, true)
+	for i in last + 1:
+		draw_circle(start + step * i, 2.1, ORANGE if i <= value else LIGHT, true, -1, true)
+	draw_circle(thumb, 8, COAL, true, -1, true)
+	draw_circle(thumb, 6.5, CHALK if moving else ORANGE, true, -1, true)
+	if index == 0:
+		draw_line(Vector2(11, 138), Vector2(437, 138), DIVIDER, 0.5)
 
 func _quality_slider(box: Rect2) -> void:
 	var moving := _pressed == SLIDER
@@ -212,15 +298,8 @@ func _quality_slider(box: Rect2) -> void:
 	var preset := roundi(value)
 	var scale_index: int = Options.PRESET_SCALE[preset] if moving else _prefs.values.scale
 	var mid := box.get_center().y
-	for id: int in [SCALE_DOWN, SCALE_UP]:
-		var button := rect(id)
-		var c := button.get_center()
-		var enabled := scale_index > 0 if id == SCALE_DOWN else scale_index < Options.SCALE.size() - 1
-		var ink := CHALK if enabled else Color(LIGHT, 0.32)
-		draw_rect(button.grow(-3), PRESSED if _pressed == id else PLATE)
-		draw_rect(Rect2(c - Vector2(4.5, 0.8), Vector2(9, 1.6)), ink)
-		if id == SCALE_UP:
-			draw_rect(Rect2(c - Vector2(0.8, 4.5), Vector2(1.6, 9)), ink)
+	_step_button(SCALE_DOWN, false, scale_index > 0, 3)
+	_step_button(SCALE_UP, true, scale_index < Options.SCALE.size() - 1, 3)
 	var percent := roundi(Options.SCALE[scale_index] * 100.0)
 	caption(box.end.x - 243, mid - 5, "Масштаб", 9, LIGHT, MID)
 	caption(box.end.x - 243, mid + 6, "%d%%" % percent, 12, CHALK, MID, true)
@@ -276,16 +355,19 @@ func _draw() -> void:
 		caption(431, 17, "Бой продолжается", 11, ORANGE, RIGHT)
 	elif not _game.mobile:
 		caption(431, 17, "Tab   Вкладки        Esc   Назад", 10, LIGHT, RIGHT)
-	for tab in TABS.size():
+	for tab in _tabs.size():
 		var box := rect(tab)
 		var selected := page == tab
 		draw_rect(box, PRESSED if _pressed == tab else PLATE)
 		var ink := ORANGE if selected else LIGHT
-		caption(box.get_center().x, box.get_center().y - 0.5, TABS[tab], 13, ink, MID, true)
+		caption(box.get_center().x, box.get_center().y - 0.5, _tabs[tab], 13, ink, MID, true)
 		if selected:
 			draw_rect(Rect2(box.position.x, box.end.y - 2, box.size.x, 2), ORANGE)
-	for row in 4:
-		_choice(row)
+	for row in _prefs.rows(page).size():
+		if page == Options.STICKS_TAB:
+			_stick_slider(row)
+		else:
+			_choice(row)
 	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 13)
 	panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)
 	panel_button(rect(DONE), "Готово", true, _pressed == DONE)

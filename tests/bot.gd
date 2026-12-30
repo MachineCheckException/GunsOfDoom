@@ -94,10 +94,10 @@ func _run() -> void:
 	await _advance(3, true)
 	await _capture("shot")
 	await _advance(67, true) # Five shots by the end of the first second.
-	_check(opponent.hp == 15 and level.combat.hits == 5, "five pistol headshots")
+	_check(opponent.hp == 15 and level.combat.hits == 5 and level.runner.credits == 0 and level.income_ticks == 0, "five pistol headshots")
 	await _advance(17, true)
 	_check(level.kills == 1 and not level.rival.alive and level.runner.hp == 100, "player shot bot")
-	_check(level.combat.hits == 6 and level.runner.ammo() == 24 and level.runner.credits == 150,
+	_check(level.combat.hits == 6 and level.runner.ammo() == 24 and level.runner.credits == 150 and level.income_amount == 150,
 		"lethal headshot and reward")
 	await _advance(185)
 	_check(level.rival.alive and level.rival.life != old_life, "bot respawn")
@@ -127,6 +127,8 @@ func _run() -> void:
 	level.sound.stop_all()
 	await _advance(194)
 	_check(level.runner.hp == 100 and level.runner.position.distance_to(spawn) >= 10, "new position after death")
+	_check(level.runner.credits == 150 and level.income_ticks > 0 and level.income_reason == Run.Ballistics.Income.RESPAWN,
+		"bot match pays only the player for respawning")
 	_check(level.runner.weapon == 5 and level.runner.ammo() == 30 and level.runner.owned_mask == 16,
 		"pistol-only respawn")
 	level.leave_match()

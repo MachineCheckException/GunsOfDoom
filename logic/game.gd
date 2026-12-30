@@ -3,6 +3,7 @@ extends "res://logic/first_person.gd"
 const Station = preload("res://logic/station.gd")
 const Actor = preload("res://logic/actor.gd")
 const Mission = preload("res://logic/mission.gd")
+const Options = preload("res://logic/arena_options.gd")
 var actors: Array[Actor] = []
 var enemies := 0
 var mission := Mission.new()
@@ -18,6 +19,12 @@ func _ready() -> void:
 		if actor.enemy:
 			enemies += 1
 	configure()
+	if mobile:
+		var options := Options.new()
+		var local := not automated and DisplayServer.get_name() != "headless"
+		options.read(Options.FILE if local else "", true)
+		options.apply(self, "move_stick")
+		options.apply(self, "fire_stick")
 	reset()
 
 func return_to_title() -> void:

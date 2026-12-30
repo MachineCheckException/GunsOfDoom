@@ -6,7 +6,7 @@ const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 
 enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
-	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT }
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Revision 9 quick rooms stay compatible with 0.11. Friends negotiate a separate hello.
@@ -164,6 +164,20 @@ static func hurt(victim: int, attacker: int, amount: int, origin: Vector3, zone 
 
 static func valid_hurt(amount: int, flags: int) -> bool:
 	return amount > 0 and amount <= 100 + Ballistics.MAX_SHIELD and (flags & 3) < 3 and (flags >> 3) <= SHIELD_BROKEN
+
+# Only the recipient gets this optional notification. The balance is always
+# read from snapshots, so older revision 9 clients can ignore this message.
+static func income(reason: int, amount: int) -> PackedByteArray:
+	return PackedByteArray([Kind.INCOME, reason, amount])
+
+static func valid_income(data: PackedByteArray) -> bool:
+	if data.size() != 3 or data[0] != Kind.INCOME or data[2] == 0:
+		return false
+	match data[1]:
+		Ballistics.Income.KILL: return data[2] <= Ballistics.KILL_REWARD
+		Ballistics.Income.ASSIST: return data[2] <= Ballistics.ASSIST_REWARD
+		Ballistics.Income.RESPAWN: return data[2] <= maxi(Ballistics.RESPAWN_MIN, Ballistics.RESPAWN_REWARD)
+	return false
 
 static func buy(life: int, weapon: int) -> PackedByteArray:
 	var data := packet(Kind.BUY, 6)

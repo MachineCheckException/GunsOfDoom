@@ -125,7 +125,7 @@ func _snapshot(roster: Array) -> void:
 	if victim.hp == 0:
 		victim_life = victim.life
 	elif victim_life > 0 and victim.life != victim_life and finish_tick < 0:
-		if victim.hp != 100 or victim.deaths != 1 or attacker.kills != 1 or attacker.credits != 150 or victim.credits != 0:
+		if victim.hp != 100 or victim.deaths != 1 or attacker.kills != 1 or attacker.credits != 150 or victim.credits != 150:
 			_failure("incorrect respawn or score")
 		elif victim.position.distance_to(attacker.position) < Spawns.MIN_SEPARATION:
 			_failure("respawn too close")

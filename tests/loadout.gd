@@ -49,6 +49,8 @@ func _fire_at(weapon: int, height: float, distance := 8.0, hp := 100, low := fal
 		_check(body.ballistics.deviation() == 0.0, "settled rifle for zone test")
 	body.pitch = atan((height - Runner.EYE) / distance)
 	var feet := Vector3.RIGHT * distance
+	if enemy.respawn > 0:
+		room._start_life(enemy, 0, feet, 0.0)
 	enemy.body.position = feet
 	enemy.body.hp = hp
 	enemy.history.record(room.tick, feet, low)
@@ -72,7 +74,7 @@ func _damage() -> void:
 		var amount := _fire_at(sample[0], sample[1])
 		_check(amount == sample[2] and hurt.size() == 17 and hurt[3] == amount, "damage %s" % [sample])
 		_check(not hurt.is_empty() and (hurt[16] & 3) == sample[3] and bool(hurt[16] & 4) == (amount == 100), "zone and fatal flag")
-		_check(body.credits - before == amount + (50 if amount == 100 else 0), "damage points plus frag")
+		_check(body.credits - before == (Guns.KILL_REWARD if amount == 100 else 0), "only lethal hits pay")
 		_check(body.ammo() == Guns.capacity(sample[0]) - 1, "one round per trigger")
 	_check(_fire_at(1, 1.60, 8.0, 100, true) == 0 and hurt.is_empty(), "crouched target avoids high round")
 	_check(_fire_at(1, 0.94, 8.0, 100, true) == 55, "crouched headshot")
@@ -81,7 +83,7 @@ func _damage() -> void:
 	_check(Guns.damage(3, 40.0, Hit.HEAD) < Guns.damage(3, 6.0, Hit.HEAD), "SMG falloff")
 	_check(_fire_at(2, 1.13, 16.0) == 0 and hurt.is_empty(), "shotgun hard limit")
 	var before := body.credits
-	_check(_fire_at(2, 1.13, 2.8, 7) == 7 and body.credits - before == 57, "pellets cannot farm overkill")
+	_check(_fire_at(2, 1.13, 2.8, 7) == 7 and body.credits - before == Guns.KILL_REWARD, "one reward per lethal volley")
 	_check(body.ammo() == 29 and hurt.size() == 17 and hurt[16] == 4, "one shell and one aggregate event")
 	before = body.credits
 	shooter.team = 0
@@ -124,16 +126,16 @@ func _economy() -> void:
 	var stale := Wire.buy(shooter.life, 4)
 	room._start_life(shooter, 0, Vector3.ZERO, 0.0)
 	_check(not room.buy(shooter, stale) and body.owned_mask == Guns.STARTER_MASK and body.weapon == Guns.PISTOL and body.ammo() == 30 and body.armor == 0, "respawn only with a fresh pistol")
-	_check(body.credits == 350 and room.buy(shooter, Wire.buy(shooter.life, 4)) and body.credits == 0, "wallet across respawn")
+	_check(body.credits == 350 and room.buy(shooter, Wire.buy(shooter.life, 4)) and body.credits == 0, "no payout on fall")
 	body.reset_inventory()
 	_check(body.owned_mask == Guns.STARTER_MASK and body.weapon == Guns.PISTOL and body.credits == 0, "clean handoff")
 
 func _shields() -> void:
 	var body := enemy.body
+	room._start_life(enemy, 0, Vector3.RIGHT * 8.0, 0.0)
 	var light := Wire.buy(enemy.life, Guns.LIGHT_SHIELD)
 	var heavy := Wire.buy(enemy.life, Guns.HEAVY_SHIELD)
 	body.reset_inventory()
-	body.reset(Vector3.RIGHT * 8.0)
 	body.credits = 74
 	_check(not room.buy(enemy, light) and body.armor == 0 and body.credits == 74, "shield is not free")
 	body.credits = 400
@@ -146,7 +148,7 @@ func _shields() -> void:
 	_check(_fire_at(4, 1.60) == 50 and body.hp == 50 and body.armor == 0 and hurt[3] == 100, "survive high damage headshot")
 	_check(room.buy(enemy, light) and body.take_hit(13) == 13 and room.buy(enemy, heavy) and body.credits == 0 and body.armor == 50, "replace, never stack")
 	var old := shooter.body.credits
-	_check(_fire_at(4, 1.60, 8.0, 3) == 3 and hurt[3] == 53 and shooter.body.credits == old + 103, "combined damage and kill payout exclude overkill")
+	_check(_fire_at(4, 1.60, 8.0, 3) == 3 and hurt[3] == 53 and shooter.body.credits == old + Guns.KILL_REWARD, "combined hit pays one kill")
 	_check(not room.buy(enemy, light) and body.take_hit(4) == 0 and body.hp == 0, "dead players cannot buy or take extra damage")
 
 func _reloads() -> void:
