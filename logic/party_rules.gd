@@ -1,7 +1,7 @@
 extends RefCounted
 ## Rules shared by the host controls, the packet reader and the match authority.
 const Options = preload("res://logic/room_options.gd")
-const OPTIONS := ["arena", "single_primary", "shields"]
+const OPTIONS := ["arena", "single_primary", "shields", "arsenal", "kit", "allowed_mask"]
 const LOBBY := 0
 const COUNTDOWN := 1
 const LIVE := 2
@@ -66,14 +66,42 @@ static func arena_title(id: int) -> String:
 static func arena_capacity(id: int) -> int:
 	return Options.capacity(id)
 
+static func training(r: Dictionary) -> bool:
+	return r.get("arsenal", 0) == 3
+
+static func group_mask(r: Dictionary) -> int:
+	if r.get("arsenal", 0) != 2:
+		return 0
+	return r.get("allowed_mask", Options.Guns.ALL_WEAPONS)
+
+static func available(r: Dictionary) -> int:
+	var group := group_mask(r)
+	return Options.Guns.SHOP_MASK if not group else group & Options.Guns.SHOP_MASK
+
+static func starter(r: Dictionary) -> int:
+	var guns := group_mask(r)
+	if not guns or guns & Options.Guns.STARTER_MASK:
+		return Options.Guns.PISTOL
+	var lowest := 0
+	for id in range(1, Options.Guns.WEAPON_COUNT + 1):
+		if not (guns & (1 << (id - 1))):
+			continue
+		if id == Options.Guns.BLADE:
+			continue
+		if not lowest or Options.Guns.price(id) < Options.Guns.price(lowest):
+			lowest = id
+	return lowest if lowest else Options.Guns.BLADE
+
 static func fixed_weapon(r: Dictionary) -> int:
+	if r.get("arsenal", 0) == 1:
+		return r.get("kit", 1)
 	return CARDS.get(scenario(r), {}).get("weapon", 0)
 
 static func race_step(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("race", 0)
 
 static func single_weapon(r: Dictionary) -> bool:
-	return CARDS.get(scenario(r), {}).get("single", false)
+	return r.get("arsenal", 0) == 1 or CARDS.get(scenario(r), {}).get("single", false)
 
 static func swap_sides(r: Dictionary) -> bool:
 	return scenario(r) in [LONG_DUEL, SNIPERS]

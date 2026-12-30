@@ -113,7 +113,7 @@ static func encode(tick: int, fighters: Array, scores: Array[int]) -> PackedByte
 	data.resize(i)
 	return data
 
-static func players(data: PackedByteArray, party := false, single := false) -> Array:
+static func players(data: PackedByteArray, party := false, single := false, group := 0) -> Array:
 	if data.size() < HEADER or data[0] != Wire.Kind.FRAME:
 		return []
 	var teams := bool(data[5] & TEAMS)
@@ -195,7 +195,7 @@ static func players(data: PackedByteArray, party := false, single := false) -> A
 			ack = data.decode_u32(i)
 			gear = Wire.read_gear(data, i + 4)
 			credits = Wire.read_credits(data, i + 4)
-			if not Wire.valid_gear(gear, credits, weapon, single and party, more):
+			if not Wire.valid_gear(gear, credits, weapon, single and party, more, group if hp and party else 0):
 				return []
 			i += HUMAN_BYTES
 		var respawn := 0.0

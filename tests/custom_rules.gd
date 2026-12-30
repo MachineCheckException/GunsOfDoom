@@ -54,6 +54,14 @@ func _run() -> void:
 	for bad in [{"arena": -1}, {"arena": 1}, {"arena": 100}, {"arena": true}, {"arena": 4.0},
 		{"single_primary": 1}, {"shields": 2}, {"unknown": false}, {"limit": 21}]:
 		invalid(bad)
+	for item in range(1, Guns.WEAPON_COUNT + 1):
+		exercise({"arsenal": 1, "kit": item})
+	exercise({"arsenal": 3, "single_primary": true})
+	exercise({"arsenal": 2, "allowed_mask": 5, "cash": 400})
+	for bad in [{"arsenal": 1, "kit": Guns.WEAPON_COUNT + 1}, {"arsenal": 1, "cash": 400},
+			{"arsenal": 2, "allowed_mask": 0}, {"arsenal": 2, "allowed_mask": -1},
+			{"arsenal": 2, "allowed_mask": 1 << Guns.WEAPON_COUNT}, {"arsenal": 3, "cash": 150}, {"kit": 1}]:
+		invalid(bad)
 	check(not room.act(2, "config", Rules.defaults()).is_empty(), "guest")
 	exercise({"arena": 4, "size": 1, "single_primary": true, "shields": false, "cash": 400})
 	room.act(2, "ready", {"ready": true})
@@ -63,6 +71,24 @@ func _run() -> void:
 	check(f.body.single_primary and f.body.has_weapon(Guns.BLADE) and room.layout.arena == 4, "server slots")
 	check(not room.buy(f, Wire.buy(f.life, Guns.LIGHT_SHIELD, 0)) and f.body.credits == 400, "no shields")
 	check(room.buy(f, Wire.buy(f.life, 1, 0)) and f.body.credits == 250, "permitted purchase")
+	room.rules = Rules.defaults().merged({"arsenal": 2, "allowed_mask": 5})
+	room._spawn(f)
+	f.body.credits = 400
+	check(f.body.weapon == 1 and f.body.owned_mask == 1, "cheapest permitted starter")
+	check(not room.buy(f, Wire.buy(f.life, 2)) and room.buy(f, Wire.buy(f.life, 3)), "restrict purchases")
+	var packed := Packet.Frame.encode(room.tick, [f], room.scores)
+	var full := Wire.state(room.tick, [f], room.scores)
+	check(Packet.Frame.players(packed, true, false, 5).size() == 1 and Wire.players(full, true, false, 5).size() == 1, "group wire")
+	check(Packet.Frame.players(packed, true, false, 1).is_empty() and Wire.players(full, true).is_empty(), "no extra guns")
+	room.rules = Rules.defaults().merged({"arsenal": 3})
+	room._spawn(f)
+	f.body.credits = 0
+	check(room.buy(f, Wire.buy(f.life, 4)) and room.buy(f, Wire.buy(f.life, Guns.HEAVY_SHIELD)), "free practice")
+	room._reward(f, Guns.Income.KILL)
+	check(f.body.credits == 0 and f.body.armor == 50, "no practice economy")
+	room.rules = Rules.defaults().merged({"arsenal": 1, "kit": Guns.PIKE})
+	room._spawn(f)
+	check(f.body.weapon == Guns.PIKE and f.body.owned_mask == 8 and not room.buy(f, Wire.buy(f.life, 1)), "fixed")
 	if not failed:
 		print("PASS: ", checks, " custom options, immutable cards, authority and bounded guest summary checks")
 	quit(int(failed))

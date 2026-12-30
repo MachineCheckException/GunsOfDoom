@@ -486,7 +486,8 @@ func request_reload() -> void:
 
 func _sync_armory() -> void:
 	armory.free_roam = not online
-	armory.allowed_mask = Ballistics.SHOP_MASK
+	armory.allowed_mask = PartyRules.available(arena.room_state.get("rules", {})) if friends else Ballistics.SHOP_MASK
+	armory.free_prices = friends and PartyRules.training(arena.room_state.get("rules", {}))
 	armory.shields = not friends or arena.room_state.get("rules", {}).get("shields", true)
 	armory.single_primary = friends and PartyRules.single_primary(arena.room_state.get("rules", {}))
 	runner.single_primary = armory.single_primary
@@ -554,7 +555,7 @@ func select_weapon(which: int) -> void:
 			_close_armory()
 			toast("Вы взяли " + _item_title(which), 65)
 		return
-	if _awaiting_weapon or runner.credits < Ballistics.price(which):
+	if _awaiting_weapon or (not armory.free_prices and runner.credits < Ballistics.price(which)):
 		return
 	var replacing := runner.replacement(which) if armory.single_primary else -1
 	var sent := bot_match.buy(bot_match.fighters[1], ArenaLink.Wire.buy(life, which)) if bot_mode else arena.buy_weapon(which, replacing)

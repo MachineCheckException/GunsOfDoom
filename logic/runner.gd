@@ -21,6 +21,9 @@ var credits := 0
 var owned_mask := Ballistics.ALL_WEAPONS
 var previous := 0
 var single_primary := false
+var shop_mask := Ballistics.SHOP_MASK
+var shields := true
+var training := false
 var magazines := PackedInt32Array()
 var reload_ticks := 0
 var spin := 0
@@ -106,6 +109,9 @@ func reset_inventory(free_roam := false) -> void:
 func lose_loadout() -> void:
 	previous = 0
 	single_primary = false
+	shop_mask = Ballistics.SHOP_MASK
+	shields = true
+	training = false
 	clear_aim()
 	owned_mask = Ballistics.STARTER_MASK
 	weapon = Ballistics.PISTOL
@@ -123,6 +129,8 @@ func equip_fixed(which: int, sidearm := true) -> void:
 	assert(Ballistics.valid_weapon(which))
 	lose_loadout()
 	credits = 0
+	shop_mask = 0
+	shields = false
 	owned_mask = (1 << (which - 1)) | (Ballistics.STARTER_MASK if sidearm else 0)
 	weapon = which
 	ballistics.profile = which
@@ -221,7 +229,9 @@ func purchase(which: int, free := false) -> bool:
 	if hp <= 0 or not Ballistics.valid_item(which) or has_weapon(which) or which in [Ballistics.BLADE, Ballistics.HAMMER]:
 		return false
 	var shield := Ballistics.shield_capacity(which)
-	var cost := 0 if free else Ballistics.price(which)
+	if (shield and not shields) or (not shield and not (shop_mask & (1 << (which - 1)))):
+		return false
+	var cost := 0 if free or training else Ballistics.price(which)
 	if credits < cost or (shield > 0 and armor >= shield):
 		return false
 	credits -= cost

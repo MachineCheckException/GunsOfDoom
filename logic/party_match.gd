@@ -411,8 +411,19 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 		issued = race.weapon(f.slot)
 	if issued:
 		f.body.equip_fixed(issued, not Rules.single_weapon(rules))
-	elif Rules.single_primary(rules):
-		f.body.equip_slots()
+	else:
+		var body := f.body
+		if Rules.group_mask(rules):
+			var balance := body.credits
+			body.equip_fixed(Rules.starter(rules), false)
+			body.credits = balance
+			if Rules.group_mask(rules) & Ballistics.BLADE_MASK:
+				body.owned_mask |= Ballistics.BLADE_MASK
+		body.shop_mask = Rules.available(rules)
+		body.shields = rules.get("shields", true)
+		body.training = Rules.training(rules)
+		if Rules.single_primary(rules):
+			body.equip_slots()
 
 func _fire(f: Fighter, active: Array) -> void:
 	if race.winner < 0:
@@ -437,7 +448,7 @@ func _next_command(f: Fighter, delta: float) -> Command:
 	return cmd
 
 func _reward(f: Fighter, reason: int) -> void:
-	if Rules.shop_enabled(rules):
+	if Rules.shop_enabled(rules) and not Rules.training(rules):
 		super._reward(f, reason)
 
 func buy(f: Fighter, data: PackedByteArray) -> bool:

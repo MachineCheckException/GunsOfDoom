@@ -46,6 +46,7 @@ var allowed_mask := -1:
 			allowed_mask = value
 			_inventory_changed()
 var shields := true
+var free_prices := false
 var single_primary := false:
 	set(value):
 		if single_primary != value:
@@ -195,7 +196,7 @@ func _available(which: int) -> bool:
 			return false
 	elif not shields or which not in SHIELDS or Ballistics.shield_capacity(which) <= armor:
 		return false
-	return free_roam or credits >= Ballistics.price(which)
+	return free_roam or free_prices or credits >= Ballistics.price(which)
 
 func _replacement(which: int) -> int:
 	if free_roam or not single_primary or not Ballistics.valid_weapon(which) or _owned(which):
@@ -386,7 +387,7 @@ func _draw() -> void:
 func _header() -> void:
 	var left := _edge()
 	var right := card.end.x - 14 if left_handed else back.position.x - 12
-	var balance := "Свободная игра" if free_roam else "%d очк." % credits
+	var balance := "Свободная игра" if free_roam else "Тренировка" if free_prices else "%d очк." % credits
 	caption(left, -106, "Магазин", 18 if pages() > 1 else 21, CHALK, LEFT, true)
 	if pages() > 1:
 		for id: int in [PREV, NEXT]:
@@ -419,7 +420,7 @@ func _confirmation() -> void:
 		caption(x, -7, Ballistics.weapon_name(id), 16, LIGHT if id == _replaced else CHALK, MID, true)
 	draw_line(Vector2(-11, -42), Vector2(10, -42), ORANGE, 2, true)
 	stroke(Vector2(10, -42), [Vector2(-6, -6), Vector2.ZERO, Vector2(-6, 6)], ORANGE, 2)
-	var cost := Ballistics.price(_pending)
+	var cost := 0 if free_prices else Ballistics.price(_pending)
 	caption(-85, 26, "Цена  %d очк." % cost, 14, LIGHT, MID)
 	caption(85, 26, "Останется  %d очк." % (credits - cost), 14, ORANGE, MID, true)
 	panel_button(control(CONFIRM), "Заменить", true, _focus == CONFIRM)
@@ -477,7 +478,7 @@ func _item(which: int) -> void:
 		_action(which, Rect2(box.end.x - 86, y + 8, 80, 24), active, available)
 
 func _action(which: int, rect: Rect2, active: bool, available: bool) -> void:
-	var cost := Ballistics.price(which)
+	var cost := 0 if free_prices else Ballistics.price(which)
 	var mid := rect.get_center()
 	var free := free_roam or _owned(which) or cost == 0
 	if active:

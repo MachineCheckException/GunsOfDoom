@@ -339,7 +339,10 @@ func _dispatch(data: PackedByteArray) -> void:
 				return
 			var party := _member > 0
 			var single := party and Rules.single_weapon(room_state.get("rules", {}))
-			var roster := Frame.players(data, party, single) if data[0] == Wire.Kind.FRAME else Wire.players(data, party, single)
+			var group := Rules.group_mask(room_state.get("rules", {})) if party else 0
+			if group and Rules.single_primary(room_state.rules):
+				group |= Wire.Ballistics.BLADE_MASK
+			var roster := Frame.players(data, party, single, group) if data[0] == Wire.Kind.FRAME else Wire.players(data, party, single, group)
 			if party and _team < 0:
 				# FFA uses the same slot width, with no allied side.
 				for remote: Dictionary in roster:

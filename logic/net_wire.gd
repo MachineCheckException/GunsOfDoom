@@ -212,7 +212,7 @@ static func read_gear(data: PackedByteArray, offset: int) -> int:
 static func read_credits(data: PackedByteArray, offset: int) -> int:
 	return data.decode_u32(offset + 6) >> CREDITS_SHIFT
 
-static func valid_gear(gear: int, credits: int, weapon: int, single := false, extra := 0) -> bool:
+static func valid_gear(gear: int, credits: int, weapon: int, single := false, extra := 0, group := 0) -> bool:
 	if not Ballistics.valid_weapon(weapon) or gear < 0 or credits < 0 or credits > Ballistics.MAX_CREDITS:
 		return false
 	var owned := Runner.unpack_mask(gear, extra)
@@ -226,6 +226,9 @@ static func valid_gear(gear: int, credits: int, weapon: int, single := false, ex
 	var active := 1 << (weapon - 1)
 	if single:
 		if owned != active or credits or ((gear >> Runner.SHIELD_SHIFT) & 63):
+			return false
+	elif group:
+		if (owned & ~group) or not (owned & active):
 			return false
 	elif not (owned & (Ballistics.STARTER_MASK | (1 << (Ballistics.JUDGE - 1)) | (1 << (Ballistics.TWIN - 1)))) or not (owned & active):
 		return false
@@ -319,7 +322,7 @@ static func state(tick: int, fighters: Array, scores: Array[int] = []) -> Packed
 		data.encode_u32(i + 4, scores[1])
 	return data
 
-static func players(data: PackedByteArray, party := false, single := false) -> Array:
+static func players(data: PackedByteArray, party := false, single := false, group := 0) -> Array:
 	# A party is negotiated out of band. Never infer a partial room from a truncated old snapshot.
 	if party and (data.size() < 13 + PLAYER_BYTES or data.size() > TEAM_STATE_BYTES or (data.size() - 13) % PLAYER_BYTES):
 		return []
@@ -349,7 +352,7 @@ static func players(data: PackedByteArray, party := false, single := false) -> A
 		var gear := read_gear(data, i + 50)
 		var credits := read_credits(data, i + 50)
 		var extra := data.decode_u64(i + 61)
-		if not valid_gear(gear, credits, weapon, single and party, extra) or remaining > Ballistics.reload_duration(weapon) or (hp == 0 and remaining):
+		if not valid_gear(gear, credits, weapon, single and party, extra, group if hp and party else 0) or remaining > Ballistics.reload_duration(weapon) or (hp == 0 and remaining):
 			return []
 		if seen & (1 << slot):
 			return []
