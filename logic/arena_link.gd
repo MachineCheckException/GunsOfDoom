@@ -15,6 +15,7 @@ const IDLE_TIMEOUT := 6000
 const PREDICTIONS := 160
 
 const Ping = preload("res://logic/team_ping.gd")
+signal device_received(data: Dictionary)
 signal mark_received(slot: int, team: int, kind: int, at: Vector3)
 signal room_updated(state: Dictionary)
 signal room_notice(message: String)
@@ -335,9 +336,15 @@ func _receive(data: PackedByteArray) -> void:
 		if data[0] >= RoomWire.Kind.JOIN:
 			_room_packet(data)
 			return
-		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.MARK, Wire.Kind.SHOT,
+		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.MARK, Wire.Kind.DEVICE, Wire.Kind.SHOT,
 				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
+	if data[0] == Wire.Kind.DEVICE:
+		if _member and _slot >= 0:
+			var device := preload("res://logic/device_wire.gd").unpack(data)
+			if not device.is_empty():
+				device_received.emit(device)
+		return
 	if data[0] == Wire.Kind.MARK:
 		if _slot >= 0 and _team >= 0:
 			var ping := Ping.unpack(data, _server_tick)

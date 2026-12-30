@@ -65,6 +65,7 @@ var _finding_side := -2
 var _retry_default := false
 var _explicit_host := false
 var armory := ArmoryPanel.new()
+var equipment := preload("res://logic/loadout_devices.gd").new()
 var options := Options.new()
 var settings := SettingsPanel.new()
 var editor := HudEditor.new()
@@ -165,6 +166,7 @@ func _ready() -> void:
 	arena.impact.connect(_hurt)
 	arena.receipt.connect(_receipt)
 	arena.income.connect(_income)
+	equipment.bind(self, $Interface)
 	armory.name = "Armory"
 	armory.hide()
 	$Interface.add_child(armory)
@@ -271,12 +273,14 @@ func _exit_tree() -> void:
 
 func set_quality(level: int) -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_2X if level == Options.Quality.HIGH else Viewport.MSAA_DISABLED
+	equipment.view.quality = level
 	trails.quality = level
 	for actor: Operator in avatars.values():
 		actor.quality = level
 
 func change_mode(next: Mode) -> void:
 	assist.reset()
+	equipment.slot.present(0)
 	if _finding_side == -1 and next != Mode.PAUSE:
 		_cancel_search()
 	_right_held = false
@@ -402,12 +406,14 @@ func begin_range() -> void:
 	reset()
 	$DustII.visible = false
 	range_session.start(runner, $Interface)
+	equipment.practice()
 	_refresh_camera()
 	hud.queue_redraw()
 	touch.queue_redraw()
 
 func _stop_range() -> void:
 	if range_session.active:
+		equipment.clear()
 		range_session.stop()
 		$DustII.visible = true
 
@@ -454,6 +460,8 @@ func _nearby() -> void:
 	action.dismiss()
 
 func _input(event: InputEvent) -> void:
+	if mode == Mode.PLAY and equipment.slot.handle(event):
+		return
 	if range_session.handle(event):
 		return
 	if spectator.handle(event):
@@ -617,6 +625,7 @@ func _sync_armory() -> void:
 	armory.credits = runner.credits
 	armory.owned_mask = runner.owned_mask
 	armory.armor = runner.armor
+	equipment.menu()
 
 func open_settings() -> void:
 	if mode not in [Mode.TITLE, Mode.PLAY, Mode.PAUSE]:
@@ -1099,6 +1108,7 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, mask))
 
 func _clear_round() -> void:
+	equipment.clear()
 	assist.reset()
 	_stop_range()
 	trade_hint.clear()
@@ -1472,6 +1482,7 @@ func step(cmd: Command, delta: float) -> void:
 		cmd = Command.new()
 	ticks += 1
 	seconds += delta
+	equipment.tick(delta)
 	_nearby()
 	if friends:
 		arena.hold(action.kind == &"objective" and action.held)
@@ -1508,6 +1519,8 @@ func step(cmd: Command, delta: float) -> void:
 	# the physical button state, so silence can't fake a trigger release.
 	if mode == Mode.PLAY and options.values.assist:
 		assist.apply(self, cmd)
+	if equipment.slot.preparing():
+		cmd.shoot = false
 	var pressed := cmd.shoot
 	if friends and PartyRules.infection(arena.room_state.get("rules", {})) and arena.room_state.get("objective", {}).get("frozen", 0):
 		pressed = false
@@ -1523,6 +1536,7 @@ func step(cmd: Command, delta: float) -> void:
 		reset()
 		return
 	_refresh_camera()
+	equipment.preview()
 	if runner.wants_shot(cmd.shoot):
 		combat.shoot()
 		_refresh_camera()
