@@ -417,14 +417,14 @@ func _stop_range() -> void:
 		range_session.stop()
 		$DustII.visible = true
 
-func _range_impact(amount: int, zone: int, shield: int, _lethal: bool) -> void:
+func _range_impact(amount: int, zone: int, shield: int, lethal: bool) -> void:
 	runner.mark = 1.0
 	hit_zone = zone
 	hit_damage = amount
 	hit_shield = shield
 	hit_time = 32
 	combat.hits += 1
-	sound.play("head" if zone == HitZones.HEAD else "hit")
+	sound.confirm_hit(zone == HitZones.HEAD, shield == ArenaLink.Wire.SHIELD_BROKEN, lethal)
 
 func return_to_title() -> void:
 	_cancel_search()
@@ -1451,7 +1451,7 @@ func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := Hit
 		combat.hits += 1
 		var target: Operator = avatars.get(victim, rival)
 		target.hit()
-		sound.play("head" if zone == HitZones.HEAD else "hit")
+		sound.confirm_hit(zone == HitZones.HEAD, shield == ArenaLink.Wire.SHIELD_BROKEN, lethal)
 
 # A world direction sampled once at impact. Turning rotates the indicator,
 # without tracking a moving opponent behind cover.

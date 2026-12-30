@@ -177,6 +177,7 @@ run_check --headless --fixed-fps 70 --script res://tests/teams.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_client.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/team_routes.gd -- --all
 run_check --headless --script res://tests/spatial.gd
+run_check --headless --audio-driver Dummy --max-fps 160 --script res://tests/hit_tones.gd -- --mix
 run_check --headless --script res://tests/weapon_audio.gd
 run_check --headless --script res://tests/ordnance_audio.gd
 run_check --headless --script res://tests/wood_visual.gd

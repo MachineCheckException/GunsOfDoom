@@ -80,6 +80,8 @@ const VOICES := {
 	"insert": [0.132,  385,  95, 4.5, 0.24, 0.30, 1.25, -10],
 	"rack":   [0.097,  305, 715, 0.8, 0.06, 0.25, 0.56, -14],
 	"latch":  [0.078,  910, 160, 4.0, 0.15, 0.40, 0.96, -12],
+	"shield_break": [0.126, 3270, 2280, 3.7, 0.20, 0.45, 0.10, -10],
+	"elimination":  [0.175,  480,  990, 1.8, 0.34, 0.02, 0.19, -10],
 }
 var clips: Dictionary[String, AudioStreamWAV] = {}
 var gun_level := 1.0
@@ -116,6 +118,16 @@ func _synthesize(key: String, spec: Array, rng: RandomNumberGenerator) -> AudioS
 			envelope = minf(1, tail * 15) * (0.50 + 0.14 * sin(phase / 4))
 		elif key == "charge":
 			envelope = t * minf(1, tail * 13)
+		elif key == "shield_break":
+			# Short brittle attack and a quieter second crack. Keep the high
+			# frequencies brief so rapid hits never become a continuous hiss.
+			var echo := maxf(0.0, t - 0.21)
+			envelope *= exp(-11 * t) + minf(1, echo * 120) * exp(-8 * echo)
+			v += 0.29 * sin(phase * 0.61)
+		elif key == "elimination":
+			# A lower, rising confirmation with a soft mechanical onset.
+			v += 0.16 * sin(phase * 0.5) + 0.34 * n * exp(-22 * t)
+			envelope = tail * minf(1, tail * 2)
 		pcm.encode_s16(i * 2, int(30000 * tanh(v * envelope * minf(1, i / 35.0))))
 	var clip := AudioStreamWAV.new()
 	clip.format = AudioStreamWAV.FORMAT_16_BITS
@@ -129,6 +141,15 @@ func stop_all() -> void:
 	for voice in get_children():
 		voice.stop()
 		voice.queue_free()
+
+func confirm_hit(head: bool, broken: bool, lethal: bool) -> void:
+	# All outcomes of a single hit share one local effects voice.
+	if lethal:
+		play("elimination")
+	elif broken:
+		play("shield_break")
+	else:
+		play("head" if head else "hit")
 
 func play(key: String) -> void:
 	if muted or effect_level <= 0.0:
