@@ -223,7 +223,7 @@ func stranded(team: int) -> PackedInt32Array:
 			result.append(f.slot)
 	return result
 
-func wave(team: int, at: Vector3) -> int:
+func wave(team: int, at: Vector3, slots := -1) -> int:
 	if not at.is_finite():
 		return 0
 	var squad := _squad(team)
@@ -232,6 +232,8 @@ func wave(team: int, at: Vector3) -> int:
 		var f := squad[i]
 		# The gate determines the approach. A shield carrier closes first,
 		# while the support gun sets up further back on the same lane.
+		if not (slots & (1 << f.slot)):
+			continue
 		var support := f.body.weapon == Match.Ballistics.RIVET
 		var shield := f.body.armor > 0 and not support
 		var post := _post(f, at, 0 if shield else i % 5, 1.4)

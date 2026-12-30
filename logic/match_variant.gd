@@ -16,6 +16,7 @@ var custom_clock := false
 var custom_score := false
 var own_departures := false
 var _pressed := 0
+var _expires := {}
 var _ignore_until_up := 0
 
 func _init(host) -> void:
@@ -83,15 +84,26 @@ func shop(_f) -> bool:
 func command(_f, _cmd) -> void:
 	pass
 
+func remote_press(f, held: bool) -> void:
+	press(f, held)
+	if held:
+		_expires[f.slot] = room.tick + HZ
+	else:
+		_expires.erase(f.slot)
+
 func press(f, held: bool) -> void:
 	var bit: int = 1 << f.slot
 	if not held:
+		_expires.erase(f.slot)
 		_pressed &= ~bit
 		_ignore_until_up &= ~bit
 	elif not (_ignore_until_up & bit):
 		_pressed |= bit
 
 func interacting(f) -> bool:
+	if _expires.has(f.slot) and room.tick >= _expires[f.slot]:
+		release(f)
+		_expires.erase(f.slot)
 	return bool(_pressed & (1 << f.slot))
 
 func release(f) -> void:

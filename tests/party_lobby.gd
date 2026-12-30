@@ -406,7 +406,7 @@ func _preset_paging() -> void:
 		var state := _fixture(2, 1, rules.mode == Rules.FFA)
 		state.rules = rules
 		panel.update_state(state)
-		_check(panel.button("red").has_area() == (rules.mode == Rules.TEAMS), "solo preset showed team picker")
+		_check(panel.button("red").has_area() == (rules.mode == Rules.TEAMS and not Rules.co_op(rules)), "side choice must match the team rules")
 		_tap("presets")
 		_check(panel._focused(key) and panel._preset_page == i / Lobby.CHOICES.size(), "published preset focus")
 		_tap("back")

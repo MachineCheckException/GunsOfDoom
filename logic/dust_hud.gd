@@ -429,8 +429,13 @@ func _match_status() -> void:
 		var notice := _notice if alive else ""
 		if alive and session.friends:
 			var detail: String = session.arena.room_state.get("objective", {}).get("detail", "")
-			if not detail.is_empty():
+			if not detail.is_empty() and not _notice:
 				notice = detail
+			if session.arena.room_state.get("objective", {}).get("wounded", 0):
+				if session.arena.room_state.objective.wounded & (1 << session.local_slot):
+					notice = "Вы ранены · ждите помощи" if session.arena.room_state.players.size() > 1 else "Самопомощь · один раз за матч"
+				else:
+					notice = "Союзник ранен · подойдите ближе"
 		if _income.y > 0 and (alive or _income.x == Ballistics.Income.ASSIST):
 			var label := "Убийство"
 			match _income.x:
@@ -470,7 +475,11 @@ func _friends_score() -> void:
 	var state := session.arena.room_state
 	if state.is_empty():
 		return
-	var clock := Run.PartyRules.clock(state.seconds) if state.rules.minutes else "до %d" % state.rules.limit
+	var clock := Run.PartyRules.clock(state.seconds) if state.rules.minutes or state.seconds > 0 else "до %d" % state.rules.limit
+	if Run.PartyRules.co_op(state.rules) and state.seconds == 0:
+		clock = "В бою"
+		if state.objective.wounded:
+			clock = "%d с" % maxi(0, ceili(float(state.objective.until - session.arena._server_tick) / 70.0))
 	cut(Rect2(168, 10, 144, 26), Color(COAL, 0.9))
 	if session.race_step and not session.mobile:
 		_race_display()

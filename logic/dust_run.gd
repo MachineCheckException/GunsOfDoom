@@ -285,6 +285,8 @@ func change_mode(next: Mode) -> void:
 	super.change_mode(next)
 	range_session.set_playing(next == Mode.PLAY)
 	if next != Mode.PLAY:
+		if friends:
+			arena.hold(false)
 		action.dismiss(true)
 	var title_view := next in [Mode.TITLE, Mode.FRIENDS] or (next == Mode.NETWORK and _panel_from == Mode.TITLE) \
 			or (next in [Mode.SETTINGS, Mode.HUD_EDIT] and _settings_from == Mode.TITLE)
@@ -424,7 +426,9 @@ func return_to_title() -> void:
 func _use_context(kind: StringName, id: int) -> void:
 	if mode != Mode.PLAY or not online or runner.hp <= 0 or connecting:
 		return
-	if kind in [&"trade", &"accept"]:
+	if kind == &"objective":
+		arena.hold(true)
+	elif kind in [&"trade", &"accept"]:
 		trade_hint.use(self, kind, id)
 	elif kind == &"pickup" and ground_view.items.has(id):
 		var gun: int = ground_view.items[id].weapon
@@ -438,6 +442,8 @@ func _mantle_blocked(point: Vector3) -> bool:
 
 func _nearby() -> void:
 	if online and mode == Mode.PLAY and not connecting and runner.hp > 0:
+		if friends and preload("res://logic/objective_action.gd").prompt(self, action):
+			return
 		if trade_hint.prompt(self, action) or ground_view.prompt(runner, arena._server_tick, action):
 			return
 	action.dismiss()
@@ -552,6 +558,9 @@ func take_command() -> Command:
 	return cmd
 
 func _focus_lost() -> void:
+	if friends:
+		arena.hold(false)
+	action.dismiss(true)
 	if mode in [Mode.HUD_EDIT, Mode.SETTINGS]:
 		change_mode(Mode.TITLE if _settings_from == Mode.TITLE else Mode.PAUSE)
 	elif mode == Mode.TITLE:
@@ -624,7 +633,13 @@ func _finish_edit() -> void:
 	change_mode(Mode.SETTINGS)
 
 func shop_enabled() -> bool:
-	return not friends or PartyRules.shop_enabled(arena.room_state.get("rules", {}))
+	if not friends:
+		return true
+	var rules: Dictionary = arena.room_state.get("rules", {})
+	if PartyRules.co_op(rules):
+		var task: Dictionary = arena.room_state.get("objective", {})
+		return task.get("total", -1) == 0 and task.get("until", 0) > arena._server_tick
+	return PartyRules.shop_enabled(rules)
 
 func open_armory() -> void:
 	if mode != Mode.PLAY or runner.hp <= 0 or connecting or _awaiting_weapon or not shop_enabled():
@@ -811,10 +826,11 @@ func _room_updated(state: Dictionary) -> void:
 	if not friends:
 		return
 	recovery.clear()
+	if state.phase == PartyRules.LIVE:
+		local_team = arena._team
 	callouts.sync()
 	if state.phase == PartyRules.LIVE:
 		if state.get("objective", {}).get("sides", false):
-			local_team = arena._team
 			for member: Dictionary in peers:
 				member.team = int(bool(state.objective.yellow & (1 << member.slot)))
 		race_step = PartyRules.race_step(state.rules)
@@ -824,6 +840,8 @@ func _room_updated(state: Dictionary) -> void:
 			for member: Dictionary in state.players:
 				race_position += int(member.progress > race_points)
 		if online:
+			if not shop_enabled():
+				_close_armory()
 			spectator.sync(self, _eliminated())
 			if mode == Mode.STANDINGS:
 				party.show_room(state, true)
@@ -1127,6 +1145,8 @@ func _clear_round() -> void:
 	hud.queue_redraw()
 
 func _eliminated() -> bool:
+	if friends and local_slot >= 0 and arena.room_state.get("objective", {}).get("out", 0) & (1 << local_slot):
+		return true
 	return friends and runner.hp <= 0 and deaths >= PartyRules.LIVES \
 			and PartyRules.chamber(arena.room_state.get("rules", {}))
 
@@ -1444,6 +1464,8 @@ func step(cmd: Command, delta: float) -> void:
 	ticks += 1
 	seconds += delta
 	_nearby()
+	if friends:
+		arena.hold(action.kind == &"objective" and action.held)
 	note_time = maxi(0, note_time - 1)
 	hit_time = maxi(0, hit_time - 1)
 	incoming_ticks = maxi(0, incoming_ticks - 1)

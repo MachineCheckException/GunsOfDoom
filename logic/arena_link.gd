@@ -58,6 +58,8 @@ var _repair := Frame.Assembly.new()
 var _quiet_ticks := 0
 var _ask_after := 0
 var _life := 0
+var _holding := false
+var _hold_tick := 0
 var _seq := 0
 var _ack := 0
 var _frames: Array[PackedByteArray] = []
@@ -179,6 +181,8 @@ func _finish_leave(old: ENetMultiplayerPeer) -> void:
 
 func _new_life(value: int) -> void:
 	_life = value
+	_holding = false
+	_hold_tick = 0
 	_trigger_down = false
 	release_required = false
 	_seq = 0
@@ -441,7 +445,17 @@ func _dispatch(data: PackedByteArray) -> void:
 					hurt.emit(data[1], data[2], data[3], p)
 					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4), data[16] >> 3)
 
+func hold(pressed: bool) -> void:
+	if _holding == pressed and (not pressed or _server_tick < _hold_tick):
+		return
+	if send_room_packet(RoomWire.hold(_life, pressed)):
+		_hold_tick = _server_tick + 14
+		_holding = pressed
+
 func send_trade(data: PackedByteArray) -> bool:
+	return send_room_packet(data)
+
+func send_room_packet(data: PackedByteArray) -> bool:
 	if not _peer or not _member or _slot < 0 or not _life or data.is_empty() \
 			or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return false

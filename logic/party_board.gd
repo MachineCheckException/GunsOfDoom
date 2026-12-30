@@ -132,7 +132,7 @@ func update_state(state: Dictionary) -> void:
 		_host = false
 		_reset()
 		return
-	_teams = _state.rules.mode == Rules.TEAMS or Rules.infection(_state.rules)
+	_teams = (_state.rules.mode == Rules.TEAMS and not Rules.co_op(_state.rules)) or Rules.infection(_state.rules)
 	_results = _state.phase == Rules.RESULTS
 	if reset and _results:
 		_played_arena = Rules.arena_title(Rules.arena(_state.rules))
@@ -305,6 +305,8 @@ func _title() -> String:
 		return "Командный бой" if _teams else "Каждый за себя"
 	if _state.winner == -1:
 		return "Ничья"
+	if Rules.co_op(_state.rules):
+		return "Все волны пройдены" if _state.winner == 0 else "Отряд пал · волна %d" % _state.objective.stage
 	if Rules.infection(_state.rules):
 		return "Люди выжили" if _state.winner == 0 else "Победили заражённые"
 	if _teams:
@@ -384,7 +386,9 @@ func _table(side: int, x: float, width: float) -> void:
 	else:
 		draw_rect(Rect2(x, 36, width, 24), PLATE)
 		caption(x + 23, 48, "Игрок", 12, LIGHT, LEFT, true)
-		if not _state.objective.get("points", {}).is_empty():
+		if Rules.co_op(_state.rules):
+			caption(x + names, 48, "Поднято", 11, LIGHT, RIGHT)
+		elif not _state.objective.get("points", {}).is_empty():
 			caption(x + names, 48, "Очки", 11, LIGHT, RIGHT)
 		elif Rules.race_step(_state.rules):
 			caption(x + names, 48, "Прогресс", 11, LIGHT, RIGHT)
@@ -400,7 +404,10 @@ func _table(side: int, x: float, width: float) -> void:
 			draw_rect(Rect2(x, y - _row_height * 0.5, width, _row_height), Color(BLUE, 0.15) if me else Color(1, 1, 1, 0.034))
 		caption(x + 16, y, str(_place(n)), 11, ink if me else LIGHT, RIGHT)
 		var end := x + names
-		if row.has("objective") and not _teams:
+		if Rules.co_op(_state.rules):
+			caption(end, y, str(row.get("revives", 0)), 12, ORANGE, RIGHT, true)
+			end -= 42
+		elif row.has("objective") and not _teams:
 			caption(end, y, str(row.objective), 12, ORANGE, RIGHT, true)
 			end -= 38
 		elif row.has("progress"):

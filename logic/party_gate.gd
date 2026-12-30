@@ -402,9 +402,21 @@ func _draw() -> void:
 		var solo: bool = _room.rules.mode == Rules.FFA
 		var red: bool = me.slot < Front.Wire.TEAM_SIZE
 		var title := "Каждый за себя" if solo else ("Красные" if red else "Жёлтые")
+		if Rules.co_op(_room.rules) or Rules.infection(_room.rules) or Rules.jugger(_room.rules):
+			title = Rules.title(Rules.scenario(_room.rules))
 		caption(0, -72, title, 19, ORANGE if solo else (Color("ff7975") if red else Color("ffdb39")), MID, true)
 		caption(0, -24, str(_room.seconds) if counting else "В бой", 46, CHALK, MID, true)
 		var target := "До %d убийств" % _room.rules.limit if _room.rules.limit else "По времени"
+		if Rules.co_op(_room.rules):
+			target = "Пять волн   ·   поднимайте союзников"
+		elif Rules.infection(_room.rules):
+			target = "Разбегайтесь за 8 секунд"
+		elif Rules.jugger(_room.rules) or Rules.scenario(_room.rules) == Rules.HUNT:
+			target = "До %d очков" % _room.rules.limit
+		elif Rules.scenario(_room.rules) == Rules.RELAY:
+			target = "Два круга   ·   стреляйте по очереди"
+		elif Rules.chamber(_room.rules):
+			target = "Три жизни"
 		if _room.rules.minutes:
 			target += "      %d мин" % _room.rules.minutes
 		caption(0, 17, target, 13, LIGHT, MID)

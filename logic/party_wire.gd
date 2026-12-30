@@ -4,7 +4,7 @@ extends RefCounted
 const Wire = preload("res://logic/net_wire.gd")
 const Frame = preload("res://logic/net_frame.gd")
 const Rules = preload("res://logic/party_rules.gd")
-enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, REQUESTS }
+enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, REQUESTS, HOLD }
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED, DENIED }
 const PROOF_BYTES := 16
 const VERSION := 10
@@ -53,6 +53,12 @@ static func nickname(data: PackedByteArray) -> String:
 static func _name(raw: PackedByteArray) -> String:
 	var text := Rules.clean(raw.get_string_from_utf8())
 	return text if text.to_utf8_buffer() == raw else ""
+
+static func hold(life: int, held: bool) -> PackedByteArray:
+	var data := Wire.packet(Kind.HOLD, 6)
+	data.encode_u32(1, life)
+	data[5] = int(held)
+	return data
 
 static func notice(text: String) -> PackedByteArray:
 	var data := Wire.packet(Kind.NOTICE, 1)

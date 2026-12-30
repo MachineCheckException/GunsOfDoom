@@ -133,6 +133,11 @@ func receive(id: int, data: PackedByteArray) -> void:
 			if data.size() == 1:
 				_last_seen[id] = Time.get_ticks_msec()
 				Wire.send(_channel, id, data)
+		Packet.Kind.HOLD:
+			var f: Fighter = fighters.get(id)
+			if phase == Rules.LIVE and variant and f and data.size() == 6 and f.life == data.decode_u32(1) \
+					and data[5] < 2 and f.body.hp > 0 and not f.eliminated:
+				variant.remote_press(f, bool(data[5]))
 		Packet.Kind.ACTION:
 			var command := Packet.request(data, round_id, phase)
 			if not command.is_empty():

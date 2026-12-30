@@ -83,6 +83,8 @@ const CARDS := {
 		"mode": FFA, "size": 6, "min": 2, "minutes": 5, "limit": 10, "weapon": 8, "single": true},
 	MIRROR: {"title": "Зеркало", "summary": "Site B · смена каждые 30 с", "arena": 4,
 		"mode": FFA, "size": 8, "min": 2, "minutes": 5, "limit": 25, "weapon": 1, "single": true},
+	SURVIVAL: {"title": "Выживание", "summary": "Сектор Н · 1–5 вместе", "arena": 9,
+		"mode": TEAMS, "size": 5, "minutes": 0, "limit": 0, "cash": 150, "single_primary": true},
 	HUNT: {"title": "Охота за лидером", "summary": "3–8 · за лидера два очка", "arena": 5,
 		"mode": FFA, "size": 8, "minutes": 5, "limit": 20, "cash": 150, "min": 3, "single_primary": true},
 	RELAY: {"title": "Эстафета", "summary": "2×2 – 4×4 · два круга", "arena": 8,
@@ -231,7 +233,12 @@ static func valid(r: Dictionary) -> bool:
 			and r.minutes in MINUTES and r.limit in LIMITS and (r.minutes + r.limit > 0) and r.cash in CASH \
 			and Options.valid(r, OPTIONS, capacity(r))
 
+static func co_op(r: Dictionary) -> bool:
+	return scenario(r) == SURVIVAL
+
 static func capacity(r: Dictionary) -> int:
+	if co_op(r):
+		return r.size
 	return r.size * (2 if r.mode == TEAMS else 1)
 
 static func clean(value: String) -> String:

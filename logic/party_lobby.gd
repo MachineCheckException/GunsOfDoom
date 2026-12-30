@@ -207,7 +207,7 @@ func _host() -> bool:
 	return not _state.is_empty() and _state.host == _state.you
 
 func _teams() -> bool:
-	return not _state.is_empty() and _state.rules.mode == Rules.TEAMS
+	return not _state.is_empty() and _state.rules.mode == Rules.TEAMS and not Rules.co_op(_state.rules)
 
 func _can_move() -> bool:
 	return "move" in Rules.OPTIONS and _host() and _teams()
@@ -749,6 +749,8 @@ func _card(id: int) -> void:
 	caption(x + 10, 183, note, 12, ORANGE if auto else LIGHT)
 
 func _details(r: Dictionary) -> String:
+	if Rules.co_op(r):
+		return "5 волн  ·  15 с на закупку"
 	var details := ["%d×%d" % [r.size, r.size] if r.mode == Rules.TEAMS else "Мест %d" % r.size]
 	if r.minutes:
 		details.append("%d мин" % r.minutes)

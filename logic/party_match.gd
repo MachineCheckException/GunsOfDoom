@@ -74,6 +74,10 @@ func _free_slot(side := -1) -> int:
 		if member.slot >= 0:
 			taken |= 1 << member.slot
 			counts[Wire.side(member.slot)] += 1
+	if Rules.co_op(rules):
+		if side > 0:
+			return -1
+		side = 0
 	if side < 0:
 		side = 1 if rules.mode == Rules.TEAMS and counts[0] > counts[1] else 0
 	var first := side * Wire.TEAM_SIZE
@@ -86,11 +90,12 @@ func _configure(next: Dictionary) -> void:
 	var moved: Array[Dictionary] = []
 	for member: Dictionary in members.values():
 		member.ready = member.id == host and not member.away
-		if rules.mode != next.mode or member.slot % Wire.TEAM_SIZE >= next.size:
+		if rules.mode != next.mode or member.slot % Wire.TEAM_SIZE >= next.size \
+				or (Rules.co_op(next) and Wire.side(member.slot) != 0):
 			moved.append(member)
 	# Reserve valid seats before reassigning overflow. A capacity change
 	# should never move a player whose old seat is still legal.
-	var rebalanced: bool = rules.mode != next.mode or next.mode == Rules.FFA
+	var rebalanced: bool = rules.mode != next.mode or next.mode == Rules.FFA or Rules.co_op(next)
 	rules = next.duplicate()
 	series.configure(rules)
 	for member in moved:
@@ -103,6 +108,8 @@ func _configure(next: Dictionary) -> void:
 			member.slot = _free_slot()
 
 func _has_opponents() -> bool:
+	if Rules.co_op(rules):
+		return not members.is_empty()
 	if rules.mode == Rules.FFA:
 		return rules.bots or members.size() >= 2
 	if rules.bots:
@@ -155,6 +162,8 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 		return "Идёт выбор карты"
 	if what not in ["config", "team", "ready", "move", "series", "vote"] and not args.is_empty():
 		return "Неверная команда"
+	if what in ["team", "move"] and Rules.co_op(rules):
+		return "Одна команда"
 	match what:
 		"config":
 			if not Rules.valid(args):
@@ -448,6 +457,7 @@ func _launch() -> void:
 	phase = Rules.LIVE
 	match Rules.scenario(rules):
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
+		Rules.SURVIVAL: variant = preload("res://logic/survival_match.gd").new(self)
 		Rules.JUGGER, Rules.HEAVY_BOTS: variant = preload("res://logic/jugger_match.gd").new(self)
 		Rules.INFECTION, Rules.INFECTED_BOTS: variant = preload("res://logic/infection_match.gd").new(self)
 		Rules.RELAY: variant = preload("res://logic/relay_match.gd").new(self)
@@ -564,6 +574,8 @@ func _leader() -> int:
 
 func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
 	super._start_life(f, index, position_at, yaw)
+	if variant:
+		variant.press(f, false)
 	if variant and variant.kit(f):
 		return
 	var issued := Rules.fixed_weapon(rules)

@@ -13,7 +13,7 @@ var pending := {}
 var _serial := 0
 
 static func enabled(rules: Dictionary) -> bool:
-	return rules.get("mode") == Rules.TEAMS and Rules.single_primary(rules) and Rules.shop_enabled(rules)
+	return rules.get("mode") == Rules.TEAMS and not Rules.co_op(rules) and Rules.single_primary(rules) and Rules.shop_enabled(rules)
 
 static func in_base(layout: Layout, team: int, point: Vector3) -> bool:
 	if team not in [0, 1]:
