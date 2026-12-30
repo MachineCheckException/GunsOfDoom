@@ -1,5 +1,5 @@
 extends SceneTree
-## Older revisions must fail before claiming a bot. revision 10 clients can
+## Older revisions must fail before claiming a bot. revision 11 clients can
 ## still use full-precision snapshots without the packed input extension.
 const Server = preload("res://logic/arena_server.gd")
 const Link = preload("res://logic/arena_link.gd")
@@ -162,7 +162,7 @@ func _run() -> void:
 	root.add_child(red)
 	root.add_child(yellow)
 	_check(host.listen(LOOPBACK, PORT) == OK, "listen")
-	_check(Link.Wire.REVISION == 10 and Link.Wire.INPUT_BYTES == 22, "revision 10 input layout")
+	_check(Link.Wire.REVISION == 11 and Link.Wire.INPUT_BYTES == 22, "revision 11 input layout")
 	for revision in Link.Wire.REVISION:
 		for side in [-1, 1]:
 			var outdated := Client.new()
@@ -225,5 +225,5 @@ func _run() -> void:
 	await _advance(10)
 	_check(host.teams.fighters.is_empty() and host.teams.scores == [0, 0] and host._packed.is_empty(), "cleanup")
 	if not failed:
-		print("PASS: pre-slot refusal of revisions 0-9, mixed ENet 30v30, RIVET and shields, shared kill and rejoin")
+		print("PASS: refusal of all prior revisions, mixed ENet 30v30, RIVET and shields, shared kill and rejoin")
 	quit(1 if failed else 0)

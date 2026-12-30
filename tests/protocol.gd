@@ -309,7 +309,7 @@ func _weapons(f: Server.Fighter) -> void:
 			# cooldown 43, every unlock, shield 50, spin 36 and max credits.
 			var fixture := PackedByteArray([0xde, 0x7b, 0xef, 0xc9, 0xeb, 0x2f, 0x93, 0xff, 0xff, 0x3f])
 			var gear_at := Frame.HEADER + Frame.BASE + 4
-			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 9 byte layout")
+			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 11 byte layout")
 			_corrupt_gear(full, false)
 			_corrupt_gear(packed, true)
 			raw[0] |= 48
@@ -412,12 +412,12 @@ func _payments() -> void:
 
 func _run() -> void:
 	_check(Engine.physics_ticks_per_second == Wire.HZ, "engine and protocol clock must agree")
-	_check(Wire.hello()[5] == 10 and Wire.hello(1)[5] == 10 and Wire.options()[5] == 10, "negotiated revision")
+	_check(Wire.hello()[5] == Wire.REVISION and Wire.hello(1)[5] == Wire.REVISION and Wire.options()[5] == Wire.REVISION, "negotiated revision")
 	_frames()
 	_events()
 	_payments()
 	_inputs()
 	_meter()
 	if not failed:
-		print("PASS: revision 10, expanded kits, 60 inventories, bounded fragments, input recovery, malformed packets and ACKs")
+		print("PASS: revision ", Wire.REVISION, ", expanded kits, 60 inventories, bounded fragments, input recovery, malformed packets and ACKs")
 	quit(1 if failed else 0)
