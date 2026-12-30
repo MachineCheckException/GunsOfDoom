@@ -1,0 +1,177 @@
+extends Node3D
+## Static barriers live in the same World3D as the unmodified map. Only a
+## compact-room runner and its traces include BARRIER in their masks.
+const Runner = preload("res://logic/runner.gd")
+const FULL := 0
+const LONG := 1
+const MID := 2
+const TUNNELS := 3
+const SITE_B := 4
+const BARRIER := 8
+const DATA := {LONG: preload("res://logic/arena_long.gd")}
+const UNITS := 40.0
+const RECENT := 12 * 70
+var arena := FULL
+var _recent_deaths: Array[Vector4] = []
+var _used := PackedInt64Array()
+var _clearance := PhysicsShapeQueryParameters3D.new()
+var _ray := PhysicsRayQueryParameters3D.new()
+var _panels: Array[Transform3D] = []
+var _rails: Array[Transform3D] = []
+var _body: StaticBody3D
+var last_fallback := ""
+
+static func mask(id: int) -> int:
+	return 1 if id == FULL else 1 | BARRIER
+
+func configure(id: int, draw: bool) -> void:
+	if _body:
+		remove_child(_body)
+		_body.queue_free()
+		_body = null
+	_recent_deaths.clear()
+	last_fallback = ""
+	arena = id
+	_used.resize(0)
+	if id == FULL:
+		return
+	var data: GDScript = DATA[id]
+	_used.resize(data.SPAWNS.size())
+	_used.fill(-RECENT)
+	var hull := CylinderShape3D.new()
+	hull.radius = Runner.RADIUS
+	hull.height = Runner.STANDING
+	_clearance.shape = hull
+	_clearance.collision_mask = mask(id)
+	_ray.collision_mask = mask(id)
+	_body = StaticBody3D.new()
+	_body.name = "Barriers"
+	_body.collision_layer = BARRIER
+	_body.collision_mask = 0
+	var b: Rect2 = data.BOUNDS
+	# Overlap the corners. The edge of the playable area is the inside face.
+	for x in [b.position.x - 12, b.end.x]:
+		_box(Rect2(x, b.position.y - 12, 12, b.size.y + 24), -300, 480, draw, true)
+	for y in [b.position.y - 12, b.end.y]:
+		_box(Rect2(b.position.x, y, b.size.x, 12), -300, 480, draw, true)
+	for item: Array in data.COVER:
+		_box(item[0], item[1] - 2, item[2], draw, false)
+	if draw:
+		_batch(_panels, "res://art/dust_ii/textures/de_dust2_material_17.png", Color.WHITE)
+		_batch(_rails, "res://art/dust_ii/textures/de_dust2_material_21.png", Color(0.55, 0.52, 0.5))
+	add_child(_body)
+
+func _box(r: Rect2, bottom: float, top: float, draw: bool, border: bool) -> void:
+	var c := r.get_center()
+	var origin := Vector3(c.x, (bottom + top) * 0.5, -c.y) / UNITS
+	var box := BoxShape3D.new()
+	box.size = Vector3(r.size.x, top - bottom, r.size.y) / UNITS
+	var shape := CollisionShape3D.new()
+	shape.position = origin
+	shape.shape = box
+	_body.add_child(shape)
+	if not draw:
+		return
+	# Solid, double-sided barricades. Keep their visual tops below the
+	# skyline while the outer collision continues above any reachable ledge.
+	var high := 160.0 if border else top
+	var size := Vector3(box.size.x, (high - bottom) / UNITS, box.size.z)
+	origin.y = (bottom + high) * 0.5 / UNITS
+	_panels.append(Transform3D(Basis.from_scale(size), origin))
+	var strip := Vector3(size.x + 0.035, 0.14, size.z + 0.035)
+	for h in [high - 3, high - 38, high - 82]:
+		origin.y = h / UNITS
+		_rails.append(Transform3D(Basis.from_scale(strip), origin))
+
+func _batch(instances: Array[Transform3D], texture: String, tint: Color) -> void:
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_texture = load(texture)
+	material.albedo_color = tint
+	material.uv1_triplanar = true
+	material.uv1_world_triplanar = true
+	material.uv1_scale = Vector3.ONE * 0.55
+	var mesh := BoxMesh.new()
+	mesh.material = material
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = mesh
+	batch.instance_count = instances.size()
+	for i in instances.size():
+		batch.set_instance_transform(i, instances[i])
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = batch
+	_body.add_child(node)
+	instances.clear()
+
+func contains(point: Vector3) -> bool:
+	return arena == FULL or DATA[arena].BOUNDS.has_point(Vector2(point.x, -point.z) * UNITS)
+
+func feet(index: int) -> Vector3:
+	var p: Vector4 = DATA[arena].SPAWNS[index]
+	return Vector3(p.x, p.z + 0.2, -p.y) / UNITS
+
+func yaw(index: int) -> float:
+	return DATA[arena].SPAWNS[index].w
+
+func exposed(space: PhysicsDirectSpaceState3D, eye: Vector3, pos: Vector3) -> bool:
+	_ray.from = eye
+	var shoulder := (pos - eye).cross(Vector3.UP).normalized() * 0.26
+	for offset: Vector3 in [Vector3.UP * Runner.EYE, Vector3.UP, Vector3.UP * 0.4,
+			Vector3.UP * 1.28 + shoulder, Vector3.UP * 1.28 - shoulder]:
+		_ray.to = pos + offset
+		if space.intersect_ray(_ray).is_empty():
+			return true
+	return false
+
+func pick(space: PhysicsDirectSpaceState3D, fighter, fighters: Dictionary,
+		rng: RandomNumberGenerator, tick: int) -> int:
+	# Two equal lists for a team match. Free-for-all can use either side.
+	var half := _used.size() >> 1
+	var start := half if fighter.team == 1 else 0
+	var end := half if fighter.team == 0 else _used.size()
+	if fighter.last_spawn >= 0:
+		var death: Vector3 = fighter.body.position
+		_recent_deaths.append(Vector4(death.x, death.y, death.z, tick))
+	while not _recent_deaths.is_empty() and _recent_deaths.front().w < tick - RECENT:
+		_recent_deaths.pop_front()
+	var best := -1
+	var best_exposure := 2147483647
+	var best_score := -INF
+	for i in range(start, end):
+		var pos := feet(i)
+		_clearance.transform.origin = pos + Vector3.UP * (Runner.STANDING * 0.5)
+		if not space.intersect_shape(_clearance, 1).is_empty():
+			continue
+		var distance := 32.0
+		var visible := 0
+		var occupied := false
+		for other in fighters.values():
+			if other == fighter or other.life == 0 or other.body.hp <= 0:
+				continue
+			var d := pos.distance_to(other.body.position)
+			if d < Runner.RADIUS * 2.0 + 0.1:
+				occupied = true
+				break
+			if fighter.team >= 0 and fighter.team == other.team:
+				continue
+			distance = minf(distance, d)
+			if exposed(space, other.body.eye(), pos):
+				visible += 1
+		if occupied or visible > best_exposure:
+			continue
+		var score := distance + rng.randf_range(0, 3.0)
+		if i == fighter.last_spawn:
+			score -= 4.0
+		score -= 5.0 * maxf(0, 1.0 - float(tick - _used[i]) / RECENT)
+		for p in _recent_deaths:
+			score -= maxf(0, 6.0 - pos.distance_to(Vector3(p.x, p.y, p.z))) * (1.0 - (tick - p.w) / RECENT)
+		if visible < best_exposure or score > best_score:
+			best = i
+			best_exposure = visible
+			best_score = score
+	# More distinct spawn points than possible other occupants on each base.
+	assert(best >= 0, "Arena has no free spawns")
+	_used[best] = tick
+	last_fallback = "" if best_exposure == 0 else "exposed to %d" % best_exposure
+	return best
