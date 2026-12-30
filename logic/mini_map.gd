@@ -13,6 +13,7 @@ const BOT := 6
 const ALLY := 7
 const GOAL := 8
 const WOUND := 9
+const FLAG := 10
 const AID := Color("78f3b8")
 var _run
 var _signals
@@ -113,7 +114,8 @@ func _sample() -> Dictionary:
 	if not _signals.targets.rows.is_empty():
 		var primary: Dictionary = _signals.targets.rows[0]
 		for row: Dictionary in _signals.targets.rows:
-			_pin(pins, center, row.at, GOAL if row.color == ORANGE else Marks.Kind.COVER)
+			var kind := GOAL if row.color == ORANGE else Marks.Kind.COVER
+			_pin(pins, center, row.at, FLAG + row.side if row.has("side") else kind)
 		hint = "%s   %d м" % [primary.name, roundi(here.distance_to(primary.at))]
 		ink = primary.color
 	elif not goals.is_empty():
@@ -162,6 +164,10 @@ func _pin_shape(point: Vector2, kind: int) -> void:
 	elif kind in [BOT, ALLY]:
 		draw_circle(point, 2.0, COAL)
 		draw_circle(point, 1.1 if kind == BOT else 1.65, BLUE)
+	elif kind >= FLAG:
+		var color: Color = _signals.targets.SIDES[kind - FLAG]
+		draw_rect(Rect2(point - Vector2(3, 3), Vector2(7, 6)), COAL)
+		draw_rect(Rect2(point - Vector2(2, 2), Vector2(5, 4)), color)
 	else:
 		var color: Color = ORANGE if kind == GOAL else Marks.COLORS[kind]
 		diamond(roundi(point.x), roundi(point.y), 4, COAL)

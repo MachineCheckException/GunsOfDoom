@@ -4,19 +4,22 @@ extends RefCounted
 const Canvas = preload("res://logic/arena_canvas.gd")
 const Rules = preload("res://logic/party_rules.gd")
 const Path = preload("res://logic/objective_path.gd")
+const SIDES = preload("res://logic/duel_panel.gd").TEAM_COLORS
 const FRAME := Rect2(128, 26, 224, 220)
 var rows: Array[Dictionary] = []
 var route := Path.new()
 var title := ""
+var _bases := PackedVector3Array()
 
 func clear() -> void:
 	rows.clear()
+	_bases.clear()
 	title = ""
 
 func _add(at: Vector3, name: String, badge: String, color: Color) -> void:
 	rows.append({"at": at, "name": name, "badge": badge, "color": color})
 
-func sync(scenario: int, marks: PackedVector3Array, _status: Dictionary, run) -> void:
+func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> void:
 	clear()
 	if not run.online or not run.friends or marks.is_empty():
 		return
@@ -25,6 +28,34 @@ func sync(scenario: int, marks: PackedVector3Array, _status: Dictionary, run) ->
 		_add(marks[0], "Точка", "1", Canvas.ORANGE)
 		if scenario == Rules.MOVING and marks.size() > 1:
 			_add(marks[1], "Далее", "2", Canvas.BLUE)
+	elif scenario == Rules.FLAGS and marks.size() >= 4 and run.local_team in [0, 1]:
+		_flags(marks, status, run.local_team, run.local_slot)
+
+func _flags(marks: PackedVector3Array, status: Dictionary, ours: int, slot: int) -> void:
+	title = "Флаги"
+	_bases = marks.slice(2, 4)
+	var other := 1 - ours
+	var stage: int = status.get("stage", 0)
+	var holding: bool = slot >= 0 and status.get("carrier" if other else "star", -1) == slot \
+			and (stage & (1 << other)) != 0
+	var missing := (stage & (5 << ours)) != 0
+	if holding:
+		_add(_bases[ours], "Домой", "Б", SIDES[ours])
+		rows.back().detail = "С флагом"
+		rows.back().side = ours
+	var order := [ours, other] if missing else [other, ours]
+	for side: int in order:
+		if holding and (side == other or not missing):
+			continue
+		var dropped := (stage & (4 << side)) != 0
+		var taken := (stage & (1 << side)) != 0
+		var action := "Прикрыть" if taken else "Забрать"
+		if side == ours:
+			action = "Вернуть" if missing else "Защита"
+		_add(marks[side], action, "", SIDES[side])
+		rows.back().detail = "Брошен" if dropped else ("Унесён" if taken else "На базе")
+		rows.back().side = side
+		rows.back().flag = true
 
 func _arrow(canvas, at: Vector2, direction: Vector2, color: Color) -> void:
 	if direction.is_zero_approx():
@@ -54,6 +85,9 @@ func _world(panel, row: Dictionary, area: Rect2) -> void:
 	_arrow(panel, box.position + Vector2(10, 9), (aim - box.get_center()).normalized(), row.color)
 	panel.caption(box.position.x + 19, box.position.y + 9, text, 10, row.color, Canvas.LEFT, true)
 	if area.has_point(aim) and panel._free(Rect2(aim - Vector2(5, 5), Vector2(10, 10))):
+		if row.get("flag", false):
+			_badge(panel, aim.round(), row)
+			return
 		panel.draw_circle(aim, 4, Canvas.COAL)
 		panel.draw_arc(aim, 3, 0, TAU, 15, row.color, 1.6, true)
 
@@ -84,6 +118,11 @@ func _walk(hud, run, end: Vector3, color: Color) -> float:
 
 func _badge(hud, at: Vector2, row: Dictionary) -> void:
 	hud.draw_circle(at, 9.0, Canvas.COAL)
+	if row.get("flag", false):
+		hud.draw_line(at + Vector2(-3, -5), at + Vector2(-3, 5), Canvas.CHALK, 1.4)
+		hud.draw_colored_polygon(PackedVector2Array([at + Vector2(-2, -5), at + Vector2(5, -5),
+				at + Vector2(3, -2), at + Vector2(5, 1), at + Vector2(-2, 1)]), row.color)
+		return
 	hud.draw_arc(at, 7, 0, TAU, 24, row.color, 1.4, true)
 	hud.caption(at.x, at.y, row.badge, 10, Canvas.CHALK, Canvas.MID, true)
 
@@ -91,6 +130,10 @@ func draw_map(hud, run) -> void:
 	var meters := _walk(hud, run, rows[0].at, rows[0].color)
 	hud.caption(367, 57, title, 13, Canvas.CHALK, Canvas.LEFT, true)
 	var frame := FRAME.grow(-4)
+	for side in _bases.size():
+		var base: Vector2 = hud._project(_bases[side])
+		hud.draw_arc(base, 11, 0, TAU, 28, Canvas.COAL, 3.4)
+		hud.draw_arc(base, 11, 0, TAU, 28, SIDES[side], 1.4)
 	for i in rows.size():
 		var row := rows[i]
 		var point: Vector2 = hud._project(row.at)
@@ -99,6 +142,9 @@ func draw_map(hud, run) -> void:
 		var y := 82 + i * 27
 		_badge(hud, Vector2(375, y), row)
 		hud.caption(389, y - 5, row.name, 11, row.color, Canvas.LEFT, true)
-		hud.caption(389, y + 6, "%d м" % distance, 10, Canvas.CHALK)
+		var description := "%d м" % distance
+		if row.has("detail"):
+			description = row.detail + "   " + description
+		hud.caption(389, y + 6, description, 10 if Canvas.measure(description, 10) < 80 else 9, Canvas.CHALK)
 	if meters > 0.0:
 		hud.caption(367, 77 + rows.size() * 27, "Путь   %d м" % roundi(meters), 10, rows[0].color)

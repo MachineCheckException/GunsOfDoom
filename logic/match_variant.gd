@@ -13,6 +13,7 @@ var status := {}
 var done := false
 var winner := -1
 var custom_clock := false
+var separate_views := false
 var custom_score := false
 var own_departures := false
 var _pressed := 0
@@ -122,6 +123,11 @@ func release(f) -> void:
 
 func frozen(f) -> bool:
 	return bool(status.get("frozen", 0) & (1 << f.slot))
+
+# Build neutral state for spectators first. Only the server can project
+# additional marks into a particular team's copy just before sending it.
+func for_side(_team: int) -> Dictionary:
+	return summary()
 
 func summary() -> Dictionary:
 	return status.duplicate(true)

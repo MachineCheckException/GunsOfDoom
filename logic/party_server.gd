@@ -186,10 +186,20 @@ func publish() -> void:
 		return
 	var current := state()
 	current.approval = approval
-	for data in Packet.packets(current):
-		for id: int in members:
-			if id > 0:
-				Wire.send(_channel, id, data)
+	var distinct: bool = variant and variant.separate_views and phase == Rules.LIVE
+	var packets := {}
+	for id: int in members:
+		if id <= 0:
+			continue
+		var team: int = fighters[id].team if distinct and fighters.has(id) else -1
+		if not packets.has(team):
+			if team >= 0:
+				current.objective = variant.for_side(team)
+			elif distinct:
+				current.objective = variant.summary()
+			packets[team] = Packet.packets(current)
+		for data: PackedByteArray in packets[team]:
+			Wire.send(_channel, id, data)
 	if devices:
 		devices.sync()
 	if allow_review and phase == Rules.LOBBY:
