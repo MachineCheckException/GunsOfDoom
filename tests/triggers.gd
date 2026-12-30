@@ -188,6 +188,7 @@ func _whisper() -> void:
 		check(close == [18, 36, 12][zone] and close == Guns.damage(Guns.WHISPER, 2.0, zone), "flat until 18m")
 		check(Guns.damage(Guns.WHISPER, 25.0, zone) < 0.75 * close, "decline after 18m")
 		check(Guns.damage(Guns.WHISPER, 32.0, zone) < 0.45 * close and Guns.damage(Guns.WHISPER, 44.0, zone) == 0, "falloff")
+	check(Guns.damage(Guns.WHISPER, 19.6) * 6 < 100 and Guns.damage(Guns.WHISPER, 18.0) * 6 >= 100, "extra torso hit beyond the quiet zone")
 	for tick in 139:
 		step(true)
 		check(shots.size() == 1 + tick / 6, "WHISPER sustained fire " + str(tick))

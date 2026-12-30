@@ -262,7 +262,7 @@ static func damage(weapon: int, distance: float, zone := 0) -> int:
 	if weapon == TWIN:
 		return roundi(power * lerpf(1.0, 0.45, smoothstep(8.0, 24.0, distance)))
 	if weapon == WHISPER:
-		return roundi(power * lerpf(1.0, 0.39, smoothstep(18.0, 32.0, distance)))
+		return roundi(power * lerpf(1.0, 0.39, clampf((distance - 18.0) / 11.0, 0.0, 1.0)))
 	if weapon == FANG:
 		return roundi(power * lerpf(1.0, 0.68, smoothstep(33.0, 60.0, distance)))
 	if weapon == TRIDENT:
