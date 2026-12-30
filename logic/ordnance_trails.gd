@@ -124,7 +124,7 @@ func trail(kind: int, head: Vector3, dir: Vector3, travelled: float) -> void:
 	if kind in [Gear.HAMMER,Gear.BOLT] or dist > 5.0:
 		_glow(head-dir*.08,tint,width*1.52)
 
-func finish(delta: float) -> void:
+func finish(delta: float, soft_flash := false) -> void:
 	for i in range(bursts.size()-1,-1,-1):
 		var burst := bursts[i]
 		burst.age += delta
@@ -133,13 +133,18 @@ func finish(delta: float) -> void:
 			continue
 		var t := burst.age / burst.life
 		var tint := burst.tint
-		tint.a = 1.0 - t
+		# Keep the impact readable. The flashbang veil, warnings and throw
+		# preview are separate from this short decorative burst.
+		var reduce := soft_flash and burst.flare > .30
+		tint.a = (1.0 - t) * (.42 if reduce else 1.0)
 		var dist := (1.0 - exp(-t*2.7)) * burst.speed * burst.life * .64
 		var fall := Vector3.DOWN * (6.0*burst.age*burst.age)
 		for dir in burst.rays:
 			var head := burst.pos + dir*dist + fall
 			var start := head - (dir + Vector3.DOWN*t*.8)*minf(dist,.21)
 			_streak(start,head,tint,.023*(1.0-.65*t))
+		if reduce:
+			continue
 		var core := burst.pos + Vector3.UP*burst.flare*t*.7
 		_glow(core,Color(tint,tint.a*tint.a),burst.flare*(1.0 + .6*t))
 		if burst.flare > .5:

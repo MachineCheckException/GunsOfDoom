@@ -131,6 +131,7 @@ run_check --headless --fixed-fps 70 --script res://tests/reload_special.gd
 run_check --headless --fixed-fps 70 --script res://tests/extra_models.gd
 run_check --headless --fixed-fps 70 --script res://tests/aim_models.gd
 run_check --headless --fixed-fps 70 --script res://tests/aim_touch.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/comfort.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/weapon_hints.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/aim.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/aim.gd -- --touch --mute

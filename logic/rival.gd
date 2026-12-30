@@ -13,7 +13,7 @@ const Runner = preload("res://logic/runner.gd")
 const Options = preload("res://logic/arena_options.gd")
 const Falling = preload("res://logic/fall_physics.gd")
 # Distance in metres. Only the rendered rig, its contact patch and extra
-# muzzle lighting change. The shot flash and team markers are always drawn.
+# muzzle lighting change. Team markers and flash preferences apply to both rigs.
 const COMPACT_AT := [12.0, 18.5, 21.0]
 const FULL_AT := [8.0, 14.5, 16.0]
 const SHADOW_RANGE := [7.0, 14.0, 21.0]
@@ -126,6 +126,11 @@ var _pose_age := 0.0
 var _pose_offset := 0.0
 var _last_wound := 0.0
 var _last_flash := 0.0
+var soft_flash := false:
+	set(value):
+		soft_flash = value
+		if value and _flash:
+			_show_flash(0.0)
 var _quality_changed := false
 var quality := Options.Quality.HIGH:
 	set(value):
@@ -596,7 +601,11 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		_last_wound = _wound
 		_paint.set_shader_parameter("impact", _wound)
 		_steel.set_shader_parameter("impact", _wound)
-	var flash := smoothstep(0.63, 1.0, _shot) * Motion.flash(weapon)
+	_show_flash(0.0 if soft_flash else smoothstep(0.63, 1.0, _shot) * Motion.flash(weapon))
+	if not _compact:
+		_action(reload)
+
+func _show_flash(flash: float) -> void:
 	if _last_flash != flash:
 		_last_flash = flash
 		_paint.set_shader_parameter("muzzle", flash)
@@ -614,8 +623,6 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		_flash.scale = Vector3.ONE * (0.66 if weapon == Ballistics.PISTOL else size) * flash
 		if _light:
 			_light.light_energy = flash * 3.4
-	if not _compact:
-		_action(reload)
 
 func _action(t: float) -> void:
 	if weapon >= Extra.FIRST and t <= 0.0:

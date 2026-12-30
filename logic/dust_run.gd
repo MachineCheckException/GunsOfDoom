@@ -284,6 +284,14 @@ func set_quality(level: int) -> void:
 	for actor: Operator in avatars.values():
 		actor.quality = level
 
+func set_intense_flash(enabled: bool) -> void:
+	runner.soft_flash = not enabled
+	equipment.view.soft_flash = runner.soft_flash
+	if is_instance_valid(range_session.projectiles):
+		range_session.projectiles.soft_flash = runner.soft_flash
+	for actor: Operator in avatars.values():
+		actor.soft_flash = runner.soft_flash
+
 func change_mode(next: Mode) -> void:
 	assist.reset()
 	equipment.slot.present(0)
@@ -1337,6 +1345,7 @@ func _sync_remote(state: Dictionary) -> void:
 			model.name = "Operator%d" % slot
 			add_child(model)
 		model.quality = options.values.quality
+		model.soft_flash = runner.soft_flash
 		avatars[slot] = model
 		_steps[slot] = Footsteps.new()
 	var actor := avatars[slot]

@@ -169,7 +169,7 @@ func apply(game, key: String) -> void:
 	var local: bool = not game.automated and DisplayServer.get_name() != "headless"
 	match key:
 		"shake": game.runner.stable_view = not enabled
-		"flash": game.runner.soft_flash = not enabled
+		"flash": game.set_intense_flash(enabled)
 		"awards": game.highlights.set_awards(enabled)
 		"replay": game.highlights.record_replay(game.arena.room_state, enabled)
 		"restore": game.restore_aim = enabled

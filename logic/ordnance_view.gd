@@ -23,6 +23,7 @@ class Prop:
 	var body: MeshInstance3D
 
 var quality := 1
+var soft_flash := false
 var mask := 0
 var camera: Camera3D
 var overlay: Overlay
@@ -284,7 +285,7 @@ func tick(delta: float) -> void:
 				best = dist
 	for id in expired:
 		_remove(id)
-	trails.finish(delta)
+	trails.finish(delta, soft_flash)
 	_veil = maxf(0,_veil-delta)
 	if overlay:
 		var protection := .98 * smoothstep(0,.39,_veil)

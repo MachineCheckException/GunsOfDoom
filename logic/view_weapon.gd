@@ -324,7 +324,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		# The slide rides back with the shot and springs home before the
 		# next round. The long receiver has a heavier, slower return.
 		_bolt.position.z = kick * (0.028 if _shown == 3 else 0.049)
-	if twin and runner.muzzle >= 0.99 and _light < 0.99:
+	if twin and runner.muzzle >= 0.99 and prior < 0.99:
 		_eject_at = seconds + 0.174
 		_ejecting = false
 	if _eject_at >= 0.0:

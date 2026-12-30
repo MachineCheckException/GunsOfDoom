@@ -248,6 +248,7 @@ func _bind_flight() -> void:
 	projectiles = load("res://logic/ordnance_view.gd").new()
 	_structure.add_child(projectiles)
 	projectiles.mask = MASK
+	projectiles.soft_flash = _runner.soft_flash
 	projectiles.bind(_host.sound if _host else null, _runner.camera, panel.get_parent())
 	drill.ordnance.event.connect(projectiles.show_event)
 	drill.ordnance.blinded.connect(_flash)
