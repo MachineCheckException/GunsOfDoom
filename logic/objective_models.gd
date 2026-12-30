@@ -5,6 +5,9 @@ const Rules = preload("res://logic/party_rules.gd")
 const Layout = preload("res://logic/arena_layout.gd")
 const FLAGS := [preload("res://art/objectives/flag_red.glb"), preload("res://art/objectives/flag_gold.glb")]
 const CLOTH = preload("res://shaders/pennant.gdshader")
+const CARGO = preload("res://art/objectives/cargo.glb")
+const DRIVE := 1.8 / 70.0
+const WHEEL := 0.22
 var _mode := -1
 var _ray := PhysicsRayQueryParameters3D.new()
 var _paint := StandardMaterial3D.new()
@@ -12,6 +15,15 @@ var _cloth := ShaderMaterial.new()
 var _docks: Array[MeshInstance3D] = []
 var _poles: Array[MeshInstance3D] = []
 var _flags: Array[MeshInstance3D] = []
+var _cargo: Node3D
+var _axles: Array[MeshInstance3D] = []
+var _track: Array[Vector3] = []
+var _leg := -1
+var _heading := Basis.IDENTITY
+var _destination := Vector3.INF
+var _corner := Vector3.INF
+var _stage := 0
+var _arena := -1
 
 func _init() -> void:
 	_paint.vertex_color_use_as_albedo = true
@@ -26,6 +38,11 @@ func clear() -> void:
 	_docks.clear()
 	_poles.clear()
 	_flags.clear()
+	_cargo = null
+	_axles.clear()
+	_track.clear()
+	_stage = 0
+	_arena = -1
 	_mode = -1
 
 func _instance(scene: PackedScene) -> Node3D:
@@ -42,6 +59,15 @@ func _prepare(scenario: int) -> void:
 	if _mode != -1:
 		clear()
 	_mode = scenario
+	if scenario == Rules.PAYLOAD:
+		_cargo = _instance(CARGO)
+		_axles.append(_cargo.find_child("FrontAxle", true, false))
+		_axles.append(_cargo.find_child("RearAxle", true, false))
+		var lights := _cargo.find_child("RunningLights", true, false) as MeshInstance3D
+		var material := _paint.duplicate() as StandardMaterial3D
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		lights.material_override = material
+		return
 	for i in 2:
 		var flag := _instance(FLAGS[i])
 		flag.rotation.y = PI / 2 if i == 0 else -PI / 2
@@ -75,6 +101,60 @@ func _present_flags(run, eye: Vector3, marks: Array, stage: int) -> void:
 		_poles[i].visible = seen
 		_flags[i].visible = seen
 
+func _steer(at: Vector3, snap: bool) -> void:
+	# Snapshot positions are authoritative. Use the surveyed path only
+	# to face the next bend and keep the wheels on the ramp at corners.
+	var best := INF
+	var index := 1
+	for i in range(1, _track.size()):
+		var p := Geometry3D.get_closest_point_to_segment(at, _track[i - 1], _track[i])
+		var dist := p.distance_squared_to(at)
+		if dist < best:
+			best = dist
+			index = i
+	var forward := _track[index] - _track[index - 1]
+	if best > 0.01 and not snap:
+		forward = at - _destination
+	if forward.length_squared() > 0.000001 and absf(forward.normalized().y) < 0.999:
+		_heading = Basis.looking_at(forward, Vector3.UP)
+	if snap:
+		_cargo.global_position = at
+		_cargo.basis = _heading
+		_corner = Vector3.INF
+		for axle in _axles:
+			axle.rotation.x = 0.0
+	elif index == _leg + 1 and _track[index - 1].distance_to(at) < 1.0:
+		_corner = _track[index - 1]
+	_leg = index
+	_destination = at
+
+func _drive(run, eye: Vector3, at: Vector3, stage: int, arena: int) -> void:
+	var reset := stage != _stage or arena != _arena
+	if reset:
+		_stage = stage
+		_arena = arena
+		_track = Layout.objectives(arena).route
+		if stage == 2:
+			_track.reverse()
+	if reset or at != _destination:
+		_steer(at, reset or _cargo.global_position.distance_squared_to(at) > 4.0)
+	var old := _cargo.global_position
+	var next := old
+	if _corner.is_finite():
+		next = next.move_toward(_corner, DRIVE)
+		if next == _corner:
+			_corner = Vector3.INF
+	if not _corner.is_finite():
+		next = next.move_toward(_destination, maxf(0.0, DRIVE - old.distance_to(next)))
+	_cargo.global_position = next
+	if not _cargo.basis.is_equal_approx(_heading):
+		_cargo.basis = _cargo.basis.slerp(_heading, 0.20).orthonormalized()
+	if old != next:
+		var spin := -old.distance_to(next) / WHEEL
+		for axle in _axles:
+			axle.rotate_x(spin)
+	_cargo.visible = _sighted(run, eye, next + Vector3.UP * 0.65)
+
 func sync(run) -> void:
 	if not run.online or not run.friends:
 		if _mode != -1:
@@ -83,13 +163,15 @@ func sync(run) -> void:
 	var state: Dictionary = run.arena.room_state
 	var rules: Dictionary = state.get("rules", {})
 	var scenario := Rules.scenario(rules)
-	if state.get("phase") != Rules.LIVE or scenario != Rules.FLAGS:
+	if state.get("phase") != Rules.LIVE or scenario not in [Rules.FLAGS, Rules.PAYLOAD]:
 		if _mode != -1:
 			clear()
 		return
 	var objective: Dictionary = state.get("objective", {})
 	var marks: Array = objective.get("marks", [])
-	if marks.size() != 4:
+	var stage: int = objective.get("stage", 0)
+	if (scenario == Rules.FLAGS and marks.size() != 4) \
+			or (scenario == Rules.PAYLOAD and (marks.is_empty() or stage not in [1, 2])):
 		hide()
 		return
 	for p: Vector3 in marks:
@@ -101,6 +183,10 @@ func sync(run) -> void:
 		hide()
 		return
 	_prepare(scenario)
-	_ray.collision_mask = Layout.mask(Rules.arena(rules))
-	_present_flags(run, camera.global_position, marks, objective.get("stage", 0))
+	var arena := Rules.arena(rules)
+	_ray.collision_mask = Layout.mask(arena)
+	if scenario == Rules.FLAGS:
+		_present_flags(run, camera.global_position, marks, stage)
+	else:
+		_drive(run, camera.global_position, marks[0], stage, arena)
 	show()

@@ -183,11 +183,87 @@ func _flag_test() -> void:
 	await process_frame
 	_check(not models.visible and not models.get_child_count(), "results cleanup")
 
+func _cargo_test() -> void:
+	_assets(Models.CARGO, 4, 1.138, 5200)
+	var arena := Rules.arena(Rules.preset(Rules.PAYLOAD))
+	var path: Array[Vector3] = Layout.objectives(arena).route
+	for phase in [1, 2]:
+		if phase == 2:
+			path.reverse()
+		_show(Rules.PAYLOAD, phase, [path[0], path[1]])
+		var cart := models._cargo
+		var heading := (path[1] - path[0]).normalized()
+		_check(cart.global_position == path[0] and heading.dot(-cart.basis.z) > 0.999, "cart start or reverse")
+		_check(models._axles[0].position.distance_to(Vector3(0, 0.22, -0.457)) < 0.003, "wheel pivot")
+		if phase == 1:
+			camera.position = path[0] + Vector3(3.2, 1.84, -1.35)
+			camera.look_at(path[0] + Vector3.UP * 0.63)
+			camera.fov = 31.0
+			models.sync(run)
+			await _shoot("cargo")
+			screen.collision_layer = Layout.mask(arena)
+			screen.position = camera.position.lerp(path[0], 0.5)
+			await physics_frame
+			await physics_frame
+			models.sync(run)
+			_check(not cart.visible, "wall revealed the load")
+			screen.position.z = 9.0
+			await physics_frame
+			await physics_frame
+		var spin := models._axles[0].basis
+		var first := path[0].move_toward(path[1], 0.36)
+		_show(Rules.PAYLOAD, phase, [first])
+		_check(absf(cart.global_position.distance_to(path[0]) - Models.DRIVE) < 0.0001, "stutter at low update rate")
+		for i in 14:
+			models.sync(run)
+		_check(cart.global_position.distance_to(first) < 0.0001 and not models._axles[0].basis.is_equal_approx(spin),
+				"wheel travel")
+		spin = models._axles[0].basis
+		for i in 35:
+			models.sync(run)
+		_check(models._axles[0].basis.is_equal_approx(spin), "moving wheels at rest")
+		# One 5 Hz update straddles the bend. The cart must follow both
+		# segments and pass the corner at tick seven, not cut through it.
+		var before := path[1].move_toward(path[0], 0.18)
+		var after := path[1].move_toward(path[2], 0.18)
+		_show(Rules.PAYLOAD, phase, [before])
+		_check(cart.global_position == before, "large correction")
+		_show(Rules.PAYLOAD, phase, [after])
+		for i in 6:
+			models.sync(run)
+		_check(cart.global_position.distance_to(path[1]) < 0.0001, "cut corner")
+		for i in 7:
+			models.sync(run)
+		_check(cart.global_position.distance_to(after) < 0.0001, "corner speed")
+		# Follow the same ascending and descending path in both directions.
+		_show(Rules.PAYLOAD, phase, [first])
+		var a := first
+		for i in range(1, path.size()):
+			while a != path[i]:
+				a = a.move_toward(path[i], 0.36)
+				_show(Rules.PAYLOAD, phase, [a])
+				for t in 14:
+					models.sync(run)
+				_check(a.distance_to(cart.global_position) < 0.0001, "drift on cargo path")
+		_check(models._cargo == cart, "cart reallocated")
+		smoke.center = cart.global_position + Vector3.UP
+		models.sync(run)
+		_check(not cart.visible, "smoke revealed the load")
+		smoke.center = Vector3.INF
+	_show(Rules.PAYLOAD, 0, [path[0], path[1]])
+	_check(not models.visible, "invalid leg")
+	run.online = false
+	models.sync(run)
+	run.online = true
+	await process_frame
+	_check(not models.get_child_count(), "cleanup on disconnect")
+
 func _run() -> void:
 	_setup()
 	await physics_frame
 	await physics_frame
 	await _flag_test()
+	await _cargo_test()
 	models.clear()
 	models.clear()
 	if not failures:
