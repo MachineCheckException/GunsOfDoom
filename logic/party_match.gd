@@ -325,12 +325,44 @@ func _depart_live(peer: int, member: Dictionary) -> void:
 		_finish(Rules.LEFT, victor)
 		_results.append(departed)
 		return
-	if rules.bots:
+	if rules.bots and not rules.get("bot_limit", 0):
 		_replace(f, -1 - f.slot)
 	else:
 		_detach_fighter(f)
 		f.body.queue_free()
 		_invalidate_contacts()
+		if rules.bots:
+			_fill_vacancies()
+
+func _fill_vacancies() -> void:
+	var budget: int = rules.get("bot_limit", 0) if rules.get("bot_limit", 0) else Rules.capacity(rules)
+	var occupied := 0
+	var counts := [0, 0]
+	var reserve: Array[Fighter] = []
+	for f: Fighter in fighters.values():
+		counts[f.team] += 1
+		occupied |= 1 << f.slot
+		if f.bot:
+			reserve.append(f)
+	# If the last human on one side leaves with the cap already reached,
+	# transfer a bot instead of abandoning the other side without an opponent.
+	if 0 in counts and reserve.size() == budget:
+		var retire: Fighter = reserve.pop_back()
+		counts[retire.team] -= 1
+		occupied &= ~(1 << retire.slot)
+		_detach_fighter(retire)
+		retire.body.queue_free()
+		_invalidate_contacts()
+	while reserve.size() < budget and counts[0] + counts[1] < Rules.capacity(rules):
+		var side := 1 if counts[0] > counts[1] else 0
+		var slot := side * Wire.TEAM_SIZE
+		while occupied & (1 << slot):
+			slot += 1
+		occupied |= 1 << slot
+		counts[side] += 1
+		var bot := _create_fighter(-1 - slot, slot)
+		bot.body.credits = rules.cash
+		reserve.append(bot)
 
 func _clear_fighters() -> void:
 	ground.clear()
@@ -380,20 +412,14 @@ func _launch() -> void:
 	_shot_ray.collision_mask = Layout.mask(layout.arena)
 	configure_bots(rules.get("skill", 1), layout.arena)
 	phase = Rules.LIVE
-	var occupied := 0
 	for peer in members:
 		var slot: int = members[peer].slot
-		occupied |= 1 << slot
 		var f := _create_fighter(peer, slot)
 		f.bot = false
 		f.aim_enabled = true
 		f.body.credits = rules.cash
 	if rules.bots:
-		for side in 2:
-			for i in rules.size:
-				var slot: int = side * Wire.TEAM_SIZE + i
-				if not (occupied & (1 << slot)):
-					_create_fighter(-1 - slot, slot).body.credits = rules.cash
+		_fill_vacancies()
 	_seconds = rules.minutes * 60
 
 func _finish(reason: int, winner: int) -> void:

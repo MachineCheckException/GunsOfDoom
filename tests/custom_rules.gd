@@ -65,6 +65,11 @@ func _run() -> void:
 		invalid(bad)
 	for skill in 3:
 		exercise({"skill": skill})
+	for limit in 7:
+		exercise({"bot_limit": limit})
+	invalid({"bot_limit": 7})
+	invalid({"bot_limit": -1})
+	invalid({"bot_limit": 2, "bots": false})
 	invalid({"skill": 3})
 	invalid({"skill": 0, "bots": false})
 	for item in range(1, Guns.WEAPON_COUNT + 1):
@@ -103,6 +108,19 @@ func _run() -> void:
 	room.rules = Rules.defaults().merged({"arsenal": 1, "kit": Guns.PIKE})
 	room._spawn(f)
 	check(f.body.weapon == Guns.PIKE and f.body.owned_mask == 8 and not room.buy(f, Wire.buy(f.life, 1)), "fixed")
+	room._lobby()
+	exercise({"bot_limit": 1})
+	room.act(2, "ready", {"ready": true})
+	check(room.act(1, "start", {}).is_empty(), "capped start")
+	room._launch()
+	check(room.fighters.size() == 3 and room.fighters.has(-2), "single bot on red")
+	room.depart(2)
+	check(room.fighters.size() == 2 and room.fighters.has(-1 - Wire.TEAM_SIZE), "one opponent after yellow leaves")
+	check(room.state().players.size() == 2, "capped live roster")
+	room._lobby()
+	exercise({"bot_limit": 3})
+	room._launch()
+	check(room.fighters.size() == 4 and room.fighters.has(-2 - Wire.TEAM_SIZE), "balanced cap")
 	if not failed:
 		print("PASS: ", checks, " custom options, immutable cards, authority and bounded guest summary checks")
 	quit(int(failed))
