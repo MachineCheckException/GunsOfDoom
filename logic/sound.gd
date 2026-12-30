@@ -1,6 +1,7 @@
 extends Node
 ## Short original samples, positional voices and synthesized UI / mission effects.
 const RATE := 24000
+const Acoustics = preload("res://logic/weapon_acoustics.gd")
 const GUNS := [
 	preload("res://art/effects/pulse.wav"),
 	preload("res://art/effects/scatter.wav"),
@@ -224,7 +225,18 @@ func footfall(speed: float, low: bool, landing: bool, origin := Vector3.INF, gai
 		_local_clip(clip, volume, pitch)
 
 func gun(weapon: int, from: Vector3 = Vector3.INF, gain_db := 0.0) -> void:
-	if muted or gun_level <= 0.0:
+	if muted or gun_level <= 0.0 or weapon < 1:
+		return
+	if weapon > GUNS.size():
+		match weapon:
+			7: _weapon_cue("switch", from, gain_db)
+			8, 13: gun(5, from, gain_db)
+			9: gun(1, from, gain_db)
+			10: gun(2, from, gain_db)
+			11: gun(4, from, gain_db)
+			12: _weapon_cue("latch", from, gain_db)
+			14: _weapon_cue("bolt", from, gain_db)
+			15: _weapon_cue("blast", from, gain_db)
 		return
 	var volume: float = GUN_DB[weapon - 1] + linear_to_db(gun_level)
 	var clip: AudioStream = GUNS[weapon - 1]
@@ -233,3 +245,20 @@ func gun(weapon: int, from: Vector3 = Vector3.INF, gain_db := 0.0) -> void:
 		_spatial_clip(clip, from, volume + gain_db, pitch, true)
 	else:
 		_local_clip(clip, volume, pitch)
+
+func _weapon_cue(key: String, origin: Vector3, gain_db: float) -> void:
+	if muted or gun_level <= 0.0 or not clips.has(key):
+		return
+	var level: float = VOICES[key][7] + gain_db + linear_to_db(gun_level)
+	if origin.is_finite():
+		_spatial_clip(clips[key], origin, level, 1.0, true)
+	else:
+		_local_clip(clips[key], level, 1.0)
+
+func flight(weapon: int, origin: Vector3, gain_db := 0.0) -> void:
+	if Acoustics.kind(weapon, &"flight") != &"":
+		_weapon_cue("switch", origin, gain_db)
+
+func impact(weapon: int, origin: Vector3 = Vector3.INF, gain_db := 0.0) -> void:
+	if Acoustics.kind(weapon, &"impact") != &"":
+		_weapon_cue("blast" if weapon == 15 else "hit", origin, gain_db)

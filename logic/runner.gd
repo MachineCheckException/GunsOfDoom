@@ -180,7 +180,7 @@ func has_weapon(which: int) -> bool:
 	return Ballistics.valid_weapon(which) and bool(owned_mask & (1 << (which - 1)))
 
 func purchase(which: int, free := false) -> bool:
-	if hp <= 0 or not Ballistics.valid_item(which) or has_weapon(which):
+	if hp <= 0 or not Ballistics.valid_item(which) or has_weapon(which) or which in [Ballistics.BLADE, Ballistics.HAMMER]:
 		return false
 	var shield := Ballistics.shield_capacity(which)
 	var cost := 0 if free else Ballistics.price(which)
@@ -243,7 +243,7 @@ func select(which: int, sound: Sound) -> void:
 		sound.play("switch")
 
 func can_aim() -> bool:
-	return hp > 0 and reload_ticks == 0 and swap <= 0.0 and ammo() > 0
+	return Ballistics.supports_aim(weapon) and hp > 0 and reload_ticks == 0 and swap <= 0.0 and ammo() > 0
 
 func clear_aim() -> void:
 	_aim_progress = 0.0
@@ -304,6 +304,8 @@ func _tick_trigger(held: bool) -> void:
 
 func _consume_round() -> void:
 	cooldown = Ballistics.cooldown_ticks(weapon, spin)
+	if weapon == Ballistics.BLADE:
+		return
 	if weapon == Ballistics.RIVET:
 		spin = mini(Ballistics.RAMP_MAX, spin + Ballistics.RAMP_STEP)
 	magazines[weapon - 1] -= 1
@@ -370,6 +372,8 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 		var face := facing()
 		var wish := cmd.move.limit_length()
 		var speed := DUCK if crouched else (RUN if cmd.sprint else WALK)
+		if weapon == Ballistics.BLADE and (cmd.switch_to == 0 or cmd.switch_to == weapon):
+			speed *= 1.08
 		if weapon == Ballistics.RIVET and not crouched:
 			speed *= 0.84
 			if cmd.shoot:

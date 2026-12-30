@@ -83,6 +83,9 @@ func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool,
 			stroke(at + Vector2(12, 12.5), [Vector2(-r.x, r.y), r, r + Vector2(-2.8,-2.8) * side], CHALK, 1.3)
 	else:
 		keycap(at.x + 12, y, "Q")
+	if weapon_id == GunsHUD.BLADE:
+		caption(at.x + 54, y, "BLADE", 13, CHALK, MID, true)
+		return
 	# Reserve the three-digit counter even below 100 to avoid a layout jump.
 	# The panel and its draggable touch target keep their existing dimensions.
 	var wide := capacity >= 100

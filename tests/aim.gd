@@ -68,6 +68,12 @@ func _profiles() -> void:
 		p.pitch = 0.0
 		run.select_weapon(gun)
 		_step(24)
+		if not Guns.supports_aim(gun):
+			_focus(true)
+			_step(24)
+			_check(not p.can_aim() and p.aim_blend == 0.0, "unscoped weapon")
+			_focus(false)
+			continue
 		_check(p.weapon == gun and p.aim_blend == 0.0 and p.can_aim(), "weapon ready")
 		var capacity := Guns.capacity(gun)
 		var hip := p.camera.fov
@@ -162,6 +168,10 @@ func _profiles() -> void:
 
 func _cancel() -> void:
 	var p := run.runner
+	run.select_weapon(1)
+	_step(24)
+	run.select_weapon(Guns.RIVET)
+	_step(24)
 	for mode in [Run.Mode.PAUSE, Run.Mode.MAP, Run.Mode.ARMORY]:
 		_focus(true)
 		_step(22)
@@ -174,7 +184,10 @@ func _cancel() -> void:
 	if run.mobile:
 		_tap(run.touch.weapon.get_center())
 	else:
-		_mouse(MOUSE_BUTTON_WHEEL_UP, true)
+		var key := InputEventKey.new()
+		key.keycode = KEY_Q
+		key.pressed = true
+		run._input(key)
 	_step(18)
 	_check(p.weapon == 1 and p.aim_blend == 0.0 and not run.take_command().aim, "weapon swap drops aim")
 	_focus(true)
@@ -194,6 +207,8 @@ func _cancel() -> void:
 func _rules() -> void:
 	var p := run.runner
 	for weapon in range(1, Guns.WEAPON_COUNT + 1):
+		if not Guns.supports_aim(weapon):
+			continue
 		var hip := Guns.new()
 		var aim := Guns.new()
 		aim.steady = 1.0

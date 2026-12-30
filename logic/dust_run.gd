@@ -486,6 +486,7 @@ func request_reload() -> void:
 
 func _sync_armory() -> void:
 	armory.free_roam = not online
+	armory.allowed_mask = Ballistics.ALL_WEAPONS & ~(1 << (Ballistics.BLADE - 1)) & ~(1 << (Ballistics.HAMMER - 1))
 	armory.left_handed = mobile and touch.stick_home.x >= touch.center.x
 	armory.current_weapon = runner.weapon
 	armory.credits = runner.credits
@@ -1162,7 +1163,8 @@ func discharge() -> void:
 			var target := origin + direction * reach
 			var contact := trace(origin, target)
 			ends.append(target if contact.is_empty() else contact.position)
-		trails.launch(muzzle, origin, ends, runner.weapon, true)
+		if runner.weapon != Ballistics.BLADE:
+			trails.launch(muzzle, origin, ends, runner.weapon, true)
 	runner.kick_weapon()
 
 func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) -> void:
@@ -1187,6 +1189,8 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 		if team_mode:
 			gain_db = -7.0 if shooter.team == local_team else -2.0
 		sound.gun(weapon, origin, gain_db)
+	if weapon == Ballistics.BLADE:
+		return
 	if muzzle.distance_to(origin) > 2.5:
 		muzzle = origin
 	trails.launch(muzzle, origin, ends, weapon, own, runner.camera.global_position if team_mode or friends else Vector3.INF)
@@ -1194,6 +1198,8 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false, shield := 0) -> void:
 	if not online:
 		return
+	if _shot_weapon[attacker] == Ballistics.BLADE and (victim == local_slot or attacker == local_slot):
+		sound.impact(Ballistics.BLADE)
 	if victim == local_slot:
 		# HP comes exclusively from snapshots. This event only drives feedback.
 		runner.hurt = minf(1, runner.hurt + 0.65)

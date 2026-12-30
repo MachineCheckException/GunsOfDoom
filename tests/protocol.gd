@@ -36,7 +36,8 @@ func _frames() -> void:
 			f.body.crouched = true
 		f.body.owned_mask = Wire.Ballistics.ALL_WEAPONS
 		f.body.weapon = 1 + i % Wire.Ballistics.WEAPON_COUNT
-		f.body.magazines = PackedInt32Array([0, 7, 30, 11, 23, 100 - i])
+		for j in 6:
+			f.body.magazines[j] = [0, 7, 30, 11, 23, 100 - i][j]
 		f.body.armor = 0 if f.bot else (i % 51)
 		f.body.credits = Guns.MAX_CREDITS - i
 		f.body.spin = i % (Guns.RAMP_MAX + 1)
@@ -50,7 +51,7 @@ func _frames() -> void:
 		f.deaths = f.kills
 		f.body.hp = 0 if i in [3, 5] else 100 - i
 		f.respawn = 1.857 if f.body.hp == 0 else 0.0
-		f.body.reload_ticks = 69 if f.body.hp > 0 and i % 4 != 2 else 0
+		f.body.reload_ticks = mini(Guns.reload_duration(f.body.weapon), 69) if f.body.hp > 0 and i % 4 != 2 else 0
 	var frame := Frame.encode(7654321, actors, scores)
 	var recovered := Frame.players(frame)
 	_check(frame[0] == Wire.Kind.FRAME and frame.size() < 33 * Wire.TEAM_SLOTS
@@ -90,7 +91,9 @@ func _frames() -> void:
 	var sorted := actors.duplicate()
 	sorted.push_front(sorted.pop_at(first_bot))
 	invalid = Frame.encode(99, sorted, scores)
+	invalid[Frame.HEADER] |= 4
 	invalid[Frame.HEADER + 2] |= Frame.WEAPON_HIGH | 128
+	invalid[Frame.HEADER + Frame.BASE] = 0
 	_check(Frame.players(invalid).is_empty(), "invalid compact bot weapon")
 	var saved_slot: int = actors[1].slot
 	actors[1].slot = actors[0].slot
@@ -122,6 +125,7 @@ func _maximum(actors: Array, scores: Array[int]) -> void:
 		f.body.position = Vector3(3, 5, 7)
 		f.body.velocity = Vector3(8, 9, 10)
 		f.body.weapon = Guns.RIVET
+		f.body.owned_mask = 63
 		f.body.hp = 100
 		f.body.reload_ticks = 245
 		f.body.armor = Guns.MAX_SHIELD
@@ -285,6 +289,7 @@ func _weapons(f: Server.Fighter) -> void:
 	cmd.shoot = true
 	for weapon in range(1, Guns.WEAPON_COUNT + 1):
 		body.weapon = weapon
+		body.owned_mask = 63 if weapon <= 6 else Guns.ALL_WEAPONS
 		body.reload_ticks = Guns.reload_duration(weapon)
 		var raw := Wire.input_frame(cmd, body, 10, true)
 		var decoded := Wire.decode_input(raw, 0, true)
@@ -307,8 +312,15 @@ func _weapons(f: Server.Fighter) -> void:
 			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 9 byte layout")
 			_corrupt_gear(full, false)
 			_corrupt_gear(packed, true)
-			raw[0] |= 32
+			raw[0] |= 48
+			raw[21] = 3
 			_check(not Wire.decode_input(raw, 0, true), "shield is not a weapon")
+		var step := writer.encode(f.life, weapon, weapon - 1)
+		_check(reader.unpack(step, 10, true) == 1 and reader.command(0).switch_to == weapon, "full weapon mask")
+	writer.clear()
+	for id in range(1, 7):
+		body.weapon = id
+		writer.push(cmd, body, 10, true)
 	var batch := writer.encode(f.life, 6)
 	_check(reader.unpack(batch, 10, true) == 6, "six different choices in one window")
 	for i in 6:
@@ -323,7 +335,9 @@ func _weapons(f: Server.Fighter) -> void:
 			"SCATTER and RIVET share the low weapon bits")
 	for i in 6:
 		_check(reader.command(i).switch_to == (6 if i & 1 else 2), "extension lost on repeated movement")
-	batch[InputWindow.HEADER + 1] |= 32
+	batch[InputWindow.HEADER + 1] |= 48
+	batch[13] |= 128
+	batch.insert(InputWindow.HEADER, 63)
 	_check(reader.unpack(batch, 10, true) == 0, "invalid extended weapon on repeated movement")
 
 func _corrupt_gear(data: PackedByteArray, compact: bool) -> void:

@@ -388,6 +388,13 @@ func _fire(f: Fighter, active: Array) -> void:
 		if contact:
 			stop = start + dir * nearest
 			var power := Ballistics.damage(body.weapon, nearest, zone)
+			if body.weapon == Ballistics.BLADE:
+				# The first unobstructed ray contact, including the target's
+				# back arc. The attacker cannot declare a critical hit.
+				var toward := Vector2(dir.x, dir.z).normalized()
+				var back := toward.dot(Vector2.from_angle(contact.body.yaw)) > 0.65
+				power = 110 if back else 45
+				zone = HitZones.BODY
 			if power > 0:
 				var totals: Vector3i = damage.get(contact, Vector3i.ZERO)
 				totals[zone] += power

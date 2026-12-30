@@ -147,7 +147,7 @@ func _compare(local: Runner, peer: Arena.Fighter, weapon: int) -> void:
 		room._inputs(peer, writer.encode(peer.life, peer.received + 1, peer.ack))
 		room.tick += 1
 		room._advance(DT)
-		_check(peer.body.gear() == local.gear() and peer.body.aim_blend == local.aim_blend, "gear or ADS mismatch")
+		_check(peer.body.gear() == local.gear() and peer.body.extra_gear() == local.extra_gear() and peer.body.aim_blend == local.aim_blend, "gear or ADS mismatch")
 		_check(predicted.is_empty() == volley.is_empty(), "trigger mismatch")
 		if not volley.is_empty():
 			var start := Wire.vector(volley, 3)
@@ -179,8 +179,11 @@ func _run() -> void:
 	player.set_script(Runner)
 	room.add_child(player)
 	for id in range(1, Guns.WEAPON_COUNT + 1):
+		var before := matches
 		_compare(player, peer, id)
-	_check(matches == 108, "expected trajectory count")
+		_check(matches > before, "no verified trajectories for %d" % id)
+		if id == Guns.RIVET:
+			_check(matches == 108, "original six trajectory count")
 	if not failed:
 		print("PASS: target series and ", matches, " predicted trajectories matched the server")
 	quit(1 if failed else 0)

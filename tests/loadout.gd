@@ -162,6 +162,11 @@ func _reloads() -> void:
 		body.tick_reload(true)
 		_check(body.reload_ticks == 0 and body.can_fire(), "full reload ignored")
 		var before := shots
+		if weapon == Guns.BLADE:
+			room._fire(shooter, [shooter])
+			body.tick_reload(true)
+			_check(body.cooldown == 39 and body.ammo() == 1 and not body.reload_ticks, "no blade ammo leak")
+			continue
 		for i in capacity:
 			body.cooldown = 0
 			room._fire(shooter, [shooter])
@@ -228,6 +233,10 @@ func _ramp() -> void:
 
 func _codec() -> void:
 	var body := shooter.body
+	# Keep these corruptions pinned to the original unextended offsets.
+	body.owned_mask = 63
+	for id in range(Guns.JUDGE, Guns.WEAPON_COUNT + 1):
+		body.magazines[id - 1] = Guns.capacity(id)
 	body.credits = Guns.MAX_CREDITS
 	body.armor = 49
 	body.magazines[Guns.PISTOL - 1] = 19
