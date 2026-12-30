@@ -65,12 +65,22 @@ func take(f, data: PackedByteArray, tick: int, space: PhysicsDirectSpaceState3D)
 	if not enabled or not f or f.bot or f.id <= 0 or data.size() != 10 or data[0] != Wire.Kind.TAKE \
 			or data.decode_u32(1) != f.life:
 		return false
-	var item: Dictionary = items.get(data.decode_u32(5), {})
+	return _pickup(f.body, data.decode_u32(5), data[9], tick, space)
+
+# Bots don't own a network peer. They must pass the same reach, sight,
+# expiry, inventory and ownership checks as a player. Never accept a TAKE
+# packet for a bot, even if the caller knows its slot and life.
+func take_bot(f, id: int, tick: int, space: PhysicsDirectSpaceState3D) -> bool:
+	if not enabled or not f or not f.bot or f.eliminated or f.id >= 0 or not items.has(id):
+		return false
+	return _pickup(f.body, id, f.body.replacement(items[id].weapon), tick, space)
+
+func _pickup(body: Runner, id: int, expected: int, tick: int, space: PhysicsDirectSpaceState3D) -> bool:
+	var item: Dictionary = items.get(id, {})
 	if item.is_empty() or tick >= item.expires:
 		return false
-	var body: Runner = f.body
 	var old := body.replacement(item.weapon)
-	if data[9] != old or not can_reach(body, item, space):
+	if expected != old or not can_reach(body, item, space):
 		return false
 	var count := body.magazines[old - 1] if old else 0
 	items.erase(item.id)

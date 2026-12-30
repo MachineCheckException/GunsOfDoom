@@ -446,6 +446,8 @@ func _scan_enemies(actor: Runner, enemies: Array[Runner], allies: Array[Runner])
 	var best := INF
 	var choice: Runner
 	for enemy in enemies:
+		if enemy == actor:
+			continue
 		var offset := enemy.position - actor.position
 		var square := offset.length_squared()
 		if square >= 40.0 * 40.0 or square > (best + 7.5) * (best + 7.5):

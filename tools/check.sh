@@ -199,6 +199,7 @@ run_check --headless --fixed-fps 70 --script res://tests/large_ui.gd -- --touch
 run_check --headless --fixed-fps 70 --script res://tests/large_spawns.gd
 run_check --headless --fixed-fps 70 --script res://tests/squads.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_senses.gd
+run_check --headless --fixed-fps 70 --script res://tests/solo_bots.gd
 run_check --headless --fixed-fps 70 --script res://tests/personal_log.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_twin_lanes.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_twin_lanes.gd -- --worlds

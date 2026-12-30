@@ -14,6 +14,8 @@ class Roster:
 	var listeners: Array[Fighter] = []
 
 var _sides: Array[Roster] = [Roster.new(), Roster.new()]
+var _solo := Roster.new()
+var _alone: Array[Runner] = []
 var _commands: Array[Command] = []
 var _contacts_dirty := true
 var pings := preload("res://logic/team_ping.gd").new()
@@ -123,7 +125,7 @@ func bot_avoid(team: int, at: Vector3, radius: float, ttl: float) -> int:
 				count += int(_brains[f.slot].task.avoid(f.body.position, at, radius, ttl))
 	return count
 
-func noise(team: int, at: Vector3, radius: float, kind := &"alarm") -> void:
+func noise(team: int, at: Vector3, radius: float, kind := &"alarm", source: Runner = null) -> void:
 	if radius <= 0.0 or not is_finite(radius) or team < -1 or team > 1 or not at.is_finite():
 		return
 	if _contacts_dirty:
@@ -131,6 +133,10 @@ func noise(team: int, at: Vector3, radius: float, kind := &"alarm") -> void:
 	# Cheap broad phase at the feet. Allow for the listener's head height
 	# before testing exact distance and cover at the eye.
 	var bound := (radius + 2.0) * (radius + 2.0)
+	if team < 0:
+		for listener in _solo.listeners:
+			if listener.body != source and listener.body.position.distance_squared_to(at) < bound:
+				_brains[listener.slot].hear(listener.body, at, radius, kind)
 	for side in 2:
 		if side == team:
 			continue
@@ -141,9 +147,10 @@ func noise(team: int, at: Vector3, radius: float, kind := &"alarm") -> void:
 func weapon_noise(team: int, at: Vector3, weapon: int, event := &"shot") -> void:
 	noise(team, at, Hearing.radius(weapon, event), Hearing.kind(weapon, event))
 
-func _footfall(at: Vector3, speed: float, crouched: bool, landing: bool, team: int) -> void:
+func _footfall(at: Vector3, speed: float, crouched: bool, landing: bool, team: int,
+		source: Runner = null) -> void:
 	var radius := 4.5 if crouched else clampf(2.0 + 2.15 * speed, 3.0, 18.0)
-	noise(team, at + Vector3.UP * 0.24, 21.0 if landing else radius, &"land" if landing else &"step")
+	noise(team, at + Vector3.UP * 0.24, 21.0 if landing else radius, &"land" if landing else &"step", source)
 
 func _fire(f: Fighter, active: Array) -> void:
 	if not f.body.can_fire():
@@ -239,10 +246,12 @@ func bot_team_changed(f: Fighter) -> void:
 	_setup_brain(f, true)
 
 func _setup_brain(f: Fighter, joining: bool) -> void:
-	f.body.steps.report = _footfall.bind(f.team) if f.team >= 0 else Callable()
+	f.body.steps.report = _footfall.bind(f.team, f.body)
 	var brain := _brains[f.slot]
 	var member := f.slot % Wire.TEAM_SIZE
 	brain.reset(member + maxi(f.team, 0) * Wire.TEAM_SIZE, f.deaths, _bot_skill, _bot_arena)
+	if f.team < 0:
+		brain.pair = null
 	if _bot_arena != Board.FULL and f.bot:
 		if not _routes:
 			_routes = Routes.new()
@@ -272,12 +281,14 @@ func _invalidate_contacts() -> void:
 	if _contacts_dirty:
 		return
 	_contacts_dirty = true
+	_solo.alive.clear()
+	_solo.listeners.clear()
 	for side in _sides:
 		side.alive.clear()
 		side.listeners.clear()
 
 func _is_contact(f: Fighter) -> bool:
-	return f.body.hp > 0 and f.team >= 0
+	return f.body.hp > 0 and not f.eliminated
 
 func _refresh_contacts() -> void:
 	if not _contacts_dirty:
@@ -287,6 +298,11 @@ func _refresh_contacts() -> void:
 		pairs.resize(Wire.TEAM_SLOTS)
 	for f: Fighter in fighters.values():
 		if _is_contact(f):
+			if f.team < 0:
+				_solo.alive.append(f.body)
+				if f.bot:
+					_solo.listeners.append(f)
+				continue
 			_sides[f.team].alive.append(f.body)
 			if f.bot:
 				_sides[f.team].listeners.append(f)
@@ -322,5 +338,7 @@ func _next_command(f: Fighter, delta: float) -> Command:
 		_refresh_contacts()
 	f.view_tick = tick + VISUAL_DELAY
 	# ArenaMatch consumes this command synchronously before the next tick.
+	if f.team < 0:
+		return _brains[f.slot].decide(f.body, _solo.alive, _alone, delta, _commands[f.slot])
 	return _brains[f.slot].decide(f.body, _sides[1 - f.team].alive,
 			_sides[f.team].alive, delta, _commands[f.slot])
