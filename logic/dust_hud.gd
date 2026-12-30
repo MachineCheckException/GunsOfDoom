@@ -320,7 +320,8 @@ func _draw() -> void:
 			_race_display()
 	if not session.mobile and runner.hp > 0:
 		_dust_gauges(runner)
-		location_readout(Vector2(11, 10), _location(runner.position), false)
+		if not session.callouts.mini.available():
+			location_readout(Vector2(11, 10), _location(runner.position), false)
 
 func _crosshair(p: Player) -> void:
 	if _optic.visible:
@@ -726,7 +727,7 @@ func _track_allies() -> bool:
 	var changed := false
 	if session.team_mode:
 		for state: Dictionary in session.peers:
-			if state.team != session.local_team or state.slot == session.local_slot or state.hp <= 0:
+			if not session.callouts.mini.ally(state) or state.hp <= 0:
 				continue
 			var point := _project(state.position).round()
 			if count == _allies.size():

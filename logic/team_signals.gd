@@ -10,6 +10,7 @@ const LABELS := 3
 const MAP_FRAME := Rect2(128, 26, 224, 220)
 var messages := Marks.new()
 var picker := preload("res://logic/signal_picker.gd").new()
+var mini := preload("res://logic/mini_map.gd").new()
 var _boxes: Array[Rect2] = []
 var _last_tick := -1
 var _run
@@ -28,6 +29,8 @@ func _ready() -> void:
 
 func bind(run) -> void:
 	_run = run
+	get_parent().add_child(mini)
+	mini.bind(run, self)
 	get_parent().add_child(picker)
 	picker.bind(run)
 	picker.selected.connect(_send)
@@ -84,13 +87,20 @@ func sync() -> void:
 		elif _scenario != Rules.HUNT or status.get("star", -1) >= 0:
 			if _scenario == Rules.HUNT:
 				_until = status.get("until", 0)
+			# Survival publishes patients first, followed by entry gates.
+			# Render only friendly patients with the dedicated medical cross.
+			var patients: int = status.get("wounded", 0) if _scenario == Rules.SURVIVAL else 0
 			for mark: Vector3 in status.get("marks", []):
+				if patients:
+					patients &= patients - 1
+					continue
 				if mark.is_finite() and mark.length() <= 250.0:
 					_marks.append(mark)
 				if _scenario == Rules.HUNT or _marks.size() == Wire.SPOTS:
 					break
 	picker.sync()
 	messages.prune(Marks.channel(_run), _run.ticks)
+	mini.sync()
 	_refresh()
 	if _run.mode == Mode.MAP:
 		_run.hud.queue_redraw()
@@ -155,8 +165,11 @@ func draw_map(hud) -> void:
 	var marks := objectives()
 	if not messages.rows.is_empty() and Marks.channel(_run) != Marks.OFF:
 		_map_signals(hud, marks.size())
-	if marks.is_empty():
-		return
+	if not marks.is_empty():
+		_map_objectives(hud, marks)
+	mini.draw_wounds(hud)
+
+func _map_objectives(hud, marks: PackedVector3Array) -> void:
 	var title := "Цели"
 	var subtitle := ""
 	if _scenario == Rules.HUNT:

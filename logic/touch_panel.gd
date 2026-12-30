@@ -626,7 +626,8 @@ func _weapon_choices() -> void:
 func _map_info() -> void:
 	var player := game.player
 	if dust:
-		location_readout(map.position + Vector2(0, 3), dust.hud._location(player.position), true)
+		if not dust.callouts.mini.available():
+			location_readout(map.position + Vector2(0, 3), dust.hud._location(player.position), true)
 		return
 	var mission = game.get("mission")
 	cut(map)
