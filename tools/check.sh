@@ -93,6 +93,7 @@ run_check --headless --fixed-fps 70 --script res://tests/ordnance.gd
 run_check --headless --fixed-fps 70 --script res://tests/thrown.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_fields.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_mesh.gd
+run_check --headless --fixed-fps 70 --script res://tests/wood_panel.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_view.gd
 run_check --headless --fixed-fps 70 --script res://tests/weapon_balance.gd
 run_check --headless --fixed-fps 70 --script res://tests/hit_zones.gd
@@ -162,6 +163,7 @@ run_check --headless --fixed-fps 70 --script res://tests/team_routes.gd -- --all
 run_check --headless --script res://tests/spatial.gd
 run_check --headless --script res://tests/weapon_audio.gd
 run_check --headless --script res://tests/ordnance_audio.gd
+run_check --headless --script res://tests/wood_visual.gd
 run_check --headless --fixed-fps 70 --script res://tests/systems.gd
 run_check --headless --fixed-fps 70 --script res://tests/route.gd
 if [ "${1:-}" = "--network" ]; then
