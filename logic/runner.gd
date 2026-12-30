@@ -450,9 +450,11 @@ func _step_rise(start: Transform3D, motion: Vector3) -> float:
 	if test_move(raised, motion, null, safe_margin):
 		return 0.0
 	var hit := _step_hit
-	if not test_move(start, motion, hit, safe_margin):
+	var contact := test_move(start, motion, hit, safe_margin)
+	# Small sweeps can miss the ramp reported by grounded movement.
+	var first := hit.get_normal() if contact else get_floor_normal()
+	if not contact and (not is_on_floor() or first.y < cos(floor_max_angle)):
 		return 0.0
-	var first := hit.get_normal()
 	var slope_rise := 0.0
 	if first.y > 0.66:
 		slope_rise = -first.dot(motion) / first.y
@@ -460,14 +462,19 @@ func _step_rise(start: Transform3D, motion: Vector3) -> float:
 			return 0.0
 	if test_move(start, up, null, safe_margin):
 		return 0.0
-	if not test_move(raised.translated(motion), -up, hit, safe_margin):
+	var down := -up
+	if slope_rise > 0.0:
+		down.y -= safe_margin
+	if not test_move(raised.translated(motion), down, hit, safe_margin):
 		return 0.0
 	var rise := STEP_HEIGHT + hit.get_travel().y
-	if rise <= 0.0 or rise > STEP_HEIGHT or hit.get_normal().y < 0.66:
+	# A cylinder can straddle the crest. Accept one physics margin on
+	# the same incline or its level landing after both clearance probes.
+	if slope_rise > 0.0 and first.y < 0.9999 and absf(rise) <= safe_margin \
+			and (hit.get_normal().y >= 0.9999 or first.dot(hit.get_normal()) >= 0.9999):
+		return safe_margin
+	if not contact or rise <= 0.0 or rise > STEP_HEIGHT or hit.get_normal().y < 0.66:
 		return 0.0
-	# Coplanar triangles can report a vertical seam after the first
-	# walkable contact. Retry only on the same plane, at its expected
-	# height. A ledge or a wall must still pass the normal stair checks.
 	if slope_rise > 0.0:
 		if hit.get_normal().y < cos(floor_max_angle) or first.dot(hit.get_normal()) < 0.9999 \
 				or absf(rise - slope_rise) > 0.003:
