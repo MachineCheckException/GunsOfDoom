@@ -159,6 +159,7 @@ run_check --headless --fixed-fps 70 --script res://tests/team_charge.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_payload.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_weapons.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_cover.gd
+run_check --headless --fixed-fps 70 --script res://tests/team_pairs.gd
 run_check --headless --fixed-fps 70 --script res://tests/teams.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_client.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/team_routes.gd -- --all

@@ -4,6 +4,7 @@ extends RefCounted
 const Pilot = preload("res://logic/arena_bot.gd")
 const Routes = preload("res://logic/team_routes.gd")
 const Order = preload("res://logic/team_order.gd")
+const Pair = preload("res://logic/team_pair.gd")
 const Runner = preload("res://logic/runner.gd")
 const Guns = Runner.Ballistics
 const Command = preload("res://logic/controls.gd")
@@ -239,6 +240,7 @@ class SquadPilot extends Pilot:
 
 var _pilot := SquadPilot.new()
 var task := Order.new()
+var pair: Pair
 var melee_only := false
 var _full_map := _pilot._lanes
 var _lane := PackedVector3Array()
@@ -281,8 +283,11 @@ func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> vo
 	_arena_id = arena_id
 	_nearby.clear()
 	var member := slot % Wire.TEAM_SIZE
-	# Change flank after a death instead of feeding the same choke point.
-	var role := (member + 2 * deaths) % LANES.size()
+	# Keep expert partners in the same lane for their first two lives.
+	# A second defeat sends the bot down a different approach.
+	pair = Pair.new() if _pilot.skill == Skill.EXPERT else null
+	var group := member / 2 if pair else member
+	var role := (group + 2 * (deaths / 2 if pair else deaths)) % LANES.size()
 	_lane.clear()
 	_patrol.clear()
 	for index: int in LANES[role]:
@@ -304,27 +309,33 @@ func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> vo
 	_duck = false
 	_scan = slot % SCAN_TICKS
 	_side = 1.0 if member % 2 == 0 else -1.0
-	var wave := floori(float(member) / LANES.size())
+	var wave := group / LANES.size()
 	# Front pairs close the gap, the next pair supplies covering fire.
 	_pilot.form_up(HOLD_RANGES[wave % HOLD_RANGES.size()])
 	_stagger = [0.55, 0.0, 1.05, 0.0, 1.05][role] + 0.42 * wave
+	if pair and member % 2:
+		_stagger += 0.35
 
 func set_routes(routes: Routes, start: int, member: int, deaths: int, joining := false) -> void:
 	_pilot.routes = routes
 	_pilot._lanes = routes.graph
 	_pilot._ray.collision_mask = Routes.Board.mask(routes.arena)
 	var options := routes.approaches[clampi(start, 0, routes.approaches.size() - 1)]
-	var role := posmod(member + deaths, options.size())
+	var role := posmod(member / 2 + deaths / 2 if pair else member + deaths, options.size())
 	_lane = options[role].duplicate() # reset() clears the pilot's private copy.
 	_patrol = routes.patrol(_lane, role)
 	if joining:
 		# A live transfer must not send a runner back to its former spawn.
 		_lane = PackedVector3Array([routes.goals.center, _lane[-1]])
 	_stagger = 0.18 * (member / options.size())
+	if pair and member % 2:
+		_stagger += 0.35
 
 func drop_contact(actor: Runner) -> void:
 	forget(actor)
 	_nearby.erase(actor)
+	if pair and pair.partner == actor:
+		pair.assign(null, false)
 
 func order(point: Vector3, priority := 50, ttl := 2.0, role := &"move", watch := Vector3.INF) -> bool:
 	var new_task := role != task.role or priority != task.priority
@@ -773,7 +784,7 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 	if not goal.is_finite():
 		return cmd
 	if not _focus and _pursuit > 0 and not _glance and not _pilot.directed and task.remaining <= 0.0 \
-			and not _shelter.is_finite():
+			and not _shelter.is_finite() and not (pair and pair.retreat > 0.0):
 		# Turn to investigate a sound before continuing down the old route.
 		# Seeing the target still requires a fresh scan and reaction time.
 		var turn := wrapf(atan2(goal.z - actor.position.z, goal.x - actor.position.x) - actor.yaw, -PI, PI)
@@ -829,6 +840,8 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		_follow_order(actor, cmd, delta)
 	if _focus and actor.weapon == Runner.Ballistics.BLADE:
 		_close_in(actor, cmd)
+	if pair:
+		pair.move(self, actor, cmd, delta, _scan == SCAN_TICKS - 1)
 	if (cmd.reload or actor.reload_ticks) and _pilot.skill >= Skill.STANDARD and not actor.one_round:
 		_reload_move(actor, cmd, delta)
 	if task.remaining > 0.0:

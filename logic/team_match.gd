@@ -253,8 +253,15 @@ func _setup_brain(f: Fighter, joining: bool) -> void:
 		brain.set_routes(_routes, start, member, f.deaths, joining)
 
 func _die(victim: Fighter, attacker: Fighter) -> void:
+	var before := victim.deaths
 	super._die(victim, attacker)
 	if victim.body.hp <= 0:
+		if _bot_skill == Brain.Skill.EXPERT and victim.deaths > before:
+			var mate := _active_bot(victim.slot ^ 1)
+			if mate and mate.team == victim.team:
+				var brain := _brains[mate.slot]
+				if brain.pair:
+					brain.pair.lost(brain, mate.body, victim.body)
 		_brains[victim.slot].task.reset()
 		_drop_contacts(victim.body)
 
@@ -272,11 +279,29 @@ func _is_contact(f: Fighter) -> bool:
 func _refresh_contacts() -> void:
 	if not _contacts_dirty:
 		return
+	var pairs: Array[Fighter] = []
+	if _bot_skill == Brain.Skill.EXPERT:
+		pairs.resize(Wire.TEAM_SLOTS)
 	for f: Fighter in fighters.values():
 		if _is_contact(f):
 			_sides[f.team].alive.append(f.body)
 			if f.bot:
 				_sides[f.team].listeners.append(f)
+			if not pairs.is_empty():
+				pairs[f.slot] = f
+	if not pairs.is_empty():
+		# Slots are stable under reconnects and controller changes. Rebind
+		# only when the roster changes, never by scanning each bot per tick.
+		for side in _sides:
+			for f in side.listeners:
+				var pair := _brains[f.slot].pair
+				if not pair:
+					continue
+				var mate := pairs[f.slot ^ 1]
+				if mate and mate.team == f.team:
+					pair.assign(mate.body, not mate.bot or mate.slot < f.slot)
+				else:
+					pair.assign(null, false)
 	_contacts_dirty = false
 
 func _bot_primary(fighter: Fighter) -> int:
