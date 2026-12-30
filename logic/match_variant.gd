@@ -72,6 +72,15 @@ func struck(_attacker, _victim, _amount: int) -> void:
 func leave(_f, _member: Dictionary) -> void:
 	pass
 
+func base_team(f) -> int:
+	return f.team
+
+func disconnected(_f) -> void:
+	pass
+
+func reward(_f, _reason: int) -> bool:
+	return false
+
 func down(_victim, _attacker) -> bool:
 	return false
 

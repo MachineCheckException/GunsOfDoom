@@ -269,6 +269,8 @@ func _move_connection(old_peer: int, new_peer: int) -> void:
 		f.id = new_peer
 		if variant:
 			variant.press(f, false)
+			if new_peer < 0:
+				variant.disconnected(f)
 		# Keep the body, inventory, life, lag history and combat accounting.
 		# Only the input sequence belongs to the old connection.
 		f.held_aim = false
@@ -684,6 +686,8 @@ func _next_command(f: Fighter, delta: float) -> Command:
 	return cmd
 
 func _reward(f: Fighter, reason: int) -> void:
+	if variant and variant.reward(f, reason):
+		return
 	if Rules.shop_enabled(rules) and not Rules.training(rules):
 		super._reward(f, reason)
 

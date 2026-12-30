@@ -81,7 +81,10 @@ static func _possible(room, a, b) -> bool:
 	if not a or not b or a == b or a.bot or b.bot or a.id <= 0 or b.id <= 0 \
 			or a.team < 0 or a.team != b.team or a.body.hp <= 0 or b.body.hp <= 0:
 		return false
-	return in_base(room.layout, a.team, a.body.position) and in_base(room.layout, b.team, b.body.position) \
+	if room.variant and (not room.variant.shop(a) or not room.variant.shop(b)):
+		return false
+	var base: int = room.variant.base_team(a) if room.variant else a.team
+	return in_base(room.layout, base, a.body.position) and in_base(room.layout, base, b.body.position) \
 			and visible(room._space, room.layout, a.body.position, b.body.position)
 
 static func _valid(room, p: Dictionary) -> bool:
