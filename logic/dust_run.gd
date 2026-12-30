@@ -603,7 +603,8 @@ func navigate_back() -> void:
 	elif mode == Mode.TITLE and front.modes:
 		front.begin()
 	elif mode == Mode.SETTINGS:
-		_close_settings()
+		if not settings.collection.back():
+			_close_settings()
 	elif mode == Mode.HUD_EDIT:
 		editor.cancel()
 	elif mode == Mode.ARMORY:

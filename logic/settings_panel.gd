@@ -41,6 +41,7 @@ const GYRO_MODE := STICK_UP + 2
 const CALIBRATE := GYRO_MODE + 3
 const COMFORT := CALIBRATE + 1
 const HELP := COMFORT + 1
+const PERSONAL := HELP + 1
 const STICK_INSET := 10.0
 const PANEL := Vector2(448, 250)
 var page := 0
@@ -54,8 +55,10 @@ var _confirm := false
 var _save_failed := false
 var _game
 var _prefs: Options
+var collection := preload("res://logic/personal_panel.gd").new()
 
 func _ready() -> void:
+	add_child(collection)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -81,6 +84,7 @@ func _cancel_touch() -> void:
 func _visibility() -> void:
 	_cancel_touch()
 	if not visible and _game:
+		collection.close()
 		_stop_calibration()
 
 func _stop_calibration() -> void:
@@ -101,6 +105,8 @@ func _origin() -> Vector2:
 	return ((size - PANEL) * 0.5).round()
 
 func rect(action: int) -> Rect2:
+	if action == PERSONAL:
+		return Rect2(275, 2, 85, 29)
 	if action == HELP:
 		return Rect2(212, 2, 60, 29)
 	if action == COMFORT:
@@ -147,6 +153,8 @@ func _key(row: int) -> String:
 	return _prefs.rows(page)[row]
 
 func _target(pos: Vector2) -> int:
+	if rect(PERSONAL).has_point(pos):
+		return PERSONAL
 	if rect(HELP).has_point(pos):
 		return HELP
 	if rect(COMFORT).has_point(pos):
@@ -222,7 +230,10 @@ func _activate(id: int, x := 400.0) -> void:
 		return
 	if id != RESET:
 		_confirm = false
-	if id in [COMFORT, HELP]:
+	if id == PERSONAL:
+		_stop_calibration()
+		collection.open(_game.online and not _game.bot_mode)
+	elif id in [COMFORT, HELP]:
 		_stop_calibration()
 		page = Options.COMFORT_TAB if id == COMFORT else Options.HELP_TAB
 		_focus = 0
@@ -293,6 +304,9 @@ func _drag(local: Vector2) -> void:
 		_cancel_touch()
 
 func handle(event: InputEvent) -> void:
+	if collection.visible:
+		collection.handle(event)
+		return
 	if event is InputEventScreenTouch:
 		if event.canceled:
 			if event.index == _id:
@@ -317,6 +331,7 @@ func handle(event: InputEvent) -> void:
 			KEY_TAB: _activate(wrapi(page + (-1 if event.shift_pressed else 1), 0, _tabs.size()))
 			KEY_7: _activate(COMFORT)
 			KEY_8: _activate(HELP)
+			KEY_9: _activate(PERSONAL)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 				if key - KEY_1 < _tabs.size():
 					_activate(key - KEY_1)
@@ -488,13 +503,14 @@ func _draw() -> void:
 	caption(16, 17, "Настройки", 20, CHALK, LEFT, true)
 	panel_button(rect(COMFORT), "Эффекты", page == Options.COMFORT_TAB, _pressed == COMFORT, 12)
 	panel_button(rect(HELP), "Бой", page == Options.HELP_TAB, _pressed == HELP, 12)
+	panel_button(rect(PERSONAL), "Коллекция" if _game.mobile else "9   Коллекция", false, _pressed == PERSONAL, 12)
 	var live: bool = _game.online and not _game.bot_mode
 	if _save_failed:
-		caption(431, 17, "Не удалось сохранить", 11, DANGER, RIGHT)
+		caption(436, 17, "Не сохранено", 10, DANGER, RIGHT)
 	elif live:
-		caption(431, 17, "Бой продолжается", 11, ORANGE, RIGHT)
+		caption(431, 17, "Идёт бой", 11, ORANGE, RIGHT)
 	elif not _game.mobile:
-		caption(431, 17, "Tab   Вкладки        Esc   Назад", 10, LIGHT, RIGHT)
+		caption(431, 17, "Esc   Назад", 10, LIGHT, RIGHT)
 	for tab in _tabs.size():
 		var box := rect(tab)
 		var selected := page == tab

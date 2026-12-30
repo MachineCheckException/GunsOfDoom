@@ -8,6 +8,7 @@ var evening: Evening
 const Skirmish = preload("res://logic/skirmish.gd")
 var replay: Skirmish
 var viewer := preload("res://logic/skirmish_view.gd").new()
+var collection := preload("res://logic/personal_panel.gd").new()
 var _clip := {}
 var _records := false
 var _buttons := Front.Buttons.new()
@@ -22,6 +23,8 @@ func _ready() -> void:
 	size = PANEL
 	add_child(viewer)
 	viewer.visibility_changed.connect(queue_redraw)
+	add_child(collection)
+	collection.visibility_changed.connect(queue_redraw)
 	hide()
 
 func place(center: Vector2, factor: float) -> void:
@@ -33,11 +36,12 @@ func place(center: Vector2, factor: float) -> void:
 		queue_redraw()
 
 func back() -> bool:
-	return viewer.close() or close()
+	return collection.back() or viewer.close() or close()
 
 func close() -> bool:
 	if not visible:
 		return false
+	collection.close()
 	viewer.close()
 	_clip = {}
 	hide()
@@ -51,13 +55,15 @@ func open(state: Dictionary, arena: String) -> void:
 		return
 	_title = arena
 	_records = false
-	_boxes.erase("records")
-	_boxes.erase("replay")
+	_boxes.clear()
+	_boxes.back = Rect2(12, 206, 90, 37)
 	if evening and not evening.best.is_empty():
-		_boxes.records = Rect2(122, 208, 144, 35)
+		_boxes.records = Rect2(107, 206, 126, 37)
+	if collection.book:
+		_boxes.collection = Rect2(238 if _boxes.has("records") else 107, 206, 92, 37)
 	_clip = replay.available(state) if replay else {}
 	if not _clip.is_empty():
-		_boxes.replay = Rect2(272, 208, 180, 35)
+		_boxes.replay = Rect2(335, 206, 117, 37)
 	_keys.assign(_boxes.keys())
 	_buttons.reset()
 	show()
@@ -78,6 +84,9 @@ func _target(pos: Vector2) -> int:
 func handle(event: InputEvent) -> void:
 	if not visible:
 		return
+	if collection.visible:
+		collection.handle(event)
+		return
 	if viewer.visible:
 		viewer.handle(event)
 		return
@@ -85,6 +94,9 @@ func handle(event: InputEvent) -> void:
 		if not event.pressed or event.echo:
 			return
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		if code == KEY_C and collection.book and _buttons._pointer == Front.Buttons.NONE:
+			collection.open()
+			return
 		if code == KEY_P and not _clip.is_empty() and _buttons._pointer == Front.Buttons.NONE:
 			viewer.open(_clip, _title)
 			return
@@ -102,6 +114,8 @@ func handle(event: InputEvent) -> void:
 		_toggle()
 	elif choice >= 0 and _keys[choice] == "replay":
 		viewer.open(_clip, _title)
+	elif choice >= 0 and _keys[choice] == "collection":
+		collection.open()
 
 func _toggle() -> void:
 	_records = not _records
@@ -130,7 +144,7 @@ func _leader(y: int, label: String, winners: Array, ink: Color) -> void:
 	_line(124, y + 20, Honors.detail(winners[0], _result.keys), 12, 322, LIGHT)
 
 func _draw() -> void:
-	if _result.is_empty() or viewer.visible:
+	if _result.is_empty() or viewer.visible or collection.visible:
 		return
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfc"))
 	draw_line(Vector2(12, 37), Vector2(452, 37), DIVIDER)
@@ -143,6 +157,8 @@ func _draw() -> void:
 		panel_button(_boxes.records, "Итоги матча" if _records else "Рекорды вечера", false, _buttons.held == 1, 13)
 	if _boxes.has("replay"):
 		panel_button(_boxes.replay, "Повтор на карте", true, _buttons.held == _keys.find("replay"), 13)
+	if _boxes.has("collection"):
+		panel_button(_boxes.collection, "Коллекция", false, _buttons.held == _keys.find("collection"), 13)
 	if _buttons.focus >= 0:
 		draw_rect(_boxes[_keys[_buttons.focus]].grow(-1), ORANGE, false, 1)
 

@@ -12,6 +12,7 @@ const ROW := 17
 const AWARD_TICKS := int(Wire.HZ * 2)
 const ROW_TICKS := int(Wire.HZ * 4)
 var _run
+var personal := preload("res://logic/personal_log.gd").new()
 var _history := History.new()
 var _evening := preload("res://logic/evening.gd").new()
 var _replay := preload("res://logic/skirmish.gd").new()
@@ -32,6 +33,10 @@ func _ready() -> void:
 
 func bind(run) -> void:
 	_run = run
+	personal.open(personal.FILE if not run.automated and DisplayServer.get_name() != "headless" else "")
+	run.party.board.moments.collection.bind(personal)
+	run.settings.collection.bind(personal)
+	run.arena.room_updated.connect(personal.update)
 	run.equipment.slot.visibility_changed.connect(queue_redraw)
 	run.party.board.moments.evening = _evening
 	run.party.board.moments.replay = _replay
@@ -58,6 +63,7 @@ func reset() -> void:
 	if not _run.friends or _run.arena.room_state.get("phase") != Rules.RESULTS:
 		_replay.reset()
 	if not _run.friends:
+		personal.leave()
 		_evening.clear()
 	_history.reset()
 	_rows.clear()
