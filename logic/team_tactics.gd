@@ -14,6 +14,7 @@ var _goals: Dictionary
 var _search: Dictionary[int, Vector2i] = {}
 var _assigned: Dictionary[int, Dictionary] = {}
 var _progress: Dictionary[int, Dictionary] = {}
+var _rescue: Dictionary[int, Dictionary] = {}
 
 func _init(room: Match, arena_id: int) -> void:
 	_room = room
@@ -40,19 +41,55 @@ func _ally(team: int, slot := -1) -> Match.Fighter:
 			return f
 	return null
 
+func _ours(f: Match.Fighter) -> bool:
+	if not _assigned.has(f.slot):
+		return false
+	var last := _assigned[f.slot]
+	var task := _room._brains[f.slot].task
+	return f.life == last.life and f.team == last.team and task.role == last.role and task.point == last.point \
+			and task.priority == last.priority and task.watch == last.watch
+
 func _tell(f: Match.Fighter, point: Vector3, job: StringName, priority: int, watch := Vector3.INF) -> bool:
 	var task := _room._brains[f.slot].task
 	# A carrier can become an escort immediately. Do not cancel a newer
 	# instruction from the mode itself or an allied player's mark.
-	if task.priority > priority and _assigned.has(f.slot):
-		var last := _assigned[f.slot]
-		if f.life == last.life and task.role == last.role and task.point == last.point \
-				and task.priority == last.priority and task.watch == last.watch:
-			_room.bot_clear_order(f.slot)
+	if task.priority > priority and _ours(f):
+		_room.bot_clear_order(f.slot)
 	if not _room.bot_order(f.slot, point, priority, TTL, job, watch):
 		return false
-	_assigned[f.slot] = {"life": f.life, "role": job, "point": point, "priority": priority, "watch": watch}
+	_assigned[f.slot] = {"life": f.life, "team": f.team, "role": job, "point": point,
+			"priority": priority, "watch": watch}
 	return true
+
+func _cost(f: Match.Fighter, at: Vector3) -> float:
+	# A teammate one floor above can be further away than a runner at the
+	# end of this corridor. Compare the lengths of walkable routes.
+	var pilot := _room._brains[f.slot]._pilot
+	var feet := f.body.position
+	if feet.distance_squared_to(at) < 0.25:
+		return feet.distance_to(at)
+	var start := pilot._anchor(_room._space, feet)
+	var finish := pilot._anchor(_room._space, at)
+	var path := pilot._lanes.get_point_path(start, finish)
+	if path.is_empty():
+		return INF
+	var length := 0.0
+	for mark in path:
+		length += feet.distance_to(mark)
+		feet = mark
+	return length + feet.distance_to(at)
+
+func _closest(squad: Array[Match.Fighter], at: Vector3, priority := DIRECT) -> Match.Fighter:
+	var best := INF
+	var choice: Match.Fighter
+	for f in squad:
+		if _room._brains[f.slot].task.priority > priority and not _ours(f):
+			continue
+		var distance := _cost(f, at)
+		if distance < best:
+			choice = f
+			best = distance
+	return choice
 
 func _post(f: Match.Fighter, point: Vector3, index: int, spacing := 1.65) -> Vector3:
 	# Spread defenders down different surveyed approaches to the objective.
@@ -164,4 +201,58 @@ func wave(team: int, at: Vector3) -> int:
 		pilot.hold_range = 21.0 if support else (7.5 if shield else 13.0)
 		_watch_progress(f)
 		count += 1
+	return count
+
+func _clear_help(team: int) -> void:
+	if not _rescue.has(team):
+		return
+	var orders: Dictionary = _rescue[team].orders
+	for slot: int in orders:
+		var f := _room._active_bot(slot)
+		if f and is_same(orders[slot], _assigned.get(slot)) and _ours(f):
+			_room.bot_clear_order(slot)
+	_rescue.erase(team)
+
+func rescuer(team: int) -> int:
+	if not _rescue.has(team):
+		return -1
+	var help := _rescue[team]
+	var f := _room._active_bot(help.slot)
+	if not f or f.team != team or not _ours(f) or not is_same(help.orders.get(f.slot), _assigned.get(f.slot)):
+		return -1
+	return f.slot
+
+func rescue(team: int, wounded: Vector3, downed_slot := -1) -> int:
+	# One designated medic keeps the interaction stable when another
+	# defender passes nearby. Only the game mode can revive the target.
+	var squad := _squad(team)
+	if not wounded.is_finite() or squad.is_empty():
+		_clear_help(team)
+		return 0
+	if downed_slot >= 0:
+		for i in range(squad.size() - 1, -1, -1):
+			if squad[i].slot == downed_slot:
+				squad.remove_at(i)
+	var medic: Match.Fighter
+	var previous := rescuer(team)
+	if previous >= 0 and _rescue[team].target == downed_slot and previous != downed_slot \
+			and (downed_slot >= 0 or _rescue[team].point.distance_squared_to(wounded) <= 2.25):
+		medic = _room._active_bot(previous)
+	if not medic:
+		_clear_help(team)
+		medic = _closest(squad, wounded)
+	if not medic or not _tell(medic, wounded, &"use", DIRECT, _base(1 - team)):
+		return 0
+	var orders := {medic.slot: _assigned[medic.slot]}
+	_rescue[team] = {"slot": medic.slot, "target": downed_slot, "point": wounded, "orders": orders}
+	var directions := [_base(1 - team), _goals.a, _goals.b, _base(team)]
+	var count := 1
+	for f in squad:
+		if f == medic:
+			continue
+		var post := _post(f, wounded, count, 2.0)
+		var watch := _view(f, post, directions[(count - 1) % directions.size()])
+		if _tell(f, post, &"hold", DUTY, watch):
+			orders[f.slot] = _assigned[f.slot]
+			count += 1
 	return count
