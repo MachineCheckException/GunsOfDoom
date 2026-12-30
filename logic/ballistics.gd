@@ -12,6 +12,7 @@ const PULSE_RANGE := 180.0
 const SCATTER_RANGE := 15.0
 const FULL_DAMAGE_RANGE := 5.0
 const PELLET_CONE := 0.092
+const DOUBLE_CONE := 0.117
 const PRECISE_ROUNDS := 3
 const SHOTS_TO_FULL_SPREAD := 10
 const RESET_TIME := 0.40
@@ -366,7 +367,7 @@ func directions(yaw: float, pitch: float, heavy: bool) -> PackedVector3Array:
 		return rays
 	# One central pellet plus a rotated, evenly distributed pattern.
 	var turn := _rng.randf() * TAU
-	var pellet_cone := (0.117 if profile == DOUBLE else PELLET_CONE) * (1.0 if _air else lerpf(1.0, 0.95, steady))
+	var pellet_cone := (DOUBLE_CONE if profile == DOUBLE else PELLET_CONE) * (1.0 if _air else lerpf(1.0, 0.95, steady))
 	for i in pellets - 1:
 		var r := sqrt((i + 1.0) / (pellets - 1)) * pellet_cone
 		var azimuth := turn + i * 2.39996323 + _rng.randf_range(-0.10, 0.10)
