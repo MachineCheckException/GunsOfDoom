@@ -3,6 +3,13 @@ const Gear = preload("res://logic/ordnance.gd")
 const Utility = preload("res://logic/device_wire.gd")
 var motions: Array[int] = []
 
+# Six peers exercise roster and effects. Keep the four extra slots passive
+# until the reload assertions finish, independent of their random spawns.
+class Observer extends "res://logic/team_brain.gd":
+	func decide(_actor: Runner, _enemies: Array[Runner], _allies: Array[Runner], _delta: float,
+			_cmd: Command = null) -> Command:
+		return Command.new()
+
 func _run() -> void:
 	var space := _space()
 	space.add_child(server)
@@ -16,7 +23,11 @@ func _run() -> void:
 	await _card(a, Rules.BARRAGE)
 	await _lobby(b, "primary")
 	await _lobby(a, "primary")
-	await _wait(230)
+	await _wait(211)
+	for actor in server.party.fighters.values():
+		if actor.bot:
+			server.party._brains[actor.slot] = Observer.new()
+	await _wait(19)
 	b.arena.volley.connect(func(slot: int, _at: Vector3, _ends: PackedVector3Array, weapon: int, _side: int):
 		if slot == a.local_slot:
 			heard.append(weapon))
