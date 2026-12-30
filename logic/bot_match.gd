@@ -3,7 +3,42 @@ extends "res://logic/arena_match.gd"
 ## No socket, second viewport, level copy or background timer is needed.
 signal packet(data: PackedByteArray)
 const Brain = preload("res://logic/arena_bot.gd")
-var _brain := Brain.new()
+
+# The pilot's steering and aim reset at every spawn. Only this local duel
+# keeps the last place it lost a fight, never an unseen opponent's position.
+class DuelPilot extends Brain:
+	const RADIUS := 5.0
+	const COST := 9.0
+	var last_loss := Vector3.INF
+	var exposed := PackedInt64Array()
+
+	func forget() -> void:
+		for id in exposed:
+			_lanes.set_point_weight_scale(id, 1.0)
+		exposed.clear()
+		last_loss = Vector3.INF
+
+	func lost(space: PhysicsDirectSpaceState3D, here: Vector3) -> void:
+		var previous := last_loss
+		forget()
+		last_loss = here
+		if not previous.is_finite() or previous.distance_to(here) > RADIUS \
+				or absf(previous.y - here.y) > 1.0 or not _clear(space, previous + Vector3.UP, here + Vector3.UP):
+			return
+		# A wall, the A bridge and the path under it may be adjacent on
+		# the map. Only penalise the exposed lane on this floor. Raising
+		# its cost instead of blocking it keeps dead ends reachable.
+		var center := previous.lerp(here, 0.5)
+		var nearest := _anchor(space, here)
+		for id in _lanes.get_point_ids():
+			var point := _lanes.get_point_position(id)
+			if id != nearest and center.distance_to(point) > RADIUS:
+				continue
+			if absf(point.y - here.y) <= 1.0 and _clear(space, here + Vector3.UP, point + Vector3.UP):
+				_lanes.set_point_weight_scale(id, COST)
+				exposed.append(id)
+
+var _brain := DuelPilot.new()
 var _control: Command
 var _ready_tick := 0
 
@@ -18,6 +53,16 @@ func start() -> void:
 func _notify_player(id: int, reason: int, amount: int) -> void:
 	if id == 1:
 		packet.emit(Wire.income(reason, amount))
+
+func _die(victim: Fighter, attacker: Fighter) -> void:
+	var before := victim.deaths
+	super._die(victim, attacker)
+	if victim.deaths == before:
+		return
+	if victim.bot and attacker:
+		_brain.lost(_space, victim.body.position)
+	else:
+		_brain.forget()
 
 func _spawn_index(f: Fighter, opponent: Runner) -> int:
 	if f.life == 0:

@@ -180,6 +180,7 @@ run_check --headless --fixed-fps 70 --script res://tests/client.gd -- --touch --
 run_check --headless --script res://tests/server_match.gd
 run_check --headless --script res://tests/bot.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/bot_routes.gd
+run_check --headless --fixed-fps 70 --script res://tests/duel_learning.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_colors.gd
 run_check --headless --fixed-fps 70 --script res://tests/objective_map.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_signals.gd
