@@ -5,6 +5,7 @@ const Models = preload("res://logic/extra_models.gd")
 const Distant = preload("res://logic/operator_lod.gd")
 const View = preload("res://logic/view_weapon.gd")
 const Suit = preload("res://art/units/tide.glb")
+const SecondSuit = preload("res://art/units/ember.glb")
 const OperatorPaint = preload("res://shaders/operator.gdshader")
 const HANDGUNS := [7, 8]
 const NO_SIGHTS := [7, 13]
@@ -38,6 +39,17 @@ func _assets(gun: Node3D, index: int) -> void:
 	if id != 7:
 		_check(gun.find_child("*Magazine", true, false) != null, "magazine")
 		_check(gun.find_child("*Bolt", true, false) != null, "action")
+	if id == 13:
+		for side in ["Left", "Right"]:
+			for label in ["Frame", "Magazine", "Bolt"]:
+				_check(gun.find_child("Twin" + side + label, true, false) != null, "independent TWIN parts")
+		for suit: PackedScene in [Suit, SecondSuit]:
+			var source: Node3D = suit.instantiate()
+			var original: Mesh = source.find_child("*_Aim", true, false).mesh
+			var paired := Models.twin_arms(original)
+			_check(Models.twin_arms(original) == paired, "per-suit cache")
+			_check(paired.get_aabb().size.x > 0.60, "two full arms")
+			source.free()
 	var triangles := 0
 	var distance := 1.0
 	for part: MeshInstance3D in parts:
@@ -82,7 +94,12 @@ func _view(gun: Node3D, index: int) -> void:
 	_skin(gloves, View.PAINT, true)
 	_skin(gun, View.PAINT)
 	var support := gloves.find_child("SupportHand", true, false) as Node3D
-	if id in NO_SIGHTS:
+	if id == 13:
+		var trigger := gloves.find_child("TriggerHand", true, false) as MeshInstance3D
+		trigger.position.x = Models.TWIN_SPREAD
+		support.transform = Transform3D(Basis.FLIP_X, Vector3.LEFT * Models.TWIN_SPREAD)
+		(support as MeshInstance3D).mesh = trigger.mesh
+	elif id in NO_SIGHTS:
 		support.hide()
 	elif id in HANDGUNS:
 		support.transform = View._pivot(View.HAND_STOP, View.PISTOL_GRIP, View.PISTOL_WRIST)
@@ -110,6 +127,11 @@ func _remote(gun: Node3D) -> void:
 	if id in HANDGUNS:
 		rack.position += Distant.PISTOL_OFFSET
 		arm.mesh = Distant.pistol_arms(arm.mesh)
+	elif id == 13:
+		rack.position += Models.TWIN_RACK
+		arm.mesh = Models.twin_arms(arm.mesh)
+		_check(is_zero_approx(rack.position.x), "centred twin rack")
+		_check(absf(arm.mesh.get_aabb().get_center().x) < 0.001, "mirrored arms")
 	rack.add_child(gun)
 	_skin(unit, OperatorPaint)
 	var surfaces := gun.find_children("*", "MeshInstance3D", true, false)
