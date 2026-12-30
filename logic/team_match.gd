@@ -3,17 +3,21 @@ extends "res://logic/arena_match.gd"
 ## from its slot. Replacing the controller never adds another actor.
 const Brain = preload("res://logic/team_brain.gd")
 const Bases = preload("res://logic/team_spawns.gd")
+const Hearing = preload("res://logic/weapon_acoustics.gd")
 
 # Everyone on a side sees the same roster. Rebuild it once per change, then
 # let each bot check visibility and spacing from its own point of view.
 class Roster:
 	var alive: Array[Runner] = []
+	var listeners: Array[Fighter] = []
 
 var _sides: Array[Roster] = [Roster.new(), Roster.new()]
 var _commands: Array[Command] = []
 var _contacts_dirty := true
 var humans := 0
 var _brains: Array[Brain] = []
+var _bot_skill := 1
+var _bot_arena := 0
 
 func _ready() -> void:
 	super._ready()
@@ -21,6 +25,48 @@ func _ready() -> void:
 	for slot in Wire.TEAM_SLOTS:
 		_brains.append(Brain.new())
 		_commands.append(Command.new())
+
+func configure_bots(skill := 1, arena_id := 0) -> bool:
+	if not fighters.is_empty() or skill < Brain.Skill.PRACTICE or skill > Brain.Skill.EXPERT:
+		return false
+	_bot_skill = skill
+	_bot_arena = arena_id
+	return true
+
+func set_smoke_test(test: Callable) -> void:
+	# A true result blocks perception and fire, never movement or sound.
+	for brain in _brains:
+		brain._pilot.smoke_test = test
+
+func noise(team: int, at: Vector3, radius: float, kind := &"alarm") -> void:
+	if radius <= 0.0 or not is_finite(radius) or team < -1 or team > 1 or not at.is_finite():
+		return
+	if _contacts_dirty:
+		_refresh_contacts()
+	# Cheap broad phase at the feet. Allow for the listener's head height
+	# before testing exact distance and cover at the eye.
+	var bound := (radius + 2.0) * (radius + 2.0)
+	for side in 2:
+		if side == team:
+			continue
+		for listener in _sides[side].listeners:
+			if listener.body.position.distance_squared_to(at) < bound:
+				_brains[listener.slot].hear(listener.body, at, radius, kind)
+
+func weapon_noise(team: int, at: Vector3, weapon: int, event := &"shot") -> void:
+	noise(team, at, Hearing.radius(weapon, event), Hearing.kind(weapon, event))
+
+func _footfall(at: Vector3, speed: float, crouched: bool, landing: bool, team: int) -> void:
+	var radius := 4.5 if crouched else clampf(2.0 + 2.15 * speed, 3.0, 18.0)
+	noise(team, at + Vector3.UP * 0.24, 21.0 if landing else radius, &"land" if landing else &"step")
+
+func _fire(f: Fighter, active: Array) -> void:
+	if not f.body.can_fire():
+		return
+	var weapon := f.body.weapon
+	var origin := f.body.eye()
+	super._fire(f, active)
+	weapon_noise(f.team, origin, weapon)
 
 func claim(id: int, team: int) -> Fighter:
 	if team not in [0, 1] or id <= 0 or fighters.has(id):
@@ -81,11 +127,24 @@ func _spawn(f: Fighter) -> void:
 			occupied.append(other.body.position)
 	var index := Bases.pick(f.team, occupied, _rng, f.last_spawn)
 	_start_life(f, index, Bases.feet(f.team, index), Bases.yaw(f.team, index))
-	_brains[f.slot].reset(f.slot, f.deaths)
 	_invalidate_contacts()
+
+func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
+	# Replacing a controller reuses the body. Force observers to reacquire
+	# the new life even when replacement happens between two server ticks.
+	if f.life:
+		for brain in _brains:
+			brain.forget(f.body)
+	super._start_life(f, index, position_at, yaw)
+	f.body.steps.report = _footfall.bind(f.team) if f.team >= 0 else Callable()
+	var brain := _brains[f.slot]
+	brain.reset(f.slot, f.deaths, _bot_skill, _bot_arena)
+	brain._pilot._ray.collision_mask = _shot_ray.collision_mask
 
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	super._die(victim, attacker)
+	for brain in _brains:
+		brain.forget(victim.body)
 	_invalidate_contacts()
 
 func _invalidate_contacts() -> void:
@@ -94,11 +153,16 @@ func _invalidate_contacts() -> void:
 	_contacts_dirty = true
 	for side in _sides:
 		side.alive.clear()
+		side.listeners.clear()
 
 func _refresh_contacts() -> void:
+	if not _contacts_dirty:
+		return
 	for f: Fighter in fighters.values():
-		if f.body.hp > 0:
+		if f.body.hp > 0 and f.team >= 0:
 			_sides[f.team].alive.append(f.body)
+			if f.bot:
+				_sides[f.team].listeners.append(f)
 	_contacts_dirty = false
 
 func _bot_primary(fighter: Fighter) -> int:

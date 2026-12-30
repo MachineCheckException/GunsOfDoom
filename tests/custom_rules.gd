@@ -63,6 +63,10 @@ func _run() -> void:
 	for bad in [{"arena": -1}, {"arena": 1}, {"arena": 100}, {"arena": true}, {"arena": 4.0},
 		{"single_primary": 1}, {"shields": 2}, {"unknown": false}, {"limit": 21}]:
 		invalid(bad)
+	for skill in 3:
+		exercise({"skill": skill})
+	invalid({"skill": 3})
+	invalid({"skill": 0, "bots": false})
 	for item in range(1, Guns.WEAPON_COUNT + 1):
 		exercise({"arsenal": 1, "kit": item})
 	exercise({"arsenal": 3, "single_primary": true})
@@ -72,11 +76,12 @@ func _run() -> void:
 			{"arsenal": 2, "allowed_mask": 1 << Guns.WEAPON_COUNT}, {"arsenal": 3, "cash": 150}, {"kit": 1}]:
 		invalid(bad)
 	check(not room.act(2, "config", Rules.defaults()).is_empty(), "guest")
-	exercise({"arena": 4, "size": 1, "single_primary": true, "shields": false, "cash": 400})
+	exercise({"arena": 4, "size": 1, "single_primary": true, "shields": false, "cash": 400, "skill": 2})
 	room.act(2, "ready", {"ready": true})
 	check(room.act(1, "start", {}).is_empty(), "start")
 	room._launch()
 	var f := room.fighters[1]
+	check(room._bot_skill == 2, "server bot skill")
 	check(f.body.single_primary and f.body.has_weapon(Guns.BLADE) and room.layout.arena == 4, "server slots")
 	check(not room.buy(f, Wire.buy(f.life, Guns.LIGHT_SHIELD, 0)) and f.body.credits == 400, "no shields")
 	check(room.buy(f, Wire.buy(f.life, 1, 0)) and f.body.credits == 250, "permitted purchase")

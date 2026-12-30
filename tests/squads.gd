@@ -67,6 +67,8 @@ func _attention() -> void:
 	_check(not brain._focus and brain._pursuit <= 0, "located silent enemy behind back")
 	runner.velocity = Vector3.FORWARD * Runner.WALK
 	brain._scan_enemies(actor, enemies, allies)
+	_check(not brain._focus and brain._pursuit <= 0, "velocity alone leaked a position")
+	brain.hear(actor, runner.position, 6.0, &"step")
 	_check(not brain._focus and brain._pursuit > 0, "missed footsteps or aimed before turning")
 	runner.reset(actor.position + Vector3.FORWARD * 9)
 	runner.yaw = actor.yaw

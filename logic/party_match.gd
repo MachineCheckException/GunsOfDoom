@@ -378,6 +378,7 @@ func _launch() -> void:
 	ground.enabled = Rules.shop_enabled(rules) and Rules.single_primary(rules)
 	layout.configure(Rules.arena(rules), false)
 	_shot_ray.collision_mask = Layout.mask(layout.arena)
+	configure_bots(rules.get("skill", 1), layout.arena)
 	phase = Rules.LIVE
 	var occupied := 0
 	for peer in members:
@@ -546,8 +547,6 @@ func _spawn(f: Fighter) -> void:
 			f.respawn = 0.2
 			return
 		_start_life(f, spot, layout.feet(spot), layout.yaw(spot))
-		if f.bot:
-			_brains[f.slot].reset(f.slot, f.deaths)
 		_invalidate_contacts()
 		return
 	if rules.mode == Rules.TEAMS:

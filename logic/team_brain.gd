@@ -18,9 +18,77 @@ const LANES := [
 const FLANKS := [[5, 3, 4], [7, 15, 4], [15, 7, 5], [11, 10, 9, 16, 14], [11, 12, 13]]
 const SCAN_TICKS := 10
 const HOLD_RANGES := [13.0, 17.0, 23.0, 11.0, 19.0, 27.0]
+enum Skill { PRACTICE, STANDARD, EXPERT }
+# In whole 70 Hz simulation ticks, rounded into the roadmap's reaction windows.
+const DELAYS := [Vector2i(42, 63), Vector2i(25, 38), Vector2i(14, 24)]
+const TRACKING := [6.8, 12.5, 15.0]
+const AIM_ERROR := [1.90, 1.0, 0.77]
+const MEMORY := [1.45, 2.2, 2.8]
 
 class SquadPilot extends Pilot:
 	var departing := true
+	var skill := Skill.STANDARD
+	var smoke_test := Callable()
+	var _eye := Vector3.ZERO
+	var _forward := Vector3.ZERO
+	var _right := Vector3.ZERO
+	var _up := Vector3.ZERO
+	var _tan := 0.0
+	var scanned: Runner
+	var sample := Vector3.INF
+
+	func prepare_view(actor: Runner) -> void:
+		# One camera basis for all candidates. Use the same hip FOV and
+		# scoped magnification on every difficulty, at a fixed 16:9 aspect.
+		scanned = null
+		_eye = actor.eye()
+		var kick := actor.ballistics.aim()
+		var face := Vector2.from_angle(actor.yaw + kick.x)
+		var pitch := clampf(actor.pitch + kick.y, -1.55, 1.55)
+		_right = Vector3(-face.y, 0, face.x)
+		var flat := cos(pitch)
+		_forward = Vector3(face.x * flat, sin(pitch), face.y * flat)
+		_up = _right.cross(_forward)
+		_tan = Runner.HIP_TAN / actor.magnification()
+
+	func sightline(space: PhysicsDirectSpaceState3D, start: Vector3, end: Vector3) -> bool:
+		if not smoke_test.is_null() and smoke_test.is_valid() and smoke_test.call(start, end):
+			return false
+		return _clear(space, start, end)
+
+	func _sight(space: PhysicsDirectSpaceState3D, _actor: Runner, target: Runner) -> Vector3:
+		# A scan and the movement decision are synchronous. Reuse its winner
+		# for that decision only. An actual shot still tests the final ray.
+		if target == scanned:
+			return sample
+		if target.hp <= 0:
+			return Vector3.INF
+		var height := Runner.CROUCHED if target.crouched else Runner.STANDING
+		var line := target.position - _eye
+		var lateral := absf(_right.dot(line)) * (9.0 / 16.0)
+		var depth := _forward.dot(line)
+		var vertical := _up.dot(line)
+		# The body and head share a horizontal coordinate. Reject either
+		# sample outside the camera before doing a smoke test or a ray.
+		var y := height * 0.61
+		var reach := (depth + _forward.y * y) * _tan
+		var chest := target.position + Vector3.UP * y
+		if lateral <= reach and absf(vertical + _up.y * y) <= reach and sightline(space, _eye, chest):
+			return chest
+		y = height - 0.17
+		reach = (depth + _forward.y * y) * _tan
+		if lateral > reach or absf(vertical + _up.y * y) > reach:
+			return Vector3.INF
+		var head := target.position + Vector3.UP * y
+		return head if sightline(space, _eye, head) else Vector3.INF
+
+	func _track(actor: Runner, visible: Vector3, delta: float) -> Vector2:
+		var acquired := not _aim.is_finite()
+		var angle := super._track(actor, visible, delta)
+		if acquired:
+			var bounds: Vector2i = DELAYS[skill]
+			_reaction = _rng.randi_range(bounds.x, bounds.y) / Wire.HZ - 0.000001
+		return angle + _error * (AIM_ERROR[skill] - 1.0)
 
 	func _route(space: PhysicsDirectSpaceState3D, actor: Runner, destination: Vector3,
 			delta: float) -> Vector3:
@@ -80,16 +148,24 @@ var _scan := 0
 var _focus: Runner
 var _last_seen := Vector3.INF
 var _pursuit := 0.0
+var _heard := Vector3.INF
+var _audibility := 0.0
+var _heard_kind := &""
+var _glance := false
+var _glance_delay := 0.0
+var _arena_id := 0
 var _side := 1.0
 var _stagger := 0.0
 var _shift := 0.0
 var _nearby: Array[Runner] = []
 
-func reset(slot: int, deaths := 0) -> void:
+func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> void:
 	_pilot.reset()
+	_pilot.scanned = null
 	_pilot.departing = true
-	_pilot.tracking_speed = 12.5
-	_pilot.reaction_scale = 0.84
+	_pilot.skill = clampi(skill, Skill.PRACTICE, Skill.EXPERT)
+	_pilot.tracking_speed = TRACKING[_pilot.skill]
+	_arena_id = arena_id
 	_nearby.clear()
 	var member := slot % Wire.TEAM_SIZE
 	# Change flank after a death instead of feeding the same choke point.
@@ -107,8 +183,8 @@ func reset(slot: int, deaths := 0) -> void:
 	_waypoint = 0
 	_leg = 0
 	_focus = null
-	_last_seen = Vector3.INF
-	_pursuit = 0
+	_expire()
+	_glance_delay = 0.0
 	_shift = 0
 	_scan = slot % SCAN_TICKS
 	_side = 1.0 if member % 2 == 0 else -1.0
@@ -116,6 +192,71 @@ func reset(slot: int, deaths := 0) -> void:
 	# Front pairs close the gap, the next pair supplies covering fire.
 	_pilot.hold_range = HOLD_RANGES[wave % HOLD_RANGES.size()]
 	_stagger = [0.55, 0.0, 1.05, 0.0, 1.05][role] + 0.42 * wave
+
+func forget(target: Runner) -> void:
+	if _pilot.scanned == target:
+		_pilot.scanned = null
+	if _pilot._focus == target:
+		_pilot._focus = null
+		_pilot._aim = Vector3.INF
+	if _focus == target:
+		_focus = null
+		_expire()
+
+func hear(actor: Runner, at: Vector3, radius: float, kind: StringName) -> void:
+	# A sound is only a bearing at the instant of emission. It carries no
+	# target or team reference, so it can never grant aim through cover.
+	if _focus or actor.hp <= 0 or radius <= 0.0 or not at.is_finite():
+		return
+	var eye := actor.eye()
+	var diff := at - eye
+	var square := diff.length_squared()
+	if square >= radius * radius or square < 0.01:
+		return
+	if square > 14.0 * 14.0 and _glance_delay > 0.0:
+		return
+	var weight := 1.0 - square / (radius * radius)
+	if kind == &"step" or kind == &"land":
+		weight *= 1.30
+	if weight <= _audibility or (_last_seen.is_finite() and _pursuit > 0.5):
+		return
+	var space := actor.get_world_3d().direct_space_state
+	# Stop just short of the emission surface. An impact on this side of a
+	# wall, or a foot on a floor, must not count as an intervening obstacle.
+	var covered := not _pilot._clear(space, eye, at - diff.normalized() * 0.02)
+	if covered:
+		if square >= radius * radius * 0.25 or weight * 0.55 <= _audibility:
+			return
+		weight *= 0.55
+	var direction := Vector2(diff.x, diff.z).normalized()
+	if direction.is_zero_approx():
+		return
+	var bias := _pilot._rng.randf_range(0.055, 0.135) * _side
+	direction = direction.rotated(bias * (2.1 if covered else 1.0))
+	var distance := clampf(snappedf(sqrt(square), 2.0), 2.0, 10.0)
+	_heard = actor.position + Vector3(direction.x, 0, direction.y) * distance
+	_heard_kind = kind
+	_last_seen = Vector3.INF
+	_audibility = weight
+	# Don't pull every squad off its lane to chase a shot across the arena.
+	# A muffled report or a distant fight only prompts a look in that direction.
+	_glance = covered or square > 14.0 * 14.0
+	_glance_delay = 2.4
+	_pursuit = 1.1 if _glance else 1.4
+
+func _remember(target: Runner) -> void:
+	if _heard.is_finite():
+		_expire()
+	_last_seen = target.position
+	_pursuit = MEMORY[_pilot.skill]
+
+func _expire() -> void:
+	_pursuit = 0.0
+	_glance = false
+	_last_seen = Vector3.INF
+	_heard = Vector3.INF
+	_heard_kind = &""
+	_audibility = 0.0
 
 func _blocked(origin: Vector3, line: Vector3, allies: Array[Runner], spread := 0.0) -> bool:
 	# Project each friendly cylinder onto the line of fire. Account for the
@@ -141,22 +282,16 @@ func _blocked(origin: Vector3, line: Vector3, allies: Array[Runner], spread := 0
 func _scan_enemies(actor: Runner, enemies: Array[Runner], allies: Array[Runner]) -> void:
 	var space := actor.get_world_3d().direct_space_state
 	var eye := actor.eye()
+	_pilot.prepare_view(actor)
 	var best := INF
 	var choice: Runner
 	for enemy in enemies:
 		var offset := enemy.position - actor.position
 		var square := offset.length_squared()
-		if square > 40.0 * 40.0:
+		if square >= 40.0 * 40.0 or square > (best + 7.5) * (best + 7.5):
 			continue
 		var aim := _pilot._sight(space, actor, enemy)
 		if not aim.is_finite():
-			# A nearby runner or gunshot behind us can prompt a turn. A
-			# stationary, silent player cannot, nor can a sound through a wall.
-			var moving := not enemy.crouched and enemy.velocity.length_squared() > 5
-			if ((square < 36 and moving) or (square < 196 and enemy.cooldown > 0 and enemy.swap == 0)) \
-					and _pilot._clear(space, eye, enemy.eye()):
-				_last_seen = enemy.position
-				_pursuit = 1.4
 			continue
 		var distance := sqrt(square)
 		var score := distance
@@ -172,16 +307,18 @@ func _scan_enemies(actor: Runner, enemies: Array[Runner], allies: Array[Runner])
 		if score < best:
 			best = score
 			choice = enemy
+			_pilot.sample = aim
 	_focus = choice
+	_pilot.scanned = choice
 	if choice:
-		_last_seen = choice.position
-		_pursuit = 2.2
+		_remember(choice)
 
 func _destination(actor: Runner, enemies: Array[Runner]) -> Vector3:
-	if _pursuit > 0:
-		if actor.position.distance_squared_to(_last_seen) > 0.65:
-			return _last_seen
-		_pursuit = 0
+	if _pursuit > 0 and not _glance:
+		var point := _last_seen if _last_seen.is_finite() else _heard
+		if actor.position.distance_squared_to(point) > 0.65:
+			return point
+		_expire()
 	while _leg < _lane.size():
 		var marker := _lane[_leg]
 		if actor.position.distance_squared_to(marker) > 1.5:
@@ -258,12 +395,16 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		return cmd
 	_stagger -= delta
 	_shift -= delta
-	_pursuit -= delta
+	_glance_delay -= delta
+	if _pursuit > 0.0:
+		_pursuit -= delta
+		_audibility = maxf(0.0, _audibility - 0.78 * delta)
+		if _pursuit <= 0:
+			_expire()
 	# Spread the scans over ten ticks. The selected enemy's sight line is
 	# still tested by the pilot on every physics tick before any shot.
 	if _focus and _focus not in enemies:
-		_focus = null
-		_pursuit = 0
+		forget(_focus)
 	if _scan <= 0:
 		_scan_enemies(actor, enemies, allies)
 		_scan = SCAN_TICKS
@@ -273,11 +414,13 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		for ally in allies:
 			if ally != actor and actor.position.distance_squared_to(ally.position) < 25:
 				_nearby.append(ally)
+	elif _focus:
+		_pilot.prepare_view(actor)
 	_scan -= 1
 	var goal := _destination(actor, enemies)
 	if not goal.is_finite():
 		return cmd
-	if not _focus and _pursuit > 0:
+	if not _focus and _pursuit > 0 and not _glance:
 		# Turn to investigate a sound before continuing down the old route.
 		# Seeing the target still requires a fresh scan and reaction time.
 		var turn := wrapf(atan2(goal.z - actor.position.z, goal.x - actor.position.x) - actor.yaw, -PI, PI)
@@ -286,6 +429,21 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 			cmd.look.x = clampf(turn, -Pilot.TURN_RATE * delta, Pilot.TURN_RATE * delta)
 			return cmd
 	_pilot.pursue(actor, _focus, goal, delta, cmd)
+	_pilot.scanned = null
+	if _glance and not _focus:
+		var offset := _heard - actor.position
+		var turn := wrapf(atan2(offset.z, offset.x) - actor.yaw, -PI, PI)
+		var yaw := clampf(turn, -Pilot.TURN_RATE * delta, Pilot.TURN_RATE * delta)
+		# Preserve world-space steering while looking across the route.
+		cmd.move = cmd.move.rotated(cmd.look.x - yaw)
+		cmd.look.x = yaw
+		_pilot.heading = Vector2.from_angle(actor.yaw + yaw)
+	if _focus:
+		if _pilot._aim.is_finite():
+			_remember(_focus)
+		else:
+			_focus = null
+			_pilot._focus = null
 	if cmd.shoot:
 		var angles := Vector2(actor.yaw, actor.pitch) + cmd.look + actor.ballistics.aim()
 		var direction := Vector3(cos(angles.x) * cos(angles.y), sin(angles.y), sin(angles.x) * cos(angles.y))
@@ -296,7 +454,7 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		var eye := actor.eye()
 		var end := eye + direction * maxf(0.1, range_m - Runner.RADIUS)
 		if _blocked(eye, direction * range_m, allies, cone * range_m) \
-				or not _pilot._clear(actor.get_world_3d().direct_space_state, eye, end):
+				or not _pilot.sightline(actor.get_world_3d().direct_space_state, eye, end):
 			cmd.shoot = false
 			_pilot._pause = 0.62
 			_shift = 0.46
@@ -314,5 +472,6 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 			_side = -_side
 			cmd.move.y = 0
 		_pilot._sidestep = _side
-	_space_out(actor, cmd)
+	if _stagger > 0.0 or not _nearby.is_empty():
+		_space_out(actor, cmd)
 	return cmd

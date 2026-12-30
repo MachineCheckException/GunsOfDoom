@@ -112,6 +112,7 @@ run_check --headless --fixed-fps 70 --script res://tests/team_ui.gd -- --touch -
 run_check --headless --fixed-fps 70 --script res://tests/large_ui.gd -- --touch
 run_check --headless --fixed-fps 70 --script res://tests/large_spawns.gd
 run_check --headless --fixed-fps 70 --script res://tests/squads.gd
+run_check --headless --fixed-fps 70 --script res://tests/team_senses.gd
 run_check --headless --fixed-fps 70 --script res://tests/teams.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_client.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/team_routes.gd -- --all
