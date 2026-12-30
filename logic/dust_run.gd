@@ -89,6 +89,7 @@ var incoming := Vector2.ZERO
 var incoming_ticks := 0
 var scope_range := 0
 var defeat_detail := ""
+var review := preload("res://logic/death_review.gd").new()
 var _shot_weapon := PackedByteArray()
 var _awaiting_weapon := 0
 var _buy_deadline := 0
@@ -1067,6 +1068,7 @@ func _clear_round() -> void:
 	_stop_range()
 	trade_hint.clear()
 	highlights.reset()
+	review.reset()
 	spectator.stop()
 	action.dismiss(true)
 	ground_view.clear()
@@ -1192,6 +1194,7 @@ func _snapshot(states: Array) -> void:
 		runner.previous = 0
 		_clear_feedback()
 		defeat_detail = ""
+		review.reset(current.hp)
 		_barrels.clear()
 		life = current.life
 		_pending = Command.new()
@@ -1341,6 +1344,10 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 
 func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false, shield := 0) -> void:
 	if not online:
+		return
+	var ally := review.hit(self, victim, attacker, amount, source, zone, lethal)
+	if attacker == local_slot and ally:
+		# The server sends a friendly-fire warning. No hit reward or kill toast.
 		return
 	if _shot_weapon[attacker] == Ballistics.BLADE and (victim == local_slot or attacker == local_slot):
 		sound.impact(Ballistics.BLADE)

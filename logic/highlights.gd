@@ -106,6 +106,9 @@ func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> voi
 	event.killer = killer
 	event.down = _player(victim)
 	event.mine = _run.local_slot in [attacker, victim]
+	_run.review.confirm(event, _run.local_slot, _player)
+	if victim == _run.local_slot:
+		_run.hud.queue_redraw()
 	if _run.friends:
 		_evening.record(event)
 		_replay.record(event, _run.layout, _run.local_slot)
@@ -194,7 +197,7 @@ func _row(row: Dictionary, box: Rect2) -> void:
 	var weapon: int = row.weapon
 	var gap := 31 if weapon else 9
 	var space := box.size.x - gap - 12 - (12 if head else 0)
-	var killer: String = row.killer.name if weapon else "Падение"
+	var killer: String = row.killer.name if weapon else ("Свои" if row.get("friendly") else "Падение")
 	var victim: String = row.down.name
 	var half := space * 0.5
 	# A short nickname frees room for the longer one.

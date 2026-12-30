@@ -578,18 +578,26 @@ func _eliminated() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("140e0f6f"))
 	var x := roundf(size.x * 0.5)
 	var y := roundf(size.y * 0.5)
-	var recap := not session.defeat_detail.is_empty()
-	var budget := recap and session.shop_enabled()
-	cut(Rect2(x - 112, y - 45, 224, 108 if budget else 90), Color(COAL, 0.94), 11)
-	caption(x, y - (28 if recap else 21), "Вы погибли", 19, CHALK, MID, true)
-	if recap:
-		caption(x, y - 9, session.defeat_detail, 11, LIGHT, MID)
-	var time := ("%.1f" % session.respawn).replace(".", ",")
-	caption(x, y + 9, "Возрождение через %s с" % time, 13, ORANGE, MID, true)
-	caption(x, y + 28, "Убийства   %d         Смерти   %d" % [session.kills, session.deaths], 10, LIGHT, MID)
-	if budget:
-		var balance := Ballistics.respawn_credits(session.runner.credits)
-		caption(x, y + 46, "После возрождения   %d очк." % balance, 12, CHALK, MID, true)
+	var report := session.review
+	var balance := report.budget(session)
+	var life_time := ("%.1f" % session.respawn).replace(".", ",")
+	var title := "Огонь своих" if report.friendly else "Вы погибли"
+	var detail := report.details() if report.confirmed else session.defeat_detail
+	var has_details := not detail.is_empty()
+	var box := Rect2(x - 109, y - 51, 218, 130 if balance >= 0 else 114)
+	draw_rect(box, Color(COAL, 0.96))
+	caption(x, y - 35, title, 17, CHALK, MID, true)
+	if report.confirmed:
+		caption(x, y - 17, report.name, 13, BLUE if report.friendly else LIGHT, MID, true)
+	if has_details:
+		caption(x, y - 1, detail, 11, CHALK, MID)
+	var damage := report.damage()
+	caption(x, y + 15, damage, 10 if measure(damage, 11) > 205 else 11, LIGHT, MID)
+	draw_line(Vector2(x - 99, y + 25), Vector2(x + 99, y + 25), DIVIDER)
+	caption(x, y + 37, "Возрождение через %s с" % life_time, 13, ORANGE, MID, true)
+	caption(x, y + 53, "Убийства   %d         Смерти   %d" % [session.kills, session.deaths], 10, LIGHT, MID)
+	if balance >= 0:
+		caption(x, y + 67, "После возрождения   %d очк." % balance, 12, CHALK, MID, true)
 
 func _pause() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
