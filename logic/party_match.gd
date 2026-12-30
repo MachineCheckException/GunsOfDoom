@@ -299,6 +299,19 @@ func _leader() -> int:
 			leader = -1
 	return leader
 
+func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
+	super._start_life(f, index, position_at, yaw)
+	var issued := Rules.fixed_weapon(rules)
+	if issued:
+		f.body.equip_fixed(issued)
+
+func _reward(f: Fighter, reason: int) -> void:
+	if Rules.shop_enabled(rules):
+		super._reward(f, reason)
+
+func buy(f: Fighter, data: PackedByteArray) -> bool:
+	return Rules.shop_enabled(rules) and super.buy(f, data)
+
 func _spawn(f: Fighter) -> void:
 	if rules.mode == Rules.TEAMS:
 		super._spawn(f)

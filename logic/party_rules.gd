@@ -40,6 +40,9 @@ static func arena(r: Dictionary) -> int:
 static func fixed_weapon(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("weapon", 0)
 
+static func shop_enabled(r: Dictionary) -> bool:
+	return fixed_weapon(r) == 0
+
 static func title(id: int) -> String:
 	return CARDS.get(id, {}).get("title", "Обычный бой")
 

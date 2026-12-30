@@ -109,6 +109,16 @@ func lose_loadout() -> void:
 	ballistics.reset()
 	ballistics.profile = weapon
 
+# Used by modes with a server-issued kit. Reset the old burst, reload and
+# magazines together, including when a player changes tiers in one life.
+func equip_fixed(which: int, sidearm := true) -> void:
+	assert(Ballistics.valid_weapon(which))
+	lose_loadout()
+	credits = 0
+	owned_mask = (1 << (which - 1)) | (Ballistics.STARTER_MASK if sidearm else 0)
+	weapon = which
+	ballistics.profile = which
+
 # Five 5-bit magazines and one 7-bit box fill the first word. The next
 # 24 bits hold four six-bit fields. NetWire also carries the 22-bit wallet.
 const TIMER_SHIFT := 32

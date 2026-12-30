@@ -2,6 +2,8 @@ extends SceneTree
 ## The host can pick a card but cannot mix in another card's equipment.
 const Rules = preload("res://logic/party_rules.gd")
 const Match = preload("res://logic/party_match.gd")
+const Wire = preload("res://logic/net_wire.gd")
+const Guns = preload("res://logic/ballistics.gd")
 var errors := 0
 
 func check(ok: bool, why: String) -> void:
@@ -38,7 +40,29 @@ func _run() -> void:
 	match_room.depart(13)
 	match_room.act(12, "ready", {"ready": true})
 	check(match_room.act(11, "config", duel).is_empty() and not match_room.members[12].ready, "readiness reset")
-	check(match_room.act(11, "config", Rules.defaults()).is_empty(), "return to full")
+	match_room.act(12, "ready", {"ready": true})
+	check(match_room.act(11, "start", {}).is_empty(), "start duel")
+	match_room.tick = match_room.start_tick
+	match_room.step(1.0 / Wire.HZ)
+	var red: Match.Fighter = match_room.fighters[11]
+	var yellow: Match.Fighter = match_room.fighters[12]
+	for f: Match.Fighter in [red, yellow]:
+		check(f.body.hp == 100 and f.body.weapon == 1 and f.body.owned_mask == (1 | Guns.STARTER_MASK), "spawn kit")
+		check(f.body.credits == 0 and f.body.armor == 0, "no money or shield")
+	red.body.credits = 1000
+	check(not match_room.buy(red, Wire.buy(red.life, Guns.HEAVY_SHIELD)), "reject even a funded purchase")
+	check(red.body.credits == 1000 and red.body.armor == 0, "rejected purchase has no effect")
+	red.body.credits = 0
+	red.body.magazines[0] = 2
+	red.body.reload_ticks = 40
+	yellow.body.magazines[0] = 16
+	match_room._die(red, yellow)
+	match_room._spawn(red)
+	check(red.body.magazines[0] == 30 and red.body.reload_ticks == 0 and red.body.weapon == 1, "fresh kit after death")
+	check(yellow.body.magazines[0] == 16 and yellow.body.credits + red.body.credits == 0, "no remote refill or income")
+	match_room._finish(Rules.TIME, match_room._leader())
+	match_room.act(11, "lobby", {})
+	check(match_room.act(11, "config", Rules.defaults()).is_empty() and Rules.shop_enabled(match_room.rules), "return to full")
 	if errors == 0:
 		print("PASS: fixed cards, validation, seats, readiness and classic defaults")
 	quit(int(errors > 0))
