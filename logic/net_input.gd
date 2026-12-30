@@ -10,7 +10,7 @@ const HEADER := 14
 # Store the third weapon bit separately. It travels in every age tag,
 # so a full sample still costs ten bytes and a repeated one costs one.
 const STRIDE := 10
-const MAX_BYTES := HEADER + STRIDE * WINDOW
+const MAX_BYTES := HEADER + STRIDE * WINDOW + 1
 const WEAPON_HIGH := 32
 const AGE_MASK := 31
 const SAME_MOVE := 64
@@ -36,7 +36,7 @@ func clear() -> void:
 
 func push(cmd: Command, body: Runner, tick: int, allow_aim := false) -> bool:
 	var flags := Wire.input_flags(cmd, body, allow_aim)
-	var high := WEAPON_HIGH if (body.weapon - 1) & 4 else 0
+	var high := ((body.weapon - 1) & 12) << 3
 	var move := cmd.move.limit_length()
 	var previous := ((_write + WINDOW - 1) % WINDOW) * STRIDE
 	# Don't invent a backlog of unsent ticks on wake-up. After half a second
@@ -71,6 +71,17 @@ func encode(life: int, sequence: int, ack := 0) -> PackedByteArray:
 	packet.encode_u32(9, latest)
 	packet[13] = count
 	var dst := HEADER
+	# The fourth bit travels in a per-sample mask. Keep all five age
+	# bits and omit the extra byte for the base catalogue.
+	var mask := 0
+	for i in count:
+		var at := (_write + WINDOW - count + i) % WINDOW
+		if _controls[at * STRIDE + 9] & 64:
+			mask |= 1 << i
+	if mask:
+		packet[13] |= 128
+		packet[dst] = mask
+		dst += 1
 	var previous := -1
 	for i in count:
 		var index := (_write + WINDOW - count + i) % WINDOW
@@ -78,7 +89,7 @@ func encode(life: int, sequence: int, ack := 0) -> PackedByteArray:
 		var move := _controls.decode_s32(offset + 1)
 		var view := _controls.decode_s32(offset + 5)
 		var tag := dst
-		packet[tag] = _controls[offset + 9] | mini(AGE_MASK, latest - _ticks[index])
+		packet[tag] = (_controls[offset + 9] & WEAPON_HIGH) | mini(AGE_MASK, latest - _ticks[index])
 		dst += 1
 		if previous >= 0 and _controls[previous] == _controls[offset] and _controls.decode_s32(previous + 1) == move:
 			packet[tag] |= SAME_MOVE
@@ -100,10 +111,16 @@ func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 	if data.size() < HEADER + STRIDE or data.size() > MAX_BYTES or data[0] != Wire.Kind.BATCH:
 		return 0
 	var latest := data.decode_u32(9)
-	var count := data[13]
+	var count := data[13] & 127
 	if count < 1 or count > WINDOW or latest > server_tick:
 		return 0
 	var src := HEADER
+	var mask := 0
+	if data[13] & 128:
+		mask = data[src]
+		if not mask or mask >> count:
+			return 0
+		src += 1
 	var seen := 0
 	for index in count:
 		if src >= data.size():
@@ -131,7 +148,7 @@ func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 			_controls[dst] = data[src]
 			_controls.encode_s32(dst + 1, data.decode_s32(src + 1))
 			src += 5
-		_controls[dst + 9] = tag & WEAPON_HIGH
+		_controls[dst + 9] = (tag & WEAPON_HIGH) | (((mask >> index) & 1) << 6)
 		if not Wire.Ballistics.valid_weapon(_weapon_at(dst)):
 			return 0
 		if tag & SAME_VIEW:

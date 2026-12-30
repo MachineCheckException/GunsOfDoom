@@ -6,7 +6,7 @@ const Runner = preload("res://logic/runner.gd")
 const HEADER := 6
 const BASE := 15
 const HUMAN_BYTES := 4 + Wire.GEAR_BYTES # Input ACK, equipment and wallet.
-const MAX_RECORD := BASE + 4 + HUMAN_BYTES + 1 + 4 + 6 # Long life, timer, wide stats, velocity.
+const MAX_RECORD := BASE + 4 + HUMAN_BYTES + 1 + 4 + 6 + 10 # Long life, timer, wide stats, velocity.
 const SCALE := 256.0
 const YAW := 32767.0 / PI
 const PITCH := 32767.0 / (PI * 0.5)
@@ -39,12 +39,15 @@ static func encode(tick: int, fighters: Array, scores: Array[int]) -> PackedByte
 				or absf(body.pitch) > PI * 0.5 or f.respawn * Wire.HZ > 255:
 			return Wire.state(tick, fighters, scores)
 		var bot: bool = teams and f.bot
-		data[i] = ((f.slot & 15) << 4) | int(body.crouched) | (int(body.is_on_floor()) << 1) | (((body.weapon - 1) & 1) << 2) | (int(bot) << 3)
-		data[i + 1] = body.hp | (128 if body.reload_ticks else 0)
+		var more := 0 if bot else body.extra_gear()
+		var extended := more != 0 or body.weapon >= 8 or body.hp > 100
+		var code := 7 if extended else body.weapon - 1
+		data[i] = ((f.slot & 15) << 4) | int(body.crouched) | (int(body.is_on_floor()) << 1) | ((code & 1) << 2) | (int(bot) << 3)
+		data[i + 1] = (body.hp if body.hp <= 100 else 0) | (128 if body.reload_ticks else 0)
 		var flags_at := i + 2
 		# Bits 5–6 extend the slot. Weapon bits 1 and 2 live in bits 7 and 4.
-		var flags: int = ((f.slot >> 4) << 5) | (((body.weapon - 1) & 2) << 6)
-		if (body.weapon - 1) & 4:
+		var flags: int = ((f.slot >> 4) << 5) | ((code & 2) << 6)
+		if code & 4:
 			flags |= WEAPON_HIGH
 		# Life zero is reserved as the escape for long matches.
 		data.encode_u16(i + 3, f.life if f.life <= 65535 else 0)
@@ -54,6 +57,22 @@ static func encode(tick: int, fighters: Array, scores: Array[int]) -> PackedByte
 		data.encode_s16(i + 11, roundi(body.yaw * YAW))
 		data.encode_s16(i + 13, roundi(body.pitch * PITCH))
 		i += BASE
+		# Code 7 escapes into an item number, optional wide health, and a
+		# canonical little-endian tail. Unmodified six-gun kits cost zero.
+		if extended:
+			var start := i
+			i += 1
+			var width := 0
+			while more:
+				data[i] = more & 255
+				width += 1
+				more >>= 8
+				i += 1
+			data[start] = body.weapon | (width << 4)
+			if body.hp > 100:
+				data[start] |= 128
+				data.encode_u16(i, body.hp)
+				i += 2
 		if f.life > 65535:
 			data.encode_u32(i, f.life)
 			i += 4
@@ -120,12 +139,34 @@ static func players(data: PackedByteArray, party := false, single := false) -> A
 		var slot := (tag >> 4) | ((flags & SLOT_HIGH) >> 1)
 		var bot := bool(tag & 8)
 		var weapon := 1 + ((tag >> 2) & 1) + ((flags >> 6) & 2) + ((flags & WEAPON_HIGH) >> 2)
-		# Bots omit gear, so validate the weapon before either tail path.
-		if not Wire.Ballistics.valid_weapon(weapon):
-			return []
 		var hp := data[i + 1] & 127
 		var reloading := bool(data[i + 1] & 128)
-		if slot >= limit or (seen & (1 << slot)) or (bot and not teams) or hp > 100:
+		var cursor := i + BASE
+		var more := 0
+		if weapon == 8:
+			if cursor >= end:
+				return []
+			var tag2 := data[cursor]
+			cursor += 1
+			weapon = tag2 & 15
+			var width := (tag2 >> 4) & 7
+			if (bot and width) or cursor + width > end or (width and not data[cursor + width - 1]):
+				return []
+			for j in width:
+				more |= data[cursor + j] << (j * 8)
+			cursor += width
+			if tag2 & 128:
+				if not party or hp or cursor + 2 > end:
+					return []
+				hp = data.decode_u16(cursor)
+				cursor += 2
+				if hp <= 100 or hp > Wire.MAX_HP:
+					return []
+			elif not width and weapon < 8:
+				return []
+		if not Wire.Ballistics.valid_weapon(weapon) or (data[i + 1] & 127) > 100:
+			return []
+		if slot >= limit or (seen & (1 << slot)) or (bot and not teams):
 			return []
 		if (hp == 0 and reloading) or ((flags & STATS) and (flags & WIDE_STATS)):
 			return []
@@ -136,12 +177,12 @@ static func players(data: PackedByteArray, party := false, single := false) -> A
 		extra += int(hp == 0 or reloading) + (4 if life == 0 else 0)
 		extra += (4 if flags & WIDE_STATS else 2 if flags & STATS else 0)
 		extra += (4 if flags & PLANAR else 0) + (2 if flags & VERTICAL else 0)
-		if i + BASE + extra > end:
+		if cursor + extra > end:
 			return []
 		var pos := Vector3(data.decode_s16(i + 5), data.decode_s16(i + 7), data.decode_s16(i + 9)) / SCALE
 		var yaw := data.decode_s16(i + 11) / YAW
 		var pitch := data.decode_s16(i + 13) / PITCH
-		i += BASE
+		i = cursor
 		if life == 0:
 			life = data.decode_u32(i)
 			if life <= 65535:
@@ -154,7 +195,7 @@ static func players(data: PackedByteArray, party := false, single := false) -> A
 			ack = data.decode_u32(i)
 			gear = Wire.read_gear(data, i + 4)
 			credits = Wire.read_credits(data, i + 4)
-			if not Wire.valid_gear(gear, credits, weapon, single and party):
+			if not Wire.valid_gear(gear, credits, weapon, single and party, more):
 				return []
 			i += HUMAN_BYTES
 		var respawn := 0.0
@@ -190,7 +231,8 @@ static func players(data: PackedByteArray, party := false, single := false) -> A
 		result.append({
 			"tick": tick, "slot": slot, "team": Wire.side(slot) if teams else -1, "bot": bot,
 			"crouched": bool(tag & 1), "grounded": bool(tag & 2), "weapon": weapon,
-			"gear": gear, "credits": credits, "reload_ticks": remaining,
+			"gear": gear, "extra": more, "credits": credits, "reload_ticks": remaining,
+			"ammo": -1 if bot else Runner.unpack_ammo(gear, more, weapon),
 			"hp": hp, "kills": kills, "deaths": deaths, "life": life, "ack": ack, "respawn": respawn,
 			"position": pos, "velocity": v, "yaw": yaw, "pitch": pitch,
 		})

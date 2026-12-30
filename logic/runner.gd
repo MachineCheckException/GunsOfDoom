@@ -130,20 +130,44 @@ const OWNED_SHIFT := 38
 const SHIELD_SHIFT := 44
 const SPIN_SHIFT := 50
 const GEAR_BITS := 56
+const BASIC_MASK := 63
+const EXTRA_MASK := (1 << (Ballistics.HAMMER - Ballistics.RIVET)) - 1
+# Bits 0–8 are the new slots. BLADE has no consumable rounds. For the other
+# eight weapons send the missing rounds so a full magazine costs zero.
+const ROUNDS_AT := 9
+
+func extra_gear() -> int:
+	var packed := owned_mask >> Ballistics.RIVET
+	for i in range(Ballistics.JUDGE, magazines.size() + 1):
+		var spent := Ballistics.capacity(i) - magazines[i - 1]
+		packed |= spent << (ROUNDS_AT + (i - Ballistics.JUDGE) * 5)
+	return packed
+
+static func unpack_mask(basic: int, extra: int) -> int:
+	return ((basic >> OWNED_SHIFT) & BASIC_MASK) | ((extra & EXTRA_MASK) << Ballistics.RIVET)
+
+static func unpack_ammo(basic: int, extra: int, which: int) -> int:
+	if which <= Ballistics.RIVET:
+		return (basic >> ((which - 1) * 5)) & (127 if which == Ballistics.RIVET else 31)
+	if which == Ballistics.BLADE:
+		return Ballistics.capacity(which)
+	var spent := (extra >> (ROUNDS_AT + (which - Ballistics.JUDGE) * 5)) & 31
+	return Ballistics.capacity(which) - spent
 
 func gear() -> int:
-	var packed := (armor << SHIELD_SHIFT) | (owned_mask << OWNED_SHIFT) | (cooldown << TIMER_SHIFT)
+	var packed := (armor << SHIELD_SHIFT) | ((owned_mask & BASIC_MASK) << OWNED_SHIFT) | (cooldown << TIMER_SHIFT)
 	packed |= spin << SPIN_SHIFT
-	for i in Ballistics.WEAPON_COUNT:
+	for i in Ballistics.RIVET:
 		packed |= magazines[i] << (5 * i)
 	return packed
 
 func restore_gear(state: Dictionary) -> void:
 	var packed: int = state.gear
+	var extra: int = state.get("extra", 0)
 	for i in Ballistics.WEAPON_COUNT:
-		magazines[i] = (packed >> (5 * i)) & (127 if i + 1 == Ballistics.RIVET else 31)
+		magazines[i] = unpack_ammo(packed, extra, i + 1)
 	spin = (packed >> SPIN_SHIFT) & 63
-	owned_mask = (packed >> OWNED_SHIFT) & Ballistics.ALL_WEAPONS
+	owned_mask = unpack_mask(packed, extra)
 	cooldown = (packed >> TIMER_SHIFT) & 63
 	armor = (packed >> SHIELD_SHIFT) & 63
 	weapon = state.weapon

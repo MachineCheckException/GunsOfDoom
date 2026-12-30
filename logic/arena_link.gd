@@ -398,7 +398,7 @@ func submit(cmd: Command, body: Runner) -> void:
 	_seq += 1
 	_predicted[_seq % PREDICTIONS] = body.position
 	_trigger_down = cmd.shoot
-	_gun_commands[_seq % PREDICTIONS] = body.weapon | (int(cmd.reload) << 3) | (int(cmd.shoot and not release_required) << 4)
+	_gun_commands[_seq % PREDICTIONS] = body.weapon | (int(cmd.reload) << 4) | (int(cmd.shoot and not release_required) << 5)
 	var packet: PackedByteArray
 	if _packed:
 		packet = _window.encode(_life, _seq, _ack)
@@ -428,7 +428,7 @@ func reconcile_gear(body: Runner, state: Dictionary) -> void:
 	if state.hp > 0 and ack >= _prediction_start - 1 and _seq - ack < PREDICTIONS:
 		for seq in range(ack + 1, _seq + 1):
 			var cmd := _gun_commands[seq % PREDICTIONS]
-			body.replay_equipment(cmd & 7, bool(cmd & 8), bool(cmd & 16))
+			body.replay_equipment(cmd & 15, bool(cmd & 16), bool(cmd & 32))
 	if before != body.weapon:
 		body.ballistics.end_burst()
 	body.ballistics.profile = body.weapon

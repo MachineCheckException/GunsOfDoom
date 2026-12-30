@@ -263,8 +263,8 @@ func _codec() -> void:
 	link._slot = shooter.slot
 	link._new_life(shooter.life)
 	link._seq = 12
-	link._gun_commands[11] = 1 | 16
-	link._gun_commands[12] = 1 | 8
+	link._gun_commands[11] = 1 | 32
+	link._gun_commands[12] = 1 | 16
 	for i in 3:
 		link.reconcile_gear(body, state)
 		_check(body.ammo() == 29 and body.reload_ticks == 126 and body.cooldown == 9, "unacknowledged fire then reload replayed once")

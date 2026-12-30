@@ -25,7 +25,8 @@ const GEAR_BYTES := 10
 const CREDITS_SHIFT := Runner.GEAR_BITS - 48
 const SHIELD_HIT := 1
 const SHIELD_BROKEN := 2
-const PLAYER_BYTES := 50 + GEAR_BYTES
+const MAX_HP := 4095
+const PLAYER_BYTES := 50 + GEAR_BYTES + 9
 const TEAM_STATE_BYTES := 5 + TEAM_SLOTS * PLAYER_BYTES + 8
 const MAX_REDUNDANCY := 3
 const THROTTLE_MS := 500
@@ -209,10 +210,13 @@ static func read_gear(data: PackedByteArray, offset: int) -> int:
 static func read_credits(data: PackedByteArray, offset: int) -> int:
 	return data.decode_u32(offset + 6) >> CREDITS_SHIFT
 
-static func valid_gear(gear: int, credits: int, weapon: int, single := false) -> bool:
+static func valid_gear(gear: int, credits: int, weapon: int, single := false, extra := 0) -> bool:
 	if not Ballistics.valid_weapon(weapon) or gear < 0 or credits < 0 or credits > Ballistics.MAX_CREDITS:
 		return false
-	var owned := (gear >> Runner.OWNED_SHIFT) & Ballistics.ALL_WEAPONS
+	var owned := Runner.unpack_mask(gear, extra)
+	var bits := Runner.ROUNDS_AT + 5 * maxi(0, Ballistics.WEAPON_COUNT - Ballistics.BLADE)
+	if extra < 0 or extra >> bits or owned & ~Ballistics.ALL_WEAPONS:
+		return false
 	if ((gear >> Runner.TIMER_SHIFT) & 63) > _max_cooldown:
 		return false
 	if ((gear >> Runner.SHIELD_SHIFT) & 63) > Ballistics.MAX_SHIELD or (gear >> Runner.SPIN_SHIFT) > Ballistics.RAMP_MAX:
@@ -221,12 +225,16 @@ static func valid_gear(gear: int, credits: int, weapon: int, single := false) ->
 	if single:
 		if owned != active or credits or ((gear >> Runner.SHIELD_SHIFT) & 63):
 			return false
-	elif not (owned & Ballistics.STARTER_MASK) or not (owned & active):
+	elif not (owned & (Ballistics.STARTER_MASK | (1 << (Ballistics.JUDGE - 1)) | (1 << (Ballistics.TWIN - 1)))) or not (owned & active):
 		return false
-	for i in Ballistics.WEAPON_COUNT:
+	for i in Ballistics.RIVET:
 		var mask := 127 if i + 1 == Ballistics.RIVET else 31
 		if ((gear >> (5 * i)) & mask) > Ballistics.capacity(i + 1):
 			return false
+	if extra:
+		for id in range(Ballistics.JUDGE, Ballistics.WEAPON_COUNT + 1):
+			if Runner.unpack_ammo(gear, extra, id) < 0:
+				return false
 	return true
 
 static func input_flags(cmd: Command, body: Runner, allow_aim: bool) -> int:
@@ -288,8 +296,10 @@ static func state(tick: int, fighters: Array, scores: Array[int] = []) -> Packed
 		data[i] = fighter.slot
 		data[i + 1] = int(body.crouched) | (int(body.is_on_floor()) << 1) | ((body.weapon - 1) << 2)
 		if teams and fighter.bot:
-			data[i + 1] |= 32
-		data[i + 2] = body.hp
+			data[i + 1] |= 64
+		data[i + 2] = body.hp & 255
+		data[i + 60] = body.hp >> 8
+		data.encode_u64(i + 61, body.extra_gear())
 		data.encode_u16(i + 3, mini(fighter.kills, 65535))
 		data.encode_u16(i + 5, mini(fighter.deaths, 65535))
 		data.encode_u32(i + 7, fighter.life)
@@ -327,25 +337,28 @@ static func players(data: PackedByteArray, party := false, single := false) -> A
 		var pitch := data.decode_float(i + 45)
 		var flags := data[i + 1]
 		var slot := data[i]
-		if slot >= limit or flags > (63 if teams else 31) or data[i + 2] > 100 or not pos.is_finite() or not vel.is_finite():
+		var hp := data[i + 2] | (data[i + 60] << 8)
+		if slot >= limit or flags > (127 if teams else 63) or hp > (MAX_HP if party else 100) or not pos.is_finite() or not vel.is_finite():
 			return []
 		if not is_finite(yaw) or not is_finite(pitch) or pos.length() > 250 or vel.length() > 100:
 			return []
-		var weapon := 1 + ((flags >> 2) & 7)
+		var weapon := 1 + ((flags >> 2) & 15)
 		var remaining := data[i + 49]
 		var gear := read_gear(data, i + 50)
 		var credits := read_credits(data, i + 50)
-		if not valid_gear(gear, credits, weapon, single and party) or remaining > Ballistics.reload_duration(weapon) or (data[i + 2] == 0 and remaining):
+		var extra := data.decode_u64(i + 61)
+		if not valid_gear(gear, credits, weapon, single and party, extra) or remaining > Ballistics.reload_duration(weapon) or (hp == 0 and remaining):
 			return []
 		if seen & (1 << slot):
 			return []
 		seen |= 1 << slot
 		result.append({
 			"tick": data.decode_u32(1),
-			"slot": slot, "team": side(slot) if teams else -1, "bot": bool(flags & 32),
+			"slot": slot, "team": side(slot) if teams else -1, "bot": bool(flags & 64),
 			"crouched": bool(flags & 1), "grounded": bool(flags & 2),
 			"weapon": weapon, "reload_ticks": remaining, "gear": gear, "credits": credits,
-			"hp": data[i + 2], "kills": data.decode_u16(i + 3),
+			"extra": extra, "ammo": Runner.unpack_ammo(gear, extra, weapon),
+			"hp": hp, "kills": data.decode_u16(i + 3),
 			"deaths": data.decode_u16(i + 5), "life": data.decode_u32(i + 7),
 			"ack": data.decode_u32(i + 11), "respawn": data.decode_u16(i + 15) / 1000.0,
 			"position": pos, "velocity": vel, "yaw": yaw, "pitch": pitch,

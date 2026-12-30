@@ -99,7 +99,7 @@ func _frames() -> void:
 	actors[0].body.position.x = -142.5
 	var fallback := Frame.encode(99, actors, scores)
 	var full := Wire.players(fallback)
-	_check(fallback[0] == Wire.Kind.STATE and fallback.size() == 3613 and full.size() == actors.size()
+	_check(fallback[0] == Wire.Kind.STATE and fallback.size() == 4153 and full.size() == actors.size()
 			and full[0].position.x == -142.5, "large map fallback")
 	for i in full.size():
 		_check(full[i].gear == actors[i].body.gear() and full[i].credits == actors[i].body.credits
@@ -239,6 +239,36 @@ func _inputs() -> void:
 	writer.push(Command.new(), body, 86)
 	_check(reader.unpack(writer.encode(f.life, 1), 90) == 1 and not reader.command(0).shoot, "fresh history")
 	_weapons(f)
+	_extended(f)
+
+func _extended(f: Server.Fighter) -> void:
+	var scores: Array[int] = [3, 5]
+	f.body.reset_inventory(true)
+	f.body.hp = Wire.MAX_HP
+	f.body.armor = 49
+	f.body.credits = 441
+	f.body.spin = 29
+	var copy := Wire.Runner.new()
+	for id in range(1, Guns.WEAPON_COUNT + 1):
+		var cap := Guns.capacity(id)
+		if id != Guns.BLADE:
+			f.body.magazines[id - 1] = cap / 2
+		f.body.weapon = id
+		var compact := Frame.encode(9, [f], scores)
+		var full := Wire.state(9, [f], scores)
+		for state: Dictionary in Frame.players(compact, true) + Wire.players(full, true):
+			copy.restore_gear(state)
+			_check(copy.magazines == f.body.magazines and copy.owned_mask == Guns.ALL_WEAPONS
+					and state.ammo == copy.ammo() and state.hp == Wire.MAX_HP, "extended inventory round trip")
+		_check(Frame.players(compact, true).size() == 1 and Wire.players(full, true).size() == 1, "extended roster")
+		_check(Frame.players(compact.slice(0, -1), true).is_empty(), "truncated extension")
+		full[5 + 60] = 16
+		_check(Wire.players(full, true).is_empty(), "high HP padding")
+		full[5 + 60] = 2
+		full[5 + 68] = 128
+		_check(Wire.players(full, true).is_empty(), "high inventory padding")
+	copy.free()
+	f.body.hp = 100
 
 func _weapons(f: Server.Fighter) -> void:
 	var body := f.body
@@ -375,5 +405,5 @@ func _run() -> void:
 	_inputs()
 	_meter()
 	if not failed:
-		print("PASS: revision 10, inventory, 60 inventories, bounded fragments, input recovery, malformed packets and ACKs")
+		print("PASS: revision 10, expanded kits, 60 inventories, bounded fragments, input recovery, malformed packets and ACKs")
 	quit(1 if failed else 0)
