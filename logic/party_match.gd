@@ -218,6 +218,10 @@ func _lobby() -> void:
 	_seconds = 0
 
 func _begin() -> void:
+	# Leave the frozen scoreboard untouched until the host actually starts.
+	if phase == Rules.RESULTS and Rules.scenario(rules) == Rules.LONG_DUEL:
+		for member: Dictionary in members.values():
+			member.slot = (member.slot + Wire.TEAM_SIZE) % (2 * Wire.TEAM_SIZE)
 	_reset_round()
 	phase = Rules.COUNTDOWN
 	round_id = (round_id + 1) & 0xffffffff

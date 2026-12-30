@@ -60,7 +60,25 @@ func _run() -> void:
 	match_room._spawn(red)
 	check(red.body.magazines[0] == 30 and red.body.reload_ticks == 0 and red.body.weapon == 1, "fresh kit after death")
 	check(yellow.body.magazines[0] == 16 and yellow.body.credits + red.body.credits == 0, "no remote refill or income")
-	match_room._finish(Rules.TIME, match_room._leader())
+	match_room.scores.assign([9, 9])
+	match_room._die(yellow, red)
+	match_room.tick += 1
+	match_room.step(1.0 / Wire.HZ)
+	check(match_room.state().reason == Rules.LIMIT and match_room.state().winner == 0, "10 to 9")
+	var first_result := match_room.state()
+	for i in 3:
+		var old_slot: int = match_room.members[11].slot
+		check(match_room.act(12, "again", {}).is_empty() and match_room.members[11].slot == old_slot, "vote preserves sides")
+		check(match_room.act(11, "again", {}).is_empty() and match_room.members[11].slot != old_slot, "rematch swaps sides")
+		match_room.tick = match_room.start_tick
+		match_room.step(1.0 / Wire.HZ)
+		var fresh: Match.Fighter = match_room.fighters[11]
+		check(fresh.kills == 0 and fresh.queue.is_empty() and fresh.body.magazines[0] == 30, "clean rematch")
+		check(match_room.scores == [0, 0] and match_room.state().seconds == 300 and match_room.round_id == 2 + i, "clean score and timer")
+		match_room.tick += 300 * int(Wire.HZ)
+		match_room.step(1.0 / Wire.HZ)
+		check(match_room.state().reason == Rules.TIME and match_room.state().winner == -1, "time draw")
+	check(first_result.red == 10 and first_result.yellow == 9, "first result immutable")
 	match_room.act(11, "lobby", {})
 	check(match_room.act(11, "config", Rules.defaults()).is_empty() and Rules.shop_enabled(match_room.rules), "return to full")
 	if errors == 0:
