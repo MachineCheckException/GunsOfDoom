@@ -1152,6 +1152,12 @@ func step(cmd: Command, delta: float) -> void:
 	runner.aim_rules = not online or bot_mode or arena.aim_enabled
 	if cmd.aim:
 		cmd.sprint = false
+	# Locally withhold shots during promotion. The server still receives
+	# the physical button state, so silence can't fake a trigger release.
+	var pressed := cmd.shoot
+	if friends and arena.release_required:
+		arena.release_required = pressed
+		cmd.shoot = false
 	var previous_gun := runner.weapon
 	runner.run_tick(cmd, delta, sound)
 	if not online and runner.position.y < -8.0:
@@ -1167,6 +1173,7 @@ func step(cmd: Command, delta: float) -> void:
 	if bot_mode:
 		bot_match.step(cmd, delta)
 	elif online:
+		cmd.shoot = pressed
 		arena.submit(cmd, runner)
 	combat.tick(delta)
 	trails.tick(delta, runner.camera)

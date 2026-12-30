@@ -47,6 +47,8 @@ var _seq := 0
 var _ack := 0
 var _frames: Array[PackedByteArray] = []
 var _predicted := PackedVector3Array()
+var release_required := false
+var _trigger_down := false
 var _gun_commands := PackedInt32Array()
 var _prediction_start := 1
 
@@ -123,6 +125,8 @@ func leave() -> void:
 
 func _new_life(value: int) -> void:
 	_life = value
+	_trigger_down = false
+	release_required = false
 	_seq = 0
 	_ack = 0
 	_frames.clear()
@@ -326,7 +330,8 @@ func submit(cmd: Command, body: Runner) -> void:
 		return
 	_seq += 1
 	_predicted[_seq % PREDICTIONS] = body.position
-	_gun_commands[_seq % PREDICTIONS] = body.weapon | (int(cmd.reload) << 3) | (int(cmd.shoot) << 4)
+	_trigger_down = cmd.shoot
+	_gun_commands[_seq % PREDICTIONS] = body.weapon | (int(cmd.reload) << 3) | (int(cmd.shoot and not release_required) << 4)
 	var packet: PackedByteArray
 	if _packed:
 		packet = _window.encode(_life, _seq, _ack)
@@ -347,6 +352,11 @@ func reconcile_gear(body: Runner, state: Dictionary) -> void:
 		return
 	var before := body.weapon
 	body.restore_gear(state)
+	if before != body.weapon and _member and state.hp > 0 and Rules.race_step(room_state.get("rules", {})):
+		# Old snapshots and pending input belong to a different gun.
+		release_required = _trigger_down
+		reset_prediction()
+		body.ballistics.reset()
 	var ack: int = state.ack
 	if state.hp > 0 and ack >= _prediction_start - 1 and _seq - ack < PREDICTIONS:
 		for seq in range(ack + 1, _seq + 1):
