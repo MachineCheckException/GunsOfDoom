@@ -42,6 +42,7 @@ var _room_port := 0
 var layout := Layout.new()
 var _equip_on_sync := 0
 var ground_view := preload("res://logic/ground_view.gd").new()
+var spectator := preload("res://logic/spectator.gd").new()
 var action := preload("res://logic/context_action.gd").new()
 var race_step := 0
 var race_points := 0
@@ -132,6 +133,8 @@ func _ready() -> void:
 	arena.equipped.connect(func(which: int): _equip_on_sync = which)
 	action.mobile = mobile
 	$Interface.add_child(action)
+	spectator.name = "Spectator"
+	$Interface.add_child(spectator)
 	action.use.connect(_use_context)
 	arena.name = "Arena"
 	add_child(arena)
@@ -277,6 +280,7 @@ func change_mode(next: Mode) -> void:
 		touch.modulate.a = Options.OPACITY[options.values.opacity] if next == Mode.PLAY else 1.0
 	if bot_mode:
 		rival.set_process(next == Mode.PLAY)
+	spectator.sync(self, _eliminated())
 
 func reset(next := Mode.PLAY) -> void:
 	# Restart belongs to solo only. A pause-menu key cannot heal a client.
@@ -370,6 +374,8 @@ func _nearby() -> void:
 	action.dismiss()
 
 func _input(event: InputEvent) -> void:
+	if spectator.handle(event):
+		return
 	if mode == Mode.PLAY and action.handle(event):
 		return
 	if friends and _friend_controls(event):
@@ -740,6 +746,7 @@ func _room_updated(state: Dictionary) -> void:
 			for member: Dictionary in state.players:
 				race_position += int(member.progress > race_points)
 		if online:
+			spectator.sync(self, _eliminated())
 			if mode == Mode.STANDINGS:
 				party.show_room(state, true)
 			hud.queue_redraw()
@@ -986,6 +993,7 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, Layout.mask(layout.arena)))
 
 func _clear_round() -> void:
+	spectator.stop()
 	action.dismiss(true)
 	ground_view.clear()
 	runner.single_primary = false
@@ -1168,6 +1176,10 @@ func _snapshot(states: Array) -> void:
 	for state: Dictionary in states:
 		if state.slot != local_slot:
 			_sync_remote(state)
+	if mode == Mode.MAP and _eliminated():
+		change_mode(Mode.PLAY)
+	else:
+		spectator.sync(self, _eliminated())
 
 func _sync_remote(state: Dictionary) -> void:
 	var slot: int = state.slot
@@ -1187,7 +1199,8 @@ func _sync_remote(state: Dictionary) -> void:
 	var audible: bool = state.hp > 0 and not sound.muted
 	if audible and (team_mode or friends):
 		var distance := 16.0 if team_mode and state.team == local_team else 30.0
-		audible = runner.position.distance_squared_to(state.position) < distance * distance
+		var listener := spectator.camera.global_position if spectator.active else runner.position
+		audible = (not spectator.active or spectator.target >= 0) and listener.distance_squared_to(state.position) < distance * distance
 	if actor.life != state.life or not audible:
 		track.reset()
 	if audible:
@@ -1235,6 +1248,8 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 		var shooter: Operator = avatars.get(slot, rival)
 		muzzle = shooter.muzzle_position() if shooter.visible else origin
 		shooter.fire()
+		if spectator.active and spectator.target < 0:
+			return
 		var gain_db := 0.0
 		if team_mode:
 			gain_db = -7.0 if shooter.team == local_team else -2.0
@@ -1243,7 +1258,8 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 		return
 	if muzzle.distance_to(origin) > 2.5:
 		muzzle = origin
-	trails.launch(muzzle, origin, ends, weapon, own, runner.camera.global_position if team_mode or friends else Vector3.INF)
+	var eye := spectator.camera.global_position if spectator.active else runner.camera.global_position
+	trails.launch(muzzle, origin, ends, weapon, own, eye if team_mode or friends else Vector3.INF)
 
 func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false, shield := 0) -> void:
 	if not online:
@@ -1331,7 +1347,7 @@ func step(cmd: Command, delta: float) -> void:
 		runner.camera.position.y = move_toward(runner.camera.position.y, 0.43, delta * 3.2)
 		runner.camera.rotation.z = move_toward(runner.camera.rotation.z, 0.16, delta)
 		combat.tick(delta)
-		trails.tick(delta, runner.camera)
+		trails.tick(delta, spectator.camera if spectator.active else runner.camera)
 		return
 	runner.aim_rules = not online or bot_mode or arena.aim_enabled
 	if cmd.aim:

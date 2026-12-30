@@ -260,7 +260,7 @@ func _draw_stats() -> void:
 		_stats.caption(7, 9 + row * 11, _readings[row], 9, ORANGE if row == 0 else CHALK)
 
 func _draw() -> void:
-	if not session.is_node_ready():
+	if not session.is_node_ready() or (session.mode == Run.Mode.PLAY and session.spectator.active):
 		return
 	# A mode change may have already scheduled a draw before _process.
 	# Record its new state without scheduling the same work a second time.

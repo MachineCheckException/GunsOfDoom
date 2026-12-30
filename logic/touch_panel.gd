@@ -503,6 +503,8 @@ func _draw() -> void:
 		return
 	match game.mode:
 		Mode.PLAY:
+			if dust and dust.spectator.active:
+				return
 			_controls()
 			if not _selector.cells.is_empty():
 				_weapon_choices()
