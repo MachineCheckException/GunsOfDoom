@@ -49,6 +49,7 @@ var _place_in_match := 1
 var _opponent := false
 var _notice := ""
 var _income := Vector2i.ZERO
+var _next_point := -1
 var _retry := false
 var _tenths := 0
 var _record := Vector2i()
@@ -205,6 +206,10 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 				_tenths = tenths
 				_record = record
 				dirty = true
+	var next_point := _point_seconds()
+	if next_point != _next_point:
+		_next_point = next_point
+		dirty = true
 	var notice := session.note if session.note_time > 0 else ""
 	var payment := Vector2i(session.income_reason, session.income_amount) if session.income_ticks > 0 else Vector2i.ZERO
 	var retry := not session.online and session.note_time > 110
@@ -419,44 +424,126 @@ func _dust_gauges(p: RunnerType) -> void:
 	if session.shop_enabled():
 		credits_readout(Vector2(363, 10), p.credits, session.online, false)
 
+func _point_seconds() -> int:
+	# Rotation and match end have different clocks. The second marker is
+	# published only for an upcoming move, never for the final countdown.
+	if not session.friends or not session.online:
+		return -1
+	var room := session.arena.room_state
+	if not room.has("objective") or Run.PartyRules.scenario(room.rules) != Run.PartyRules.MOVING:
+		return -1
+	var obj: Dictionary = room.objective
+	if obj.get("marks", []).size() < 2 or not obj.get("until", 0):
+		return -1
+	var remaining: int = obj.until - session.arena._server_tick
+	return maxi(0, ceili(float(remaining) / Run.ArenaLink.Wire.HZ))
+
+func _objective_notice(state: Dictionary, note: String) -> String:
+	var obj: Dictionary = state.get("objective", {})
+	if obj.get("wounded", 0):
+		if session.action.kind == &"objective":
+			return "Не отпускайте" if session.action.held else ("Удерживайте кнопку" if session.mobile else "Удерживайте E")
+		if obj.wounded & (1 << session.local_slot):
+			return "Вы ранены · ждите помощи" if state.players.size() > 1 else "Самопомощь · один раз за матч"
+		return "Союзник ранен · подойдите ближе"
+	if _next_point >= 0:
+		return "Точка 2 через %d с" % _next_point if _next_point else "Смена точки"
+	var detail: String = obj.get("detail", "")
+	if not detail.is_empty() and (note.is_empty() or (Run.PartyRules.charge(state.rules) and obj.get("stage") in [2, 3, 4])):
+		return detail
+	return note
+
+# Merge a kill and its payout before selecting the instructions. Otherwise
+# the most recent hit would hide the final seconds of a moving point.
+func _status_lines() -> PackedStringArray:
+	var alive := session.runner.hp > 0
+	var note := _notice if alive else ""
+	var reward := ""
+	if _income.y > 0 and (alive or _income.x == Ballistics.Income.ASSIST):
+		var label := "Убийство"
+		match _income.x:
+			Ballistics.Income.KILL:
+				if not note.is_empty() and note == session.frag_label:
+					label = note
+					note = ""
+			Ballistics.Income.ASSIST: label = "Помощь"
+			Ballistics.Income.RESPAWN: label = "На закупку"
+		reward = "%s    +%d очк." % [label, _income.y]
+	if alive and session.friends:
+		var message := _objective_notice(session.arena.room_state, note)
+		if message != note and reward.is_empty():
+			reward = note
+		note = message
+	if alive and note.is_empty() and reward.is_empty() and not session.team_mode and not session.bot_mode and session.peers.size() < 2:
+		note = "Ждём соперника"
+	return PackedStringArray([note, reward])
+
+func _notice_span(y: int) -> Vector2:
+	# Feed and command labels reserve this central strip. Respect any
+	# controls the player has dragged into it without moving their layout.
+	var span := Vector2(136, 344)
+	if not session.mobile:
+		return span
+	var layout = session.touch.touch_layout
+	var offset := Vector2(roundf((size.x - 480) * .5), session.touch.hud_origin.y - 9)
+	for key: String in layout.points:
+		if not layout.enabled(key) or (key == "gear" and not session.equipment.slot.visible):
+			continue
+		var point: Vector2 = layout.points[key] - offset
+		var half: Vector2 = layout.half_size(key) + Vector2.ONE
+		if absf(point.y - y) >= half.y + 9 or point.x + half.x <= span.x or point.x - half.x >= span.y:
+			continue
+		if point.x > (span.x + span.y) * .5:
+			span.y = point.x - half.x
+		else:
+			span.x = point.x + half.x
+	return span
+
+func _fit_note(text: String, px: int, width: float) -> String:
+	if measure(text, px, true) <= width:
+		return text
+	# Preserve a numeric payout even when a long nickname has to be cut.
+	var start := text.rfind("    +")
+	var suffix := text.substr(start) if start >= 0 else ""
+	if start >= 0:
+		text = text.left(start)
+	var low := 0
+	var high := text.length()
+	while low < high:
+		var midpoint := (low + high + 1) >> 1
+		if measure(text.left(midpoint) + "…" + suffix, px, true) <= width:
+			low = midpoint
+		else:
+			high = midpoint - 1
+	if low:
+		return text.left(low) + "…" + suffix
+	var amount := suffix.strip_edges()
+	return amount if measure(amount, px, true) <= width else amount.get_slice(" ", 0)
+
 func _announce(y: int, text: String, ink := CHALK) -> void:
-	var px := 11 if text.length() <= 35 else 10
-	var half := measure(text, px, true) * 0.5 + 9.0
-	cut(Rect2(240 - half, y - 9, 2 * half, 18), FIELD, 3)
-	caption(240, y - 0.5, text, px, ink, MID, true)
+	var span := _notice_span(y)
+	var width := span.y - span.x - 16
+	if width < 18:
+		return
+	var px := 11 if measure(text, 11, true) <= width else 10
+	text = _fit_note(text, px, width)
+	if text.is_empty():
+		return
+	var half := measure(text, px, true) * .5 + 8
+	var cx := clampf(240, span.x + half, span.y - half)
+	cut(Rect2(cx - half, y - 9, 2 * half, 18), FIELD, 3)
+	caption(cx, y - .5, text, px, ink, MID, true)
 
 func _match_status() -> void:
 	if session.connecting:
 		_announce(43, "Подключение к серверу…", ORANGE)
 	elif session.online:
 		_scoreboard()
-		var alive := session.runner.hp > 0
-		var notice := _notice if alive else ""
-		if alive and session.friends:
-			var detail: String = session.arena.room_state.get("objective", {}).get("detail", "")
-			if not detail.is_empty() and not _notice:
-				notice = detail
-			if session.arena.room_state.get("objective", {}).get("wounded", 0):
-				if session.arena.room_state.objective.wounded & (1 << session.local_slot):
-					notice = "Вы ранены · ждите помощи" if session.arena.room_state.players.size() > 1 else "Самопомощь · один раз за матч"
-				else:
-					notice = "Союзник ранен · подойдите ближе"
-				if session.action.kind == &"objective":
-					notice = "Не отпускайте" if session.action.held else ("Удерживайте кнопку" if session.mobile else "Удерживайте E")
-		if _income.y > 0 and (alive or _income.x == Ballistics.Income.ASSIST):
-			var label := "Убийство"
-			match _income.x:
-				Ballistics.Income.KILL:
-					if not notice.is_empty() and notice == session.frag_label:
-						label = notice
-						notice = ""
-				Ballistics.Income.ASSIST: label = "Помощь"
-				Ballistics.Income.RESPAWN: label = "На закупку"
-			_announce(49 if notice.is_empty() else 69, "%s    +%d очк." % [label, _income.y], ORANGE)
-		elif alive and notice.is_empty() and not session.team_mode and not session.bot_mode and session.peers.size() < 2:
-			_announce(49, "Ждём соперника", ORANGE)
-		if not notice.is_empty():
-			_announce(49, notice)
+		var lines := _status_lines()
+		if not lines[0].is_empty():
+			_announce(49, lines[0])
+		if not lines[1].is_empty():
+			_announce(49 if lines[0].is_empty() else 69, lines[1], ORANGE)
 	elif session.note_time > 0:
 		_announce(42, session.note, ORANGE)
 		if session.note_time > 110:

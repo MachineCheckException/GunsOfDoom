@@ -32,6 +32,7 @@ func _ready() -> void:
 
 func bind(run) -> void:
 	_run = run
+	run.equipment.slot.visibility_changed.connect(queue_redraw)
 	run.party.board.moments.evening = _evening
 	run.party.board.moments.replay = _replay
 	run.arena.room_updated.connect(record_replay)
@@ -141,24 +142,47 @@ func _blocked(box: Rect2) -> bool:
 		return false
 	var controls = _run.touch.touch_layout
 	for key: String in controls.points:
+		if key == "gear" and not _run.equipment.slot.visible:
+			continue
 		if controls.enabled(key) and controls._over_box(key, controls.points[key], box):
 			return true
 	return false
 
 # Preserve the central 220 logical pixels for the clock, objectives, awards
 # paid in credits and reload gauge. Prefer the right edge, then the left.
-func _lane(area: Rect2, right: bool, rows: int) -> Rect2:
+func _lane(area: Rect2, right: bool, rows: int, maximum := 217.0) -> Rect2:
 	var cx := size.x * 0.5
-	var w := floorf(minf(217, area.end.x - cx - 110 if right else cx - 110 - area.position.x))
+	var w := floorf(minf(maximum, area.end.x - cx - 110 if right else cx - 110 - area.position.x))
 	if w < 91:
 		return Rect2()
 	var x := area.end.x - w if right else area.position.x
 	var rect := Rect2(x, area.position.y + 42, w, rows * ROW - 1)
-	while rect.end.y <= area.get_center().y + 10:
-		if not _blocked(rect) and not _badge.intersects(rect):
+	while rect.end.y <= area.get_center().y + ROW:
+		if not _blocked(rect) and not _over_feed(rect):
 			return rect
-		rect.position.y += 5
+		rect.position.y += 3
 	return Rect2()
+
+func _award_lane(area: Rect2) -> Rect2:
+	var width := 91.0
+	for title in _awards:
+		width = maxf(width, ceilf(measure(title, 11, true)) + 15)
+	for right in [false, true]:
+		var lane := _lane(area, right, _awards.size(), width)
+		if lane.has_area():
+			return lane
+	# Both thumbs may occupy the remaining side. Keep the streak below
+	# the reload bar, without displacing kill confirmations or controls.
+	var box := Rect2(roundf((size.x - width) * .5), ceilf(size.y * .5) + 52, width, _awards.size() * ROW - 1)
+	if area.encloses(box) and not _blocked(box) and not _over_feed(box):
+		return box
+	return Rect2()
+
+func _over_feed(box: Rect2) -> bool:
+	for row in _boxes:
+		if row.intersects(box.grow(2)):
+			return true
+	return false
 
 func _layout() -> void:
 	_boxes.clear()
@@ -167,10 +191,6 @@ func _layout() -> void:
 	if _run.mobile:
 		area = _run.touch.touch_layout.safe
 	area = area.grow(-8)
-	if not _awards.is_empty():
-		_badge = _lane(area, false, _awards.size())
-		if not _badge.has_area():
-			_badge = _lane(area, true, _awards.size())
 	for count in range(_rows.size(), 0, -1):
 		var lane := _lane(area, true, count)
 		if not lane.has_area():
@@ -179,6 +199,8 @@ func _layout() -> void:
 			for i in count:
 				_boxes.append(Rect2(lane.position + Vector2.DOWN * ROW * i, Vector2(lane.size.x, ROW - 1)))
 			break
+	if not _awards.is_empty():
+		_badge = _award_lane(area)
 
 func _fit(nick: String, space: float, px: int) -> String:
 	if measure(nick, px, true) <= space:
@@ -234,11 +256,7 @@ func _draw() -> void:
 		_row(_rows[i], _boxes[i])
 	if _badge.has_area():
 		var ink := Color("171b20eb")
-		var w := 0.0
-		for title in _awards:
-			w = maxf(w, measure(title, 11, true) + 15)
 		var bar := _badge
-		bar.size.x = minf(bar.size.x, ceilf(w))
 		draw_rect(bar, ink)
 		draw_rect(Rect2(bar.position, Vector2(2, bar.size.y)), ORANGE)
 		for i in _awards.size():

@@ -39,6 +39,7 @@ run_check --headless --fixed-fps 70 --script res://tests/settings.gd -- --touch 
 run_check --headless --fixed-fps 70 --script res://tests/graphics.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/graphics.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_editor.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/hud_priority.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/gear_layout.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/gear_slot.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/device_preview.gd -- --touch --mute

@@ -239,8 +239,9 @@ func _fit(nick: String, width: float) -> String:
 
 func _free(box: Rect2) -> bool:
 	var center := size * 0.5
-	if box.intersects(Rect2(center - Vector2(43, 41), Vector2(86, 82))) \
-			or box.intersects(Rect2(center.x - 104, 0, 208, 83)):
+	var top: float = _run.touch.hud_origin.y - 9 if _run.mobile else 0
+	if box.intersects(Rect2(center - Vector2(43, 41), Vector2(86, 90))) \
+			or box.intersects(Rect2(center.x - 104, 0, 208, 83 + top)):
 		return false
 	if _run.action.visible and box.intersects(_run.action.button):
 		return false
@@ -254,6 +255,8 @@ func _free(box: Rect2) -> bool:
 	if _run.mobile:
 		var layout = _run.touch.touch_layout
 		for key: String in layout.points:
+			if key == "gear" and not _run.equipment.slot.visible:
+				continue
 			if layout.enabled(key) and layout._over_box(key, layout.points[key], box):
 				return false
 	for used in _boxes:
@@ -272,7 +275,8 @@ func _place(point: Vector2, area: Rect2, span := Vector2(104, 27)) -> Rect2:
 	var offset_x := minf(52, absf(near - far) / 2.0) * (1 if left else -1)
 	var step := 21 if span.y < 21 else 32
 	var beside := clampf(size.x * 0.5 + (-44 - span.x if left else 44), area.position.x, limit.x)
-	for x: float in [start.x, beside, near, near + offset_x, far, far - offset_x]:
+	var other := clampf(size.x * 0.5 + (44 if left else -44 - span.x), area.position.x, limit.x)
+	for x: float in [start.x, beside, near, near + offset_x, other, far, far - offset_x]:
 		for offset in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]:
 			var box := Rect2(Vector2(x, clampf(start.y + step * offset, area.position.y, limit.y)), span)
 			if _free(box):
