@@ -203,9 +203,11 @@ func _choose(key: String) -> void:
 	if key == "pause":
 		_run.change_mode(Mode.PAUSE)
 	elif key == "board":
-		_run.standings()
-		if _run.arena.room_state.has("bracket"):
-			_run.party.board.bracket.open()
+		# Entering the scoreboard may itself end observation.
+		var run = _run
+		run.standings()
+		if run.arena.room_state.has("bracket"):
+			run.party.board.bracket.open()
 	elif key in ["prev", "next"] and _slots.size() > 1:
 		var step := 1 if key == "next" else -1
 		_select(_slots[posmod(_slots.find(target) + step, _slots.size())])
