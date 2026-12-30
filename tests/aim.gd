@@ -216,14 +216,14 @@ func _rules() -> void:
 			b.profile = weapon
 			b.tick(DT, Vector3(3.0, 0, 0), true, false)
 			for i in 4:
-				b.kick(weapon == 2)
+				b.kick(Guns.projectile_count(weapon) > 1)
 		_check(aim.deviation() < hip.deviation() and aim.aim().length() < hip.aim().length(), "less grounded spread and recoil")
 		for b: Guns in [hip, aim]:
 			b.reset()
 			b.profile = weapon
 			b.tick(DT, Vector3.ZERO, false, false)
 		aim.steady = 1.0
-		_check(aim.deviation() == hip.deviation() and aim.directions(0, 0, weapon == 2) == hip.directions(0, 0, weapon == 2), "air penalty preserved")
+		_check(aim.deviation() == hip.deviation() and aim.directions(0, 0, Guns.projectile_count(weapon) > 1) == hip.directions(0, 0, Guns.projectile_count(weapon) > 1), "air penalty preserved")
 		p.weapon = weapon
 		p.reset(Vector3(36.5, 0.005, -25))
 		p.yaw = -PI / 2

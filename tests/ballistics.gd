@@ -16,7 +16,7 @@ func _swap_recovery() -> void:
 		for gun in [original, swapped]:
 			gun.profile = id
 			for shot in 5:
-				gun.kick(id == 2)
+				gun.kick(Ballistics.projectile_count(id) > 1)
 		# Stowing the gun for any part of its recovery must give exactly
 		# the same kick and bloom as waiting with it in hand.
 		for tick in range(1, 44):
@@ -30,7 +30,7 @@ func _swap_recovery() -> void:
 			if swapped.profile == id:
 				_check(original.heat == swapped.heat and original.aim() == swapped.aim(), "independent recovery")
 		_check(swapped.heat == 0.0 and swapped.aim() == Vector2.ZERO, "stowed gun cooled")
-		swapped.kick(id == 2)
+		swapped.kick(Ballistics.projectile_count(id) > 1)
 		swapped.profile = id % Ballistics.WEAPON_COUNT + 1
 		swapped.reset()
 		swapped.profile = id
@@ -49,7 +49,7 @@ func _initialize() -> void:
 	for id in range(1, Ballistics.WEAPON_COUNT + 1):
 		var metres := Ballistics.shot_range(id)
 		_check(Ballistics.damage(id, metres) == 0 and Ballistics.damage(id, metres - 1) > 0, "effective limit")
-	_check(Ballistics.projectile_count(1) == 1 and Ballistics.projectile_count(2) == 9, "volley sizes")
+	_check(Ballistics.projectile_count(1) == 1 and Ballistics.projectile_count(2) == 9 and Ballistics.projectile_count(Ballistics.DOUBLE) == 8, "volley sizes")
 	_check(Ballistics.base_damage(1) == 22 and Ballistics.base_damage(2) == 16, "mission damage")
 	_check(Ballistics.damage(2, 10.0) == 8 and Ballistics.damage(2, 15.0) == 0, "arena falloff")
 	var server := Ballistics.new()
@@ -67,7 +67,7 @@ func _initialize() -> void:
 	client.reset()
 	for i in 96:
 		var weapon := i % Ballistics.WEAPON_COUNT + 1
-		var heavy := weapon == 2
+		var heavy := Ballistics.projectile_count(weapon) > 1
 		for model in [client, server]:
 			model.profile = weapon
 			model.steady = (i % 4) / 3.0
