@@ -186,6 +186,9 @@ def bake_floor():
     if PLAN["name"] == "lab":
         from lab_floor import lighting
         base = lighting(base, point)
+    if PLAN["name"] == "range":
+        from range_floor import light
+        base = light(base, point)
     base.save(ROOT / "deck.png")
 
 
@@ -223,6 +226,9 @@ def overview():
     if PLAN["name"] == "lab":
         from lab_floor import landmarks
         landmarks(draw, xy)
+    if PLAN["name"] == "range":
+        from range_floor import bars
+        bars(draw, xy)
     im.save(ROOT / "overview.png")
 
 

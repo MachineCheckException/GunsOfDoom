@@ -42,6 +42,14 @@ const VIEWS := {
 		["gate", Vector3(-21.82, 1.6, 1.75), Vector3(-15.27, 2.12, -1.32)],
 		["control", Vector3(0, 1.62, -4.46), Vector3(.8, 2.31, 6.26)],
 		["exit", Vector3(6.35, 1.62, 18.83), Vector3(12.1, 2.01, 22.42)]
+	],
+	"range": [
+		["line", Vector3(0, 1.60, 2.72), Vector3(0, 2.16, -10)],
+		["booth", Vector3(-5.4, 1.60, 4.12), Vector3(2.16, 1.67, -2.34)],
+		["locker", Vector3(4.72, 1.57, 3.32), Vector3(-1.84, 2, 5.37)],
+		["rails", Vector3(-2.85, 1.46, -6.8), Vector3(4.45, 2.61, -16)],
+		["trap", Vector3(1.38, 1.61, -34.42), Vector3(0, 2.46, -44.62)],
+		["return", Vector3(-1.61, 1.61, -5.37), Vector3(-1.62, 2.46, 3.01)]
 	]
 }
 var map := Layout.new()
@@ -65,7 +73,11 @@ func _capture() -> void:
 		if Layout.original(id) and Layout.DATA[id].FOLDER == label:
 			map.configure(id, true)
 			break
-	if not Layout.original(map.arena):
+	if label == "range":
+		var gallery := (load("res://scenes/range.tscn") as PackedScene).instantiate()
+		root.add_child(gallery)
+		map.get_world_3d().environment = gallery.get_meta("environment")
+	elif not Layout.original(map.arena):
 		printerr("Unknown original arena ", label)
 		quit(1)
 		return

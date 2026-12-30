@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://art/range/geometry.res" id="1_range"]
+[ext_resource type="Environment" path="res://art/range/sky.tres" id="2_indoor"]
+
+[node name="Gallery" type="Node3D"]
+metadata/environment = ExtResource("2_indoor")
+
+[node name="Lane" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_range")
+cast_shadow = 0
+
+[node name="Key" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.88, 0.39, 0)
+light_color = Color(1, 0.932, 0.854, 1)
+light_energy = 0.8
