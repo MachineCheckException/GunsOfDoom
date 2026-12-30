@@ -413,6 +413,7 @@ func _begin() -> void:
 	_seconds = ceili(COUNTDOWN_TICKS / Wire.HZ)
 
 func _launch() -> void:
+	friendly_fire = rules.get("friendly_fire", false)
 	race.reset(rules)
 	ground.enabled = Rules.shop_enabled(rules) and Rules.single_primary(rules)
 	layout.configure(Rules.arena(rules), false)
@@ -547,7 +548,11 @@ func _fire(f: Fighter, active: Array) -> void:
 			private_hint.emit(f.id, "Здесь нужен выстрел в голову")
 			_previous_hint[f.slot] = tick + int(Wire.HZ)
 
-func _direct_damage(_attacker: Fighter, _target: Fighter, _zone: int, power: int) -> int:
+func _direct_damage(attacker: Fighter, target: Fighter, _zone: int, power: int) -> int:
+	if friendly_fire and attacker.team >= 0 and target.team == attacker.team and attacker.id > 0 \
+			and tick >= _previous_hint.get(attacker.slot, 0):
+		private_hint.emit(attacker.id, "Осторожно, это союзник")
+		_previous_hint[attacker.slot] = tick + int(Wire.HZ)
 	if Rules.heads(rules):
 		if _zone != HitZones.HEAD:
 			_missed_head = true

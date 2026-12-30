@@ -72,8 +72,28 @@ func _heads() -> void:
 	check(Rules.valid(custom), "optional headshots")
 	check(not Rules.valid(custom.merged({"arsenal": 1, "kit": Guns.BLADE})), "reject incompatible knife")
 
+func _friends() -> void:
+	for allowed in [false, true]:
+		var rules := Rules.defaults()
+		rules.merge({"size": 2, "bots": false, "cash": 150, "friendly_fire": allowed}, true)
+		begin(rules, 3)
+		var a := room.fighters[1]
+		var b := room.fighters[3]
+		check(a.team == b.team, "teammates")
+		shoot(a, b, -0.15)
+		check(b.body.hp == (91 if allowed else 100), "friendly fire flag")
+		check(not b.contributors and not a.damage, "friendly assistance excluded")
+		if allowed:
+			check(notices.size() == 1, "ally warning")
+			b.body.hp = 5
+			shoot(a, b, -0.15)
+			check(b.deaths == 1 and not a.kills and not a.assists and room.scores == [0, 0], "no team score")
+			check(a.body.credits == 150 and events[-1][6] == 0, "no income or streak")
+	check(not Rules.valid({"size": 3, "mode": Rules.FFA, "bots": false, "minutes": 5, "cash": 0, "limit": 25, "friendly_fire": true}), "no friendly FFA")
+
 func _run() -> void:
 	_heads()
+	_friends()
 	if not failed:
 		print("PASS short modes checks=", checks)
 	quit(int(failed))

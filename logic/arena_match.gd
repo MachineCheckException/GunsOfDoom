@@ -88,6 +88,7 @@ var _life_id := 0
 var _space: PhysicsDirectSpaceState3D
 var _window := InputWindow.new()
 var ground := FloorGear.new()
+var friendly_fire := false
 var _shot_ray := PhysicsRayQueryParameters3D.new()
 var _firing: Array[Fighter] = []
 
@@ -392,7 +393,7 @@ func _fire(f: Fighter, active: Array) -> void:
 	for enemy: Fighter in active:
 		if enemy == f or enemy.body.hp <= 0 or f.view_tick < enemy.life_start:
 			continue
-		if f.team >= 0 and f.team == enemy.team:
+		if not friendly_fire and f.team >= 0 and f.team == enemy.team:
 			continue
 		targets.append(enemy)
 		boxes.append(enemy.history.sample(viewed, tick))
@@ -446,15 +447,22 @@ func _direct_damage(_attacker: Fighter, _target: Fighter, _zone: int, power: int
 func _apply_hit(f: Fighter, enemy: Fighter, power: int, zone: int, start: Vector3) -> void:
 	if power <= 0 or enemy.body.hp <= 0:
 		return
+	var allied := f.team >= 0 and f.team == enemy.team
+	if allied and not friendly_fire:
+		return
 	var armor_before := enemy.body.armor
 	var amount := enemy.body.take_hit(power)
-	_record_damage(f, enemy, amount)
+	if not allied:
+		_record_damage(f, enemy, amount)
 	var shield := 0
 	if armor_before > 0:
 		shield = Wire.SHIELD_HIT if enemy.body.armor > 0 else Wire.SHIELD_BROKEN
 	var lethal := enemy.body.hp == 0
 	_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, zone, lethal, shield))
-	if lethal:
+	if lethal and allied:
+		# No score, kill streak, weapon advance, damage credit or assist.
+		_die(enemy, null)
+	elif lethal:
 		enemy.cause_weapon = f.body.weapon
 		enemy.cause_zone = zone
 		_die(enemy, f)
