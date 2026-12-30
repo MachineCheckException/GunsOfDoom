@@ -30,6 +30,9 @@ var _right: MeshInstance3D
 var _left: MeshInstance3D
 var _left_magazine: MeshInstance3D
 var _left_bolt: MeshInstance3D
+static var _double_pair: Mesh
+static var _halves: Array[Mesh] = []
+var _retained_shell: MeshInstance3D
 var _rounds := -1
 var _chamber := 0
 var _next := 1
@@ -82,6 +85,7 @@ func mount(which: int, gun: Node3D, reset := true) -> void:
 	_left = null
 	_left_magazine = null
 	_left_bolt = null
+	_retained_shell = null
 	if which < Models.FIRST or which == BLADE or not gun:
 		return
 	if which == TWIN:
@@ -94,10 +98,15 @@ func mount(which: int, gun: Node3D, reset := true) -> void:
 	else:
 		magazine = gun.find_child("*Magazine", true, false)
 		bolt = gun.find_child("*Bolt", true, false)
+		if which == DOUBLE:
+			_retained_shell = gun.find_child("DoubleRetained", true, false)
 	seat()
 
 func seat() -> void:
 	_loading = false
+	if _retained_shell:
+		magazine.mesh = _double_pair
+		_retained_shell.hide()
 	for part in [magazine, bolt, _right, _left, _left_magazine, _left_bolt]:
 		if part:
 			part.transform = Transform3D.IDENTITY
@@ -215,20 +224,59 @@ func _cylinder(t: float, lift: float, impact: float) -> void:
 	var open := _hold(t, 0.095, 0.244, 0.69, 0.81)
 	var flip := _hold(t, 0.18, 0.28, 0.30, 0.40)
 	var spin := smoothstep(0.30, 0.66, t)
-	var drum := Transform3D(Basis(Vector3.BACK, lerpf(_chamber * TAU / 6.0, TAU, spin)),
+	var angle := lerpf(_chamber * TAU / 6.0, TAU, spin)
+	var press := 0.0
+	var partial := _rounds > 0 and _rounds < 6
+	if partial:
+		# With live rounds in the drum, keep the muzzle down. The thumb
+		# indexes only the spent chambers, one detent at a time.
+		flip = 0.0
+		var phase := clampf((t - 0.43) / 0.25, 0, 1) * (6 - _rounds)
+		var step := floorf(phase)
+		var local := phase - step
+		angle = (_chamber - step - smoothstep(0.56, 1.0, local)) * TAU / 6.0
+		press = _hold(local, 0, 0.28, 0.38, 0.65)
+	var drum := Transform3D(Basis(Vector3.BACK, angle),
 			Vector3(-0.094, -0.015, 0.009) * open)
 	offset = Vector3(0.052, 0.064, -0.104) * lift + Vector3.UP * 0.03 * flip
 	rotation = Vector3(0.020, 0.48, -0.80) * lift + Vector3(0.72, 0, 0.12) * flip
 	rotation.x -= 0.085 * impact
 	var reach := _hold(t, 0.03, 0.18, 0.79, 0.94)
-	var fetch := _hold(t, 0.285, 0.40, 0.415, 0.58)
+	var fetch := _hold(t, 0.225, 0.315, 0.335, 0.43) if partial else _hold(t, 0.285, 0.40, 0.415, 0.58)
+	# Keep the support glove below the reticle as it reaches for fresh rounds.
+	offset += Vector3(0.10, -0.035, -0.014) * fetch
 	var palm := drum.origin + Vector3(-0.023, -0.012, -0.026)
 	palm += Vector3(-0.12, -0.159, 0.121) * fetch
+	palm.z -= 0.019 * press
 	grip = PISTOL_GRIP.lerp(palm, reach)
 	wrist = PISTOL_WRIST.lerp(Vector3(0.81, -0.34, 0.29), reach)
+	wrist.x += 0.14 * press
 	if magazine:
 		magazine.transform = drum
 		bolt.transform = _around(Vector3(0, -0.010, 0.060), Vector3(-0.46 * open, 0, 0))
+
+func _split_shells() -> void:
+	# The two cartridges share a baked surface. Split its indices once
+	# across all nearby operators. The normal pose keeps a single draw.
+	if _retained_shell:
+		return
+	if _halves.is_empty():
+		_double_pair = magazine.mesh
+		var arrays := _double_pair.surface_get_arrays(0)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var by_side: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]
+		for i: int in arrays[Mesh.ARRAY_INDEX]:
+			by_side[int(vertices[i].x > 0.0)].append(i)
+		for indices in by_side:
+			var shell := ArrayMesh.new()
+			arrays[Mesh.ARRAY_INDEX] = indices
+			shell.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			shell.surface_set_material(0, _double_pair.surface_get_material(0))
+			_halves.append(shell)
+	_retained_shell = magazine.duplicate(0) as MeshInstance3D
+	_retained_shell.name = "DoubleRetained"
+	_retained_shell.mesh = _halves[0]
+	magazine.get_parent().add_child(_retained_shell)
 
 func _break_open(t: float, lift: float) -> void:
 	var open := _hold(t, 0.075, 0.215, 0.735, 0.84)
@@ -238,16 +286,27 @@ func _break_open(t: float, lift: float) -> void:
 	var insert := smoothstep(0.50, 0.62, t)
 	var reach := _hold(t, 0.225, 0.375, 0.62, 0.735)
 	var fresh := Vector3(-0.134, -0.158, 0.082) * (1.0 - smoothstep(0.375, 0.505, t))
-	var spent := Vector3(-0.055, 0.031, 0.134) * pull
+	var single := _rounds == 1
+	var spent := Vector3(0.031 if single else -0.055, 0.031, 0.134) * pull
 	var shells := barrels.translated_local(spent if t < 0.35 else Vector3.BACK * (0.092 * (1.0 - insert)))
 	if t >= 0.35:
 		shells.origin += fresh
 	offset = Vector3(0.025, 0.100, -0.074) * lift
 	rotation = Vector3(0.115, 0.32, -0.39) * lift + Vector3(0.15, 0, -0.12) * open
-	var target := (barrels * Vector3(0, 0.005, -0.117 + 0.092 * (1.0 - insert))) + fresh
+	var target := (barrels * Vector3(0.024 if single else 0.0, 0.005, -0.117 + 0.092 * (1.0 - insert))) + fresh
 	grip = (barrels * HAND_STOP).lerp(target, reach)
 	wrist = Vector3(-0.54 * open, 0, 0).lerp(Vector3(0.61, -0.09, 0.27), reach)
 	if magazine:
+		if single:
+			_split_shells()
+			# The first shot always consumes the right chamber. Its left
+			# neighbour stays seated on the hinge throughout the exchange.
+			magazine.mesh = _halves[1]
+			_retained_shell.transform = barrels
+			_retained_shell.show()
+		elif _retained_shell:
+			_retained_shell.hide()
+			magazine.mesh = _double_pair
 		magazine.visible = t < 0.325 or t >= 0.35
 		magazine.transform = shells
 		bolt.transform = barrels
@@ -297,6 +356,9 @@ func _exchange(right: bool, t: float, remote: bool) -> void:
 	# Holsters feed one side after the other. Each slide locks back separately.
 	var sign_x := 1 if right else -1
 	var phase := clampf((t - (0.0 if right else 0.24)) / 0.76, 0, 1)
+	var rounds := (_rounds if right else _rounds + 1) / 2
+	if rounds >= 12:
+		phase = 0.0
 	var roll := _hold(phase, 0.065, 0.28, 0.69, 0.92)
 	var remove := smoothstep(0.19, 0.42, phase)
 	var insert := 1.0 - smoothstep(0.48, 0.68, phase)
@@ -310,4 +372,5 @@ func _exchange(right: bool, t: float, remote: bool) -> void:
 	frame.transform = pose
 	cell.visible = phase < 0.40 or phase >= 0.48
 	cell.transform = pose.translated_local(Vector3(0, -0.215, 0.047) * (remove if phase < 0.42 else insert))
-	slide.transform = pose.translated_local(Vector3.BACK * 0.040 * _hold(phase, 0.10, 0.21, 0.69, 0.76))
+	var travel := 0.0 if rounds > 0 else 0.040 * _hold(phase, 0.10, 0.21, 0.69, 0.76)
+	slide.transform = pose.translated_local(Vector3.BACK * travel)
