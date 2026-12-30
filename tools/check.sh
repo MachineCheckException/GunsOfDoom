@@ -95,6 +95,7 @@ run_check --headless --fixed-fps 70 --script res://tests/ballistics.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance.gd
 run_check --headless --fixed-fps 70 --script res://tests/thrown.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_fields.gd
+run_check --headless --fixed-fps 70 --script res://tests/mine_blast.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_mesh.gd
 run_check --headless --fixed-fps 70 --script res://tests/wood_panel.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_view.gd

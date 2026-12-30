@@ -28,6 +28,9 @@ const THROW_SPEED := 16.0
 const FRAG_FUSE := 175
 const FRAG_RADIUS := 4.0
 const FRAG_DAMAGE := 90
+const MINE_DAMAGE := 75
+const MINE_RADIUS := 3.2
+const MINE_TRIGGER := 1.35
 const SMOKE_FUSE := 112
 const SMOKE_RADIUS := 3.5
 const SMOKE_TICKS := HZ * 10
@@ -223,6 +226,43 @@ func _blast(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams
 			amount = roundi(power * (1.0 - sqrt(dist2) / radius) * (exposure / 3.0))
 		if amount > 0:
 			damage.emit(r.owner, slot, amount, Zones.BODY, r.pos, r.kind, r.id)
+
+func trip_mine(space: PhysicsDirectSpaceState3D, mask: int, owner: int, team: int, id: int,
+		at: Vector3, boxes: Dictionary, teams: Dictionary) -> bool:
+	# A cooperative mine cannot trip on a teammate, its owner or an actor
+	# whose team is unknown. Nearby feet need a clear path to the sensor.
+	if team < 0 or owner < 0:
+		return false
+	_ray.collision_mask = mask
+	var armed := false
+	for slot: int in boxes:
+		var side: int = teams.get(slot, -1)
+		if side < 0 or side == team or slot == owner:
+			continue
+		var b: Vector4 = boxes[slot]
+		var ankle := Vector3(b.x, b.y + .16, b.z)
+		if absf(ankle.y - at.y) > .45 or at.distance_squared_to(ankle) > MINE_TRIGGER * MINE_TRIGGER:
+			continue
+		if _clear_line(space, at, ankle):
+			armed = true
+			break
+	if not armed:
+		return false
+	# Simultaneously expose every enemy, even when the owner could hurt
+	# allies with other weapons. Keep the same three cover samples as FRAG.
+	var targets := {}
+	for slot: int in boxes:
+		var side: int = teams.get(slot, -1)
+		if slot != owner and side >= 0 and side != team:
+			targets[slot] = boxes[slot]
+	var r := Round.new()
+	r.kind = MINE
+	r.id = id
+	r.owner = owner
+	r.team = team
+	r.pos = at
+	_blast(space, r, targets, teams, MINE_RADIUS, MINE_DAMAGE, -1)
+	return true
 
 func _end(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary,
 		slot: int, zone: int) -> void:
