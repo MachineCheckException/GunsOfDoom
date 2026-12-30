@@ -11,13 +11,16 @@ const FIELDS := ["mode", "size", "bots", "minutes", "limit", "cash"]
 const SOLO_FIELDS := ["mode", "size", "minutes", "limit", "cash"]
 const LABELS := {"mode": "Режим", "size": "Формат", "bots": "Боты", "minutes": "Время",
 	"limit": "Лимит убийств", "cash": "Очки на старте"}
-const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "leave"]
+const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "presets", "leave"]
+const CHOICES := ["choice0", "choice1", "choice2"]
+const PICKER := CHOICES + ["prev", "next", "back"]
 const TEAM_KEYS := ["red", "yellow"]
 const SIDE := ["Красные", "Жёлтые"]
 const LEFT_EDGE := 10
 const RIGHT_EDGE := 454
 const COLUMN := 218
 var _buttons := Menu.Buttons.new()
+var _touch := OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args()
 var _origin := Vector2.ZERO
 var _scale := 1.0
 var _state := {}
@@ -25,6 +28,9 @@ var _me := {}
 var _others: Array[Dictionary] = []
 var _counts := Vector2i.ZERO
 var _page := 0
+var _catalog := Rules.presets()
+var _choosing := false
+var _preset_page := 0
 var _notice := ""
 var _lifetime := 0.0
 
@@ -52,6 +58,7 @@ func _layout() -> void:
 	_buttons.reset()
 	if not visible:
 		_page = 0
+		_choosing = false
 		notice("")
 	queue_redraw()
 
@@ -79,7 +86,11 @@ func update_state(state: Dictionary) -> void:
 	_page = 0 if reset_page else mini(_page, _pages() - 1)
 	# A release must never turn a guest's ready press into a host's start.
 	var focus := _buttons.focus
-	_buttons.reset(focus if focus >= 0 and _enabled(KEYS[focus % KEYS.size()]) else Menu.Buttons.NONE)
+	if _choosing and (reset_page or not _host()):
+		_choosing = false
+		focus = Menu.Buttons.NONE
+	var keys := _keys()
+	_buttons.reset(focus if focus >= 0 and _enabled(keys[focus % keys.size()]) else Menu.Buttons.NONE)
 	notice("")
 	queue_redraw()
 
@@ -107,8 +118,35 @@ func _per_page() -> int:
 func _pages() -> int:
 	return maxi(1, ceili(float(_others.size()) / _per_page()))
 
+func _keys() -> Array:
+	return PICKER if _choosing else KEYS
+
+func _preset_pages() -> int:
+	return ceili(float(_catalog.size()) / CHOICES.size())
+
+func _choice(index: int) -> int:
+	var at := _preset_page * CHOICES.size() + index
+	return _catalog[at] if at < _catalog.size() else -1
+
+func _picker_rect(key: String) -> Rect2:
+	if key == "back":
+		return Rect2(LEFT_EDGE, 209, 86, 34)
+	if key in ["prev", "next"] and _preset_pages() > 1:
+		return Rect2(350 if key == "prev" else 422, 4, 32, 32)
+	var row := CHOICES.find(key)
+	if row >= 0 and _choice(row) >= 0:
+		var count := clampi(_catalog.size() - _preset_page * CHOICES.size(), 2, CHOICES.size())
+		var step := 168 / count
+		return Rect2(LEFT_EDGE, 40 + row * step, RIGHT_EDGE - LEFT_EDGE, step - 6)
+	return Rect2()
+
 func _rect(key: String) -> Rect2:
+	if _choosing:
+		return _picker_rect(key)
 	match key:
+		"presets":
+			if _host():
+				return Rect2(LEFT_EDGE, 171, COLUMN, 32)
 		"leave": return Rect2(LEFT_EDGE, 209, 86, 34)
 		"primary": return Rect2(320, 209, 134, 34)
 		"prev", "next":
@@ -118,6 +156,8 @@ func _rect(key: String) -> Rect2:
 			if _teams():
 				return Rect2(LEFT_EDGE + 111 * TEAM_KEYS.find(key), 39, 107, 34)
 		_:
+			if _state.is_empty() or Rules.scenario(_state.rules) != Rules.CLASSIC:
+				return Rect2()
 			var fields := FIELDS if _teams() else SOLO_FIELDS
 			var row := fields.find(key)
 			if row >= 0:
@@ -135,13 +175,14 @@ func _enabled(key: String) -> bool:
 
 func _target(pos: Vector2) -> int:
 	var local := (pos - _origin) / _scale
-	for i in KEYS.size():
-		var key: String = KEYS[i]
+	var keys := _keys()
+	for i in keys.size():
+		var key: String = keys[i]
 		var rect := _rect(key)
 		if rect.has_point(local) and _enabled(key):
 			# Treat the two arrows as distinct press/release targets.
 			if key in FIELDS and key != "bots" and absf(local.x - (rect.end.x - 128)) < 16:
-				return i + KEYS.size()
+				return i + keys.size()
 			return i
 	return Menu.Buttons.NONE
 
@@ -180,10 +221,56 @@ func _cycle(key: String, step: int) -> void:
 	elif Rules.valid(rules):
 		action.emit("config", rules)
 
+func close_presets() -> bool:
+	if not _choosing:
+		return false
+	_choosing = false
+	_buttons.reset(KEYS.find("presets"))
+	notice("")
+	return true
+
+func _preset_rules(id: int) -> Dictionary:
+	if Rules.scenario(_state.rules) == id:
+		return _state.rules
+	var rules := Rules.preset(id)
+	# A return to Full must also work from rooms larger than the default 3v3.
+	if id == Rules.CLASSIC and Rules.capacity(rules) <= _others.size():
+		for option in Rules.sizes(rules.mode):
+			rules.size = option
+			if Rules.capacity(rules) > _others.size():
+				break
+	return rules
+
+func _choose(key: String) -> void:
+	if key == "back":
+		close_presets()
+	elif key in ["prev", "next"]:
+		_preset_page = posmod(_preset_page + (1 if key == "next" else -1), _preset_pages())
+		_buttons.reset(0)
+		notice("")
+	else:
+		var rules := _preset_rules(_choice(CHOICES.find(key)))
+		var seats := Rules.capacity(rules)
+		if seats <= _others.size():
+			notice("Слишком много игроков. В комнате %d, а мест всего %d." % [_others.size() + 1, seats])
+			return
+		close_presets()
+		if rules != _state.rules:
+			action.emit("config", rules)
+
 func _activate(key: String, step := 1) -> void:
 	if not _enabled(key):
 		return
+	if _choosing:
+		_choose(key)
+		return
 	match key:
+		"presets":
+			var selected := _catalog.find(Rules.scenario(_state.rules))
+			_preset_page = selected / CHOICES.size()
+			_choosing = true
+			_buttons.reset(selected % CHOICES.size())
+			notice("")
 		"leave": action.emit("leave", {})
 		"primary":
 			if not _host():
@@ -208,23 +295,34 @@ func _key(event: InputEventKey) -> void:
 	var code := event.physical_keycode if event.physical_keycode else event.keycode
 	if code == KEY_ESCAPE:
 		_buttons.reset()
-		_activate("leave")
+		if not close_presets():
+			_activate("leave")
 		return
 	if _buttons._pointer != Menu.Buttons.NONE:
 		return
-	var index := maxi(0, _buttons.focus) % KEYS.size()
-	var key: String = KEYS[index]
+	if code == KEY_P:
+		if not close_presets():
+			_activate("presets")
+		return
+	if _choosing:
+		for first: int in [KEY_1, KEY_KP_1]:
+			if code >= first and code < first + CHOICES.size():
+				_activate(CHOICES[code - first])
+				return
+	var keys := _keys()
+	var index := maxi(0, _buttons.focus) % keys.size()
+	var key: String = keys[index]
 	match code:
 		KEY_1, KEY_KP_1, KEY_R: _activate("red")
 		KEY_2, KEY_KP_2, KEY_Y: _activate("yellow")
 		KEY_PAGEUP: _activate("prev")
 		KEY_PAGEDOWN: _activate("next")
-		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER: _activate(key, -1 if _buttons.focus >= KEYS.size() else 1)
+		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER: _activate(key, -1 if _buttons.focus >= keys.size() else 1)
 		KEY_UP, KEY_DOWN, KEY_TAB:
 			var back := code == KEY_UP or (code == KEY_TAB and event.shift_pressed)
-			for i in KEYS.size():
-				index = posmod(index + (-1 if back else 1), KEYS.size())
-				if _enabled(KEYS[index]):
+			for i in keys.size():
+				index = posmod(index + (-1 if back else 1), keys.size())
+				if _enabled(keys[index]):
 					break
 			_buttons.reset(index)
 			queue_redraw()
@@ -247,15 +345,18 @@ func handle(event: InputEvent) -> void:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			_activate("prev" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "next")
 			return
-	var index := _buttons.handle(event, self, _target, KEYS.size())
+	var keys := _keys()
+	var index := _buttons.handle(event, self, _target, keys.size())
 	if index >= 0:
-		_activate(KEYS[index % KEYS.size()], -1 if index >= KEYS.size() else 1)
+		_activate(keys[index % keys.size()], -1 if index >= keys.size() else 1)
 
 func _focused(key: String) -> bool:
-	return _buttons.focus >= 0 and KEYS[_buttons.focus % KEYS.size()] == key
+	var keys := _keys()
+	return _buttons.focus >= 0 and keys[_buttons.focus % keys.size()] == key
 
 func _held(key: String) -> bool:
-	return _buttons.held >= 0 and KEYS[_buttons.held % KEYS.size()] == key
+	var keys := _keys()
+	return _buttons.held >= 0 and keys[_buttons.held % keys.size()] == key
 
 func _arrow(at: Vector2, step: int, ink: Color) -> void:
 	stroke(at, [Vector2(-2.2 * step, -4.4), Vector2(2.2 * step, 0), Vector2(-2.2 * step, 4.4)], ink, 1.6)
@@ -272,6 +373,10 @@ func _value(key: String) -> String:
 	return ""
 
 func _settings() -> void:
+	var id := Rules.scenario(_state.rules)
+	if id != Rules.CLASSIC:
+		_card(id)
+		return
 	for key: String in (FIELDS if _teams() else SOLO_FIELDS):
 		var rect := _rect(key)
 		var y := rect.get_center().y
@@ -290,6 +395,71 @@ func _settings() -> void:
 			_arrow(Vector2(RIGHT_EDGE - 16, y), 1, LIGHT)
 			caption(RIGHT_EDGE - 72, y, _value(key), 12, CHALK, MID, true)
 
+func _card(id: int) -> void:
+	var x := RIGHT_EDGE - COLUMN
+	draw_rect(Rect2(x, 8, COLUMN, 192), Color(CHALK, 0.045))
+	caption(x + 10, 25, Rules.title(id), 18, CHALK, LEFT, true)
+	caption(x + 10, 47, Rules.summary(id), 13, ORANGE, LEFT, true)
+	var y := 75
+	for key: String in ["size", "minutes", "limit", "bots"]:
+		draw_line(Vector2(x + 10, y - 13), Vector2(RIGHT_EDGE - 10, y - 13), DIVIDER, 0.5)
+		var title: String = "Мест" if key == "size" and not _teams() else LABELS[key]
+		caption(x + 10, y, title, 12, LIGHT)
+		caption(RIGHT_EDGE - 10, y, _value(key), 13, CHALK, RIGHT, true)
+		y += 26
+	var note := "Без покупок и щитов" if id == Rules.LONG_DUEL else "Правила заданы режимом"
+	caption(x + 10, 183, note, 12, LIGHT)
+
+func _details(r: Dictionary) -> String:
+	var details := ["%d×%d" % [r.size, r.size] if r.mode == Rules.TEAMS else "Мест %d" % r.size]
+	if r.minutes:
+		details.append("%d мин" % r.minutes)
+	if r.limit:
+		details.append("до %d убийств" % r.limit)
+	details.append("С ботами" if r.bots else "Без ботов")
+	return "  ·  ".join(details)
+
+func _picker() -> void:
+	caption(14, 19, "Быстрые правила", 21, CHALK, LEFT, true)
+	caption(220, 20, "Игроков в комнате  %d" % (_others.size() + 1), 12, LIGHT)
+	if _preset_pages() > 1:
+		_pager(402, _preset_page, _preset_pages())
+	for index in CHOICES.size():
+		var id := _choice(index)
+		if id < 0:
+			break
+		var key: String = CHOICES[index]
+		var rect := _rect(key)
+		var r := _preset_rules(id)
+		var seats := Rules.capacity(r)
+		var active := Rules.scenario(_state.rules) == id
+		var blocked := seats <= _others.size()
+		var y := rect.get_center().y
+		var offset := 13 if rect.size.y > 60 else 10
+		var x := 24 if _touch else 44
+		draw_rect(rect, PRESSED if _focused(key) or _held(key) else PLATE)
+		if active:
+			draw_rect(Rect2(rect.position, Vector2(3, rect.size.y)), ORANGE)
+		if not _touch:
+			keycap(28, y - offset, str(index + 1))
+		caption(x, y - offset, Rules.title(id), 16, LIGHT if blocked else CHALK, LEFT, true)
+		caption(x, y + offset, Rules.summary(id), 12, LIGHT)
+		caption(442, y + offset, _details(r), 12, LIGHT, RIGHT)
+		if blocked:
+			caption(442, y - offset, "Не хватает мест  ·  Лимит %d" % seats, 12, DANGER, RIGHT, true)
+		elif active:
+			caption(442, y - offset, "Выбрано", 12, ORANGE, RIGHT, true)
+		else:
+			_arrow(Vector2(438, y - offset), 1, CHALK)
+	panel_button(_rect("back"), "Назад", false, _focused("back"), 13)
+	var hint := "После смены правил гостям нужно снова нажать «Я готов»" if _notice.is_empty() else _notice
+	var color := LIGHT if _notice.is_empty() else DANGER
+	if measure(hint, 12) <= 340:
+		caption(110, 226, hint, 12, color)
+	else:
+		draw_multiline_string(_medium, Vector2(110, 223), hint, LEFT, 340, 11, 2, color,
+				TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
+
 func _header() -> void:
 	caption(14, 19, "Лобби", 21, CHALK, LEFT, true)
 	var count := "%d / %d" % [_others.size() + 1, Rules.capacity(_state.rules)]
@@ -297,11 +467,14 @@ func _header() -> void:
 		caption(224, 20, "Игроки  " + count, 12, LIGHT, RIGHT)
 		return
 	caption(94, 20, count, 11, LIGHT, MID)
+	_pager(176, _page, _pages())
+
+func _pager(x: int, page: int, total: int) -> void:
 	for key: String in ["prev", "next"]:
 		var rect := _rect(key)
 		draw_rect(rect, PRESSED if _focused(key) else PLATE)
 		_arrow(rect.get_center(), -1 if key == "prev" else 1, CHALK)
-	caption(176, 20, "%d/%d" % [_page + 1, _pages()], 11, CHALK, MID, true)
+	caption(x, 20, "%d/%d" % [page + 1, total], 11, CHALK, MID, true)
 
 func _sides() -> void:
 	for side in 2:
@@ -318,12 +491,12 @@ func _sides() -> void:
 		caption(x + 26, y, SIDE[side], 12, ink, LEFT, true)
 		caption(rect.end.x - 6, y, "%d/%d" % [_counts[side], _state.rules.size], 10, ink, RIGHT, true)
 
-func _row(row: Dictionary, y: float) -> void:
+func _row(row: Dictionary, y: float, height: int) -> void:
 	var mine: bool = row.id == _state.you
 	var host: bool = row.id == _state.host
 	var side := Wire.side(row.slot)
 	if mine:
-		draw_rect(Rect2(LEFT_EDGE, y - 10, COLUMN, 20), Color(CHALK, 0.075))
+		draw_rect(Rect2(LEFT_EDGE, y - height * 0.5, COLUMN, height), Color(CHALK, 0.075))
 	if _teams():
 		team_mark(Vector2(23, y), side, Duel.TEAM_COLORS[side], 0.68)
 	var title: String = row.name + (" (вы)" if mine else "")
@@ -367,13 +540,25 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfa"))
+	if _choosing:
+		_picker()
+		return
 	_header()
 	if _teams():
 		_sides()
-	var y := 87 if _teams() else 47
-	_row(_me, y)
 	var first := _page * _per_page()
-	for i in mini(_per_page(), _others.size() - first):
-		_row(_others[first + i], y + (i + 1) * 20)
+	var rows := mini(_per_page(), _others.size() - first)
+	var height := 20
+	if _host():
+		height = mini(20, (90 if _teams() else 126) / (rows + 1))
+		var rect := _rect("presets")
+		panel_button(rect, "Быстрые правила", false, _focused("presets"), 14)
+		if not _touch:
+			keycap(rect.position.x + 16, rect.get_center().y, "P")
+		_arrow(Vector2(rect.end.x - 16, rect.get_center().y), 1, LIGHT)
+	var y := (77 if _teams() else 37) + height * 0.5
+	_row(_me, y, height)
+	for i in rows:
+		_row(_others[first + i], y + (i + 1) * height, height)
 	_settings()
 	_footer()

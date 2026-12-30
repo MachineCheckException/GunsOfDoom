@@ -101,6 +101,19 @@ func _layout(view: Control) -> void:
 			_tap("prev")
 			_check(panel._page == 0, "page return")
 			_check(events.is_empty(), "paging is local")
+			_tap("presets")
+			seen.clear()
+			for key: String in Lobby.PICKER:
+				var box := panel.button(key)
+				if not box.has_area():
+					continue
+				_check(frame.encloses(box), "clipped preset " + key)
+				_check(minf(box.size.x, box.size.y) >= 27.99, "small preset " + key)
+				_check(panel._target(box.get_center()) == Lobby.PICKER.find(key), "wrong preset target " + key)
+				for old in seen:
+					_check(not box.intersects(old), "overlapping presets")
+				seen.append(box)
+			_tap("back")
 	view.size = SIZES[1]
 
 func _text() -> void:
@@ -118,6 +131,12 @@ func _text() -> void:
 		_check(panel.measure(status, 11, true) <= 51, "status touching name " + status)
 	_check(panel.measure("Снять готовность", 14, true) <= 124, "primary label")
 	_check(panel.measure("Нужен игрок в каждой команде", 12) <= 210, "long start hint")
+	for id in Rules.presets():
+		_check(panel.measure(Rules.title(id), 18, true) < 198, "preset heading overflow")
+		_check(panel.measure(Rules.summary(id), 13, true) < 198, "preset summary overflow")
+		var line := panel.measure(Rules.summary(id), 12) + panel.measure(panel._details(Rules.preset(id)), 12)
+		_check(line <= 386, "equipment overlaps match details")
+	_check(panel.measure("Игроков в комнате  60", 12) <= 124, "preset page arrows touch room count")
 
 func _gestures() -> void:
 	var state := _fixture(3, 2)
@@ -280,6 +299,89 @@ func _config() -> void:
 	_check(events.size() == 1 and events[0].args.mode == Rules.FFA, "keyboard settings")
 	events.clear()
 
+func _presets() -> void:
+	var duel := Rules.preset(Rules.LONG_DUEL)
+	var state := _fixture(2)
+	panel.update_state(state)
+	_tap("presets")
+	_check(panel._choosing and not panel.button("primary").has_area(), "picker shares start button")
+	_tap("choice0")
+	_check(not panel._choosing and events.is_empty(), "selecting current rules reset readiness")
+	_key(KEY_P)
+	_key(KEY_ESCAPE)
+	_check(not panel._choosing and events.is_empty(), "Escape left the room")
+	_key(KEY_P)
+	_key(KEY_DOWN)
+	_key(KEY_ENTER)
+	_expect("config", duel)
+	_check(not panel._choosing and panel._state.rules == Rules.defaults(), "optimistic scenario change")
+	_tap("presets")
+	var point := panel.button("choice1").get_center()
+	_press(point, true)
+	state.tick += 1
+	panel.update_state(state)
+	_press(point, false)
+	_expect("config", duel)
+	state.rules = duel
+	panel.update_state(state)
+	for field: String in Lobby.FIELDS:
+		_check(not panel.button(field).has_area(), "manual control on a fixed preset " + field)
+		panel._activate(field)
+	_check(events.is_empty(), "fixed settings accepted a change")
+	_tap("presets")
+	_check(panel._focused("choice1"), "selected preset focus")
+	_key(KEY_1)
+	_expect("config", Rules.defaults())
+	state.you = 2
+	panel.update_state(state)
+	_key(KEY_P)
+	_check(not panel.button("presets").has_area() and not panel._choosing, "guest opened picker")
+	_tap("primary")
+	_expect("ready", {"ready": true})
+	state = _fixture(2)
+	panel.update_state(state)
+	_tap("presets")
+	_press(point, true)
+	panel.update_state(_fixture(3))
+	_press(point, false)
+	_check(panel._choosing and events.is_empty(), "late arrival committed a stale choice")
+	_tap("choice1")
+	_check(panel._choosing and events.is_empty() and "3" in panel._notice and "2" in panel._notice,
+			"undersized room should explain both counts and reject the change")
+	_check(panel.close_presets() and not panel.close_presets(), "Android back did not close once")
+	_tap("presets")
+	_press(point, true)
+	state.host = 2
+	panel.update_state(state)
+	_press(point, false)
+	_check(not panel._choosing and events.is_empty(), "former host sent a stale change")
+	state = _fixture(2)
+	panel.update_state(state)
+	_key(KEY_P)
+	panel.hide()
+	panel.show()
+	_check(not panel._choosing, "picker persisted into another room")
+
+func _preset_paging() -> void:
+	# Force a partial last page even when only two scenarios are published.
+	var saved := panel._catalog
+	panel._catalog = [0, 1, 0, 1, 0, 1, 1]
+	panel.update_state(_fixture(2))
+	_tap("presets")
+	_check(panel._preset_pages() == 3, "missing card pages")
+	_tap("next")
+	_check(panel._preset_page == 1 and panel._choice(0) == 1, "wrong middle card")
+	_key(KEY_RIGHT)
+	_check(panel._preset_page == 2 and not panel.button("choice1").has_area(), "phantom card")
+	_key(KEY_2)
+	_check(panel._choosing and events.is_empty(), "hidden card activated")
+	_key(KEY_PAGEDOWN)
+	_check(panel._preset_page == 0 and panel._page == 0, "card pagination affected roster")
+	_tap("prev")
+	_tap("choice0")
+	_expect("config", Rules.preset(Rules.LONG_DUEL))
+	panel._catalog = saved
+
 func _idle() -> void:
 	var state := _fixture(60, 15)
 	draws = 0
@@ -322,6 +424,22 @@ func _pictures(view: Control) -> void:
 	view.free()
 	var state := _fixture(4)
 	await _capture("host", state)
+	_tap("presets")
+	_tap("choice1")
+	await _capture("capacity", state)
+	_tap("back")
+	state = _fixture(2)
+	panel.update_state(state)
+	_tap("presets")
+	await _capture("presets", state)
+	_tap("choice1")
+	_expect("config", Rules.preset(Rules.LONG_DUEL))
+	state.rules = Rules.preset(Rules.LONG_DUEL)
+	await _capture("long-host", state)
+	state.you = 2
+	await _capture("long-guest", state)
+	await _capture("dense", _fixture(6))
+	state = _fixture(4)
 	state.you = 2
 	await _capture("guest", state)
 	state.players[1].ready = true
@@ -357,9 +475,11 @@ func _run() -> void:
 	_gestures()
 	_members()
 	_config()
+	_presets()
+	_preset_paging()
 	await _idle()
 	if not photos.is_empty():
 		await _pictures(view)
 	if not failed:
-		print("PASS: ", checks, " lobby input, authority, settings, pagination, geometry and cache checks, touch=", mobile)
+		print("PASS: ", checks, " lobby input, authority, settings, presets, pagination, geometry and cache checks, touch=", mobile)
 	quit(1 if failed else 0)
