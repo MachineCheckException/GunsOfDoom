@@ -180,12 +180,22 @@ func _reloads() -> void:
 		body.replay_equipment(weapon, false, false)
 		_check(body.can_fire() and body.ammo() == capacity, "reload duration")
 		for cycle in 4:
+			var fired := shots
 			room._fire(shooter, [shooter])
-			body.tick_reload(true)
-			_check(body.reload_ticks == total and body.ammo() == capacity - 1, "manual reload")
+			# One-round launchers already began their reload on the shot.
+			# An extra tick_reload here would advance it before we checked it.
+			if capacity > 1:
+				body.tick_reload(true)
+			_check(shots == fired + 1 and body.reload_ticks == total and body.ammo() == capacity - 1,
+					"reload start %s cycle %d" % [Guns.weapon_name(weapon), cycle])
 			for i in total:
-				body.replay_equipment(weapon, false, false)
-			_check(body.ammo() == capacity, "unlimited reserve")
+				body.replay_equipment(weapon, capacity == 1, false)
+				if Guns.in_flight(weapon):
+					# Let launched rounds expire between shots as in the match.
+					room.devices.step()
+				if i == total - 2:
+					_check(body.reload_ticks == 1 and not body.can_fire(), "last reload tick")
+			_check(body.ammo() == capacity and body.can_fire(), "unlimited reserve")
 	body.weapon = 4
 	body.magazines[3] = 6
 	body.tick_reload(true)
