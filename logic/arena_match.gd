@@ -4,6 +4,7 @@ extends Node3D
 signal outgoing(data: PackedByteArray, reliable: bool)
 signal snapshot_ready(server_tick: int, fighters: Array, team_scores: Array[int])
 signal income(peer_id: int, reason: int, amount: int)
+const FloorGear = preload("res://logic/floor_gear.gd")
 const HitZones = preload("res://logic/hit_zones.gd")
 const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
@@ -52,6 +53,8 @@ class Fighter:
 	var aim_enabled := false
 	var held_aim := false
 	var body: Runner
+	var sent_items := 0
+	var sent_to := 0
 	var kills := 0
 	var deaths := 0
 	var damage := 0
@@ -81,6 +84,7 @@ var _rng := RandomNumberGenerator.new()
 var _life_id := 0
 var _space: PhysicsDirectSpaceState3D
 var _window := InputWindow.new()
+var ground := FloorGear.new()
 var _shot_ray := PhysicsRayQueryParameters3D.new()
 var _firing: Array[Fighter] = []
 
@@ -279,6 +283,8 @@ func _next_command(f: Fighter, _delta: float) -> Command:
 func _advance(delta: float) -> void:
 	if fighters.is_empty():
 		return
+	if ground.enabled:
+		ground.expire(tick)
 	var active := fighters.values()
 	for f: Fighter in active:
 		if _move(f, delta):
@@ -325,6 +331,7 @@ func _die(victim: Fighter, attacker: Fighter) -> void:
 	var helpers := victim.contributors
 	victim.contributors = 0
 	victim.respawn_bonus = attacker != null
+	ground.drop(victim.body, tick, _space)
 	victim.body.hp = 0
 	victim.body.lose_loadout()
 	victim.held_aim = false

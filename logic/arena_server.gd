@@ -36,8 +36,9 @@ func _ready() -> void:
 	teams.outgoing.connect(_bundle.bind(_team_events, teams.fighters))
 	party.outgoing.connect(_bundle.bind(_party_events, party.members))
 	snapshot_ready.connect(_send_snapshot)
-	teams.snapshot_ready.connect(_send_snapshot.bind(_team_events, teams.fighters))
-	party.snapshot_ready.connect(_send_snapshot.bind(_party_events, party.members))
+	teams.ground.enabled = true
+	teams.snapshot_ready.connect(_send_snapshot.bind(_team_events, teams.fighters, teams.ground))
+	party.snapshot_ready.connect(_send_snapshot.bind(_party_events, party.members, party.ground))
 
 func _send_income(id: int, reason: int, amount: int) -> void:
 	if _peer:
@@ -81,6 +82,9 @@ func _remove(id: int, deliberate := false) -> void:
 		party.disconnect_member(id, deliberate)
 	elif teams.fighters.has(id):
 		teams.release(id)
+		if teams.fighters.is_empty():
+			teams.ground.clear()
+			teams.ground.enabled = true
 	elif fighters.has(id):
 		var f := fighters[id]
 		print("LEAVE slot=", f.slot, " score=", f.kills, "/", f.deaths)
@@ -118,6 +122,10 @@ func _poll() -> void:
 		var id := _peer.get_packet_peer()
 		var data := _peer.get_packet()
 		if data.is_empty():
+			continue
+		if data[0] == Wire.Kind.TAKE:
+			var match_room: Node = party if party.members.has(id) else teams
+			match_room.ground.take(match_room.fighters.get(id), data, tick, _space)
 			continue
 		if data[0] == Wire.Kind.REFRESH:
 			if data.size() == 5 and _packed.has(id) and data.decode_u32(1) + Wire.GAP_TICKS <= tick \
@@ -241,15 +249,23 @@ func _flush(batch: PackedByteArray, room: Dictionary) -> void:
 		_broadcast_to(batch, true, room)
 		batch.clear()
 
-func _send_snapshot(at: int, members: Array, points: Array[int], batch := PackedByteArray(), room := {}) -> void:
+func _send_snapshot(at: int, members: Array, points: Array[int], batch := PackedByteArray(), room := {}, floor_gear: FloorGear = null) -> void:
 	# Encode once per format in this room, never once per player.
 	_flush(batch, room)
 	var modern: Array[PackedByteArray] = []
 	var classic: Array[PackedByteArray] = []
 	var repaired: Array[PackedByteArray] = []
+	var floor_packet := PackedByteArray()
 	for f: Fighter in members:
 		if f.bot or f.id <= 0:
 			continue
+		if floor_gear and floor_gear.enabled and (f.sent_items != floor_gear.revision or f.sent_to != f.id):
+			if f.sent_items or not floor_gear.items.is_empty():
+				if floor_packet.is_empty():
+					floor_packet = floor_gear.packet(at)
+				Wire.send(_peer, f.id, floor_packet)
+			f.sent_items = floor_gear.revision
+			f.sent_to = f.id
 		if _packed.has(f.id):
 			if modern.is_empty():
 				modern = Frame.packets(Frame.encode(at, members, points))

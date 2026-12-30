@@ -6,6 +6,7 @@ const Runner = preload("res://logic/runner.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Meter = preload("res://logic/net_meter.gd")
 const Frame = preload("res://logic/net_frame.gd")
+const FloorGear = preload("res://logic/floor_gear.gd")
 const InputWindow = preload("res://logic/net_input.gd")
 const RoomWire = preload("res://logic/party_wire.gd")
 const Rules = preload("res://logic/party_rules.gd")
@@ -26,6 +27,7 @@ signal volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int)
 signal receipt(item: int, granted: bool)
 signal income(reason: int, amount: int)
 signal hurt(victim: int, attacker: int, amount: int, source: Vector3)
+signal ground_list(items: Dictionary)
 signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool, shield: int)
 
 var _peer: ENetMultiplayerPeer
@@ -322,9 +324,15 @@ func _receive(data: PackedByteArray) -> void:
 		if data[0] >= RoomWire.Kind.JOIN:
 			_room_packet(data)
 			return
-		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.SHOT,
+		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.SHOT,
 				Wire.Kind.HURT, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
+	if data[0] == Wire.Kind.GROUND:
+		if _slot >= 0 and (_team >= 0 or _member):
+			var floor_state := FloorGear.unpack(data)
+			if not floor_state.is_empty() and floor_state.tick >= room_state.get("start_tick", 0):
+				ground_list.emit(floor_state.items)
+		return
 	if data[0] == Wire.Kind.EVENTS:
 		if _slot >= 0 and (_team >= 0 or _member):
 			for event in Wire.events(data):
@@ -413,6 +421,15 @@ func _dispatch(data: PackedByteArray) -> void:
 				if p.is_finite() and p.length() < 250:
 					hurt.emit(data[1], data[2], data[3], p)
 					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4), data[16] >> 3)
+
+func take_from_ground(id: int, replacing: int) -> bool:
+	if not _peer or _slot < 0 or not _life or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return false
+	var request := FloorGear.request(_life, id, replacing)
+	Wire.send(_peer, 1, request)
+	_meter.outgoing += request.size()
+	_peer.host.flush()
+	return true
 
 func buy_weapon(which: int, replacing := -1) -> bool:
 	if not _peer or _slot < 0 or _life == 0 or not Wire.Ballistics.valid_item(which):

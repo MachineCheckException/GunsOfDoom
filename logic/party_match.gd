@@ -299,6 +299,7 @@ func _depart_live(peer: int, member: Dictionary) -> void:
 		_invalidate_contacts()
 
 func _clear_fighters() -> void:
+	ground.clear()
 	if layout.arena != Layout.FULL:
 		layout.configure(Layout.FULL, false)
 		_shot_ray.collision_mask = Layout.mask(Layout.FULL)
@@ -339,6 +340,7 @@ func _begin() -> void:
 
 func _launch() -> void:
 	race.reset(rules)
+	ground.enabled = Rules.shop_enabled(rules) and Rules.single_primary(rules)
 	layout.configure(Rules.arena(rules), false)
 	_shot_ray.collision_mask = Layout.mask(layout.arena)
 	phase = Rules.LIVE
