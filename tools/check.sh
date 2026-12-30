@@ -30,6 +30,7 @@ run_check() {
 run_check --headless --import
 run_check --headless --quit-after 4
 run_check --headless --script res://tests/input.gd
+run_check --headless --script res://tests/gyro_aim.gd
 run_check --headless --fixed-fps 70 --script res://tests/front_menu.gd
 run_check --headless --fixed-fps 70 --script res://tests/menu.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/settings.gd -- --mute
