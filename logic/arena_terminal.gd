@@ -28,8 +28,26 @@ const EXITS := [
 	[Vector2(824, 278), Vector2(682, 278)],
 	[Vector2(824, 548), Vector2(682, 548)],
 ]
-const LANES := [
+const GRAY_LANES := [
 	[Vector2(-682, -414), Vector2(0, -414), Vector2(682, -414)],
 	[Vector2(-682, 0), Vector2(0, 0), Vector2(682, 0)],
 	[Vector2(-682, 414), Vector2(0, 414), Vector2(682, 414)],
 ]
+const LANES := [
+	GRAY_LANES[0], GRAY_LANES[1],
+	[Vector2(-682, 414), Vector2(-84, 414), Vector2(-44, 474), Vector2(0, 474),
+		Vector2(44, 474), Vector2(84, 414), Vector2(682, 414)],
+]
+
+static func zone(p: Vector3) -> String:
+	if absf(p.x) > 18:
+		return "Западные ворота" if p.x < 0 else "Восточные ворота"
+	if p.z > 6:
+		return "Погрузка"
+	if p.z < -8.7:
+		if absf(p.x) < 2.3:
+			return "Перегрузка"
+		return "Проход 01" if p.x < 0 else "Проход 02"
+	if absf(p.x) < 6 and absf(p.z) < 3.2:
+		return "Помост"
+	return "Склад" if p.z < 0 else "Двор"

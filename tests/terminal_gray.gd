@@ -7,8 +7,8 @@ const Probe = preload("res://tests/arena_traversal.gd")
 var probe := Probe.new()
 
 func _initialize() -> void:
-	root.add_child(Geometry.build(Plan.blocks(), 128, true))
-	probe.setup(root, Data, 128)
+	root.add_child(Geometry.build(Plan.blocks(true), 128, true))
+	probe.setup(root, Data, 128, true)
 
 func _physics_process(_dt: float) -> bool:
 	if probe.actor.get_physics_process_delta_time() <= 0:

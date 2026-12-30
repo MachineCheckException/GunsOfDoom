@@ -13,16 +13,18 @@ var arena: GDScript
 var errors := 0
 var paths := 0
 var timings := {}
+var lanes: Array
 
-func setup(root: Node, data: GDScript, layer: int) -> void:
+func setup(root: Node, data: GDScript, layer: int, gray := false) -> void:
 	arena = data
+	lanes = data.GRAY_LANES if gray else data.LANES
 	sound.muted = true
 	root.add_child(sound)
 	var body := PLAYER.instantiate()
 	body.set_script(Runner)
 	root.add_child(body)
 	actor = body
-	actor.world_mask(layer)
+	actor.world_mask.call_deferred(layer)
 
 func check(ok: bool, message: String) -> void:
 	if not ok:
@@ -37,13 +39,13 @@ func feet(index: int) -> Vector3:
 	return Vector3(p.x, p.z + 0.2, -p.y) / 40.0
 
 func path(index: int, lane: int) -> Array:
-	var segment: Array = arena.LANES[lane].duplicate()
+	var segment: Array = lanes[lane].duplicate()
 	if index >= arena.SPAWNS.size() / 2:
 		segment.reverse()
 	return arena.EXITS[index] + segment
 
 func measure() -> void:
-	for lane in arena.LANES.size():
+	for lane in lanes.size():
 		var pair := []
 		for mode in MODES.size():
 			var both := []
@@ -64,7 +66,7 @@ func measure() -> void:
 
 func _walk(index: int, lane: int, mode: int) -> float:
 	var route := path(index, lane)
-	var midpoint: Vector2 = arena.LANES[lane][arena.LANES[lane].size() / 2]
+	var midpoint: Vector2 = lanes[lane][lanes[lane].size() / 2]
 	var start := feet(index)
 	actor.reset(start)
 	actor.yaw = arena.SPAWNS[index].w
