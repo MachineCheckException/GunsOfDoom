@@ -34,14 +34,14 @@ static func valid(r: Dictionary, enabled: Array, count: int) -> bool:
 		return false
 	if arsenal == 1 and (r.has("single_primary") or r.has("shields")):
 		return false
-	if r.has("allowed_mask") and (arsenal != 2 or r.allowed_mask < 1 or r.allowed_mask & ~Guns.ALL_WEAPONS):
+	if r.has("allowed_mask") and (arsenal != 2 or r.allowed_mask < 1 or r.allowed_mask & ~Guns.GROUP_MASK):
 		return false
 	if r.get("friendly_fire", false) and r.mode != 0:
 		return false
 	if r.get("headshots", false):
 		if arsenal == 1 and r.get("kit", 1) in [Guns.BLADE, Guns.HAMMER]:
 			return false
-		if arsenal == 2 and not (r.get("allowed_mask", Guns.ALL_WEAPONS) & Guns.SHOP_MASK):
+		if arsenal == 2 and not (r.get("allowed_mask", Guns.GROUP_MASK) & Guns.SHOP_MASK):
 			return false
 	var series: int = r.get("series", 0)
 	if series not in [0, 2, 3, 4] or (series and arsenal == 3):

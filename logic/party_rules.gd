@@ -55,6 +55,7 @@ const TOURNAMENT := 33
 const MISSION := 34
 const ROYALE := 35
 const ESCAPE := 36
+const BARRAGE := 37
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -129,7 +130,9 @@ const CARDS := {
 	ROYALE: {"title": "Королевская битва", "summary": "Full · 6–12 · одна жизнь", "arena": 0,
 		"mode": FFA, "size": 12, "bots": true, "minutes": 2, "limit": 0, "weapon": 5, "single_primary": true},
 	ESCAPE: {"title": "Побег с грузом", "summary": "Смена · 2×2 · вывезите кейс", "arena": 6,
-		"mode": TEAMS, "size": 2, "bots": true, "minutes": 5, "limit": 1, "weapon": 1}
+		"mode": TEAMS, "size": 2, "bots": true, "minutes": 5, "limit": 1, "weapon": 1},
+	BARRAGE: {"title": "Навесной огонь", "summary": "Крыши · HAMMER · до 6 за 3 минуты", "arena": 7,
+		"weapon": 15, "mode": FFA, "size": 6, "bots": true, "minutes": 3, "limit": 6, "single": true}
 }
 
 static func presets() -> Array[int]:
@@ -193,7 +196,7 @@ static func group_mask(r: Dictionary) -> int:
 		return Options.Guns.STARTER_MASK | Options.Guns.BLADE_MASK | 1
 	if r.get("arsenal", 0) != 2:
 		return 0
-	return r.get("allowed_mask", Options.Guns.ALL_WEAPONS)
+	return r.get("allowed_mask", Options.Guns.GROUP_MASK) & Options.Guns.GROUP_MASK
 
 static func available(r: Dictionary) -> int:
 	var group := group_mask(r)

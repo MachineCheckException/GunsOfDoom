@@ -26,11 +26,11 @@ const TITLES := {"arena": "Карта", "mode": "Формат", "size": "Мес�
 	"headshots": "Только в голову", "friendly_fire": "Огонь по своим", "auto_fire": "Автоогонь", "devices": "Снаряжение",
 	"series": "Формат серии"}
 const DEFAULTS := {"arena": 0, "skill": 1, "bot_limit": 0, "arsenal": 0, "kit": 1,
-	"allowed_mask": Guns.ALL_WEAPONS, "single_primary": false, "shields": true, "headshots": false,
+	"allowed_mask": Guns.GROUP_MASK, "single_primary": false, "shields": true, "headshots": false,
 	"friendly_fire": false, "auto_fire": false, "series": 0, "devices": false}
 const ARSENAL := ["Магазин", "Фиксированный", "Набор оружия", "Тренировка"]
 const SERIES := {0: "Один матч", 2: "До двух побед", 3: "До трёх побед", ROTATION: "Смена пар"}
-const GROUPS := {"Все": Guns.ALL_WEAPONS, "Винтовки": [1, 4, 9, 11, 12], "Пистолеты": [5, 8, 13],
+const GROUPS := {"Все": Guns.GROUP_MASK, "Винтовки": [1, 4, 9, 11, 12], "Пистолеты": [5, 8, 13],
 	"Дробовики": [2, 10], "Пулемёты": [3, 6]}
 const ROW := 34
 const TABS := 111
@@ -41,7 +41,7 @@ var _count := 0
 var _editing := false
 var _page := MATCH
 var _choosing := false
-var _before_mask := Guns.ALL_WEAPONS
+var _before_mask := Guns.GROUP_MASK
 var _maps := false
 var _keys: Array[String] = []
 var _boxes: Dictionary[String, Rect2] = {}
@@ -192,9 +192,9 @@ func _value(key: String) -> String:
 		"kit": return Guns.weapon_name(value)
 		"allowed_mask":
 			var count := 0
-			for i in Guns.WEAPON_COUNT:
+			for i in Guns.GROUP_COUNT:
 				count += (value >> i) & 1
-			return "%d из %d" % [count, Guns.WEAPON_COUNT]
+			return "%d из %d" % [count, Guns.GROUP_COUNT]
 		"series": return SERIES[value]
 		"auto_fire": return "Разрешён" if value else "Запрещён"
 	if value is bool:
@@ -220,7 +220,7 @@ func _issue() -> String:
 		var arsenal: int = _draft.get("arsenal", 0)
 		if arsenal == FIXED and _draft.get("kit", 1) in [Guns.BLADE, Guns.HAMMER]:
 			return "Для попаданий в голову смените оружие"
-		if arsenal == GROUP and not (_draft.get("allowed_mask", Guns.ALL_WEAPONS) & Guns.SHOP_MASK):
+		if arsenal == GROUP and not (_draft.get("allowed_mask", Guns.GROUP_MASK) & Guns.SHOP_MASK):
 			return "Добавьте оружие для попаданий в голову"
 	if not Rules.valid(_draft):
 		return "Эти правила несовместимы"
@@ -283,7 +283,7 @@ func _layout(focus := "") -> void:
 		for title: String in GROUPS:
 			_add(title, Rect2(10 + col * 90, 37, 84, ROW), _editing)
 			col += 1
-		for i in Guns.WEAPON_COUNT:
+		for i in Guns.GROUP_COUNT:
 			_add(str(i + 1), Rect2(10 + (i % 5) * 90, 76 + (i / 5) * 42, 84, 37), _editing)
 	else:
 		for tab: String in FIELDS:
@@ -328,7 +328,7 @@ func _target(pos: Vector2) -> int:
 
 func _group(title: String) -> int:
 	if title == "Все":
-		return Guns.ALL_WEAPONS
+		return Guns.GROUP_MASK
 	var mask := 0
 	for which: int in GROUPS[title]:
 		if Guns.valid_weapon(which):
@@ -454,7 +454,7 @@ func _pick() -> void:
 		var r := _boxes[title]
 		draw_rect(r, PRESSED if _focused(title) else PLATE)
 		_caption(r.get_center(), title, r.size.x - 10, 13, ORANGE if mask == group else CHALK, true)
-	for which in range(1, Guns.WEAPON_COUNT + 1):
+	for which in range(1, Guns.GROUP_COUNT + 1):
 		var r := _boxes[str(which)]
 		var allowed := bool(mask & (1 << (which - 1)))
 		draw_rect(r, Color(ORANGE, 0.18) if allowed else PLATE)

@@ -1,5 +1,5 @@
 extends SceneTree
-## Older revisions must fail before claiming a bot. revision 20 clients can
+## Older revisions must fail before claiming a bot. revision 21 clients can
 ## still use full-precision snapshots without the packed input extension.
 const Server = preload("res://logic/arena_server.gd")
 const Link = preload("res://logic/arena_link.gd")
@@ -162,7 +162,7 @@ func _run() -> void:
 	root.add_child(red)
 	root.add_child(yellow)
 	_check(host.listen(LOOPBACK, PORT) == OK, "listen")
-	_check(Link.Wire.REVISION == 20 and Link.Wire.INPUT_BYTES == 22, "revision 20 input layout")
+	_check(Link.Wire.REVISION == 21 and Link.Wire.INPUT_BYTES == 22, "revision 21 input layout")
 	for revision in Link.Wire.REVISION:
 		for side in [-1, 1]:
 			var outdated := Client.new()
