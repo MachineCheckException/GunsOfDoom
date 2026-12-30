@@ -71,7 +71,7 @@ func _start() -> void:
 		return
 	link.lost.connect(_fail)
 	link.snapshot.connect(_sync)
-	link.volley.connect(_shot)
+	link.volley.connect(_shot.unbind(1))
 	host.teams.outgoing.connect(_server_event)
 	if link.join_server(LOOPBACK, port + 1, 0) != OK:
 		_fail("connect")

@@ -403,6 +403,7 @@ func _fire(f: Fighter, active: Array) -> void:
 	# damage multiplier and display the zone that dealt the most damage.
 	var damage: Dictionary[Fighter, Vector3i] = {}
 	var ends := PackedVector3Array()
+	var before := body.ammo()
 	var directions := body.shot_directions()
 	var reach := Ballistics.shot_range(body.weapon)
 	body.kick_weapon()
@@ -438,7 +439,7 @@ func _fire(f: Fighter, active: Array) -> void:
 				totals[zone] += power
 				damage[contact] = totals
 		ends.append(stop)
-	_broadcast(Wire.shot(f.slot, start, ends, body.weapon))
+	_broadcast(Wire.shot(f.slot, start, ends, body.weapon, before))
 	for enemy: Fighter in damage:
 		var totals := damage[enemy]
 		_apply_hit(f, enemy, totals.x + totals.y + totals.z, totals.max_axis_index(), start)

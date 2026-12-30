@@ -1392,14 +1392,14 @@ func discharge() -> void:
 			trails.launch(muzzle, origin, ends, runner.weapon, true)
 	runner.kick_weapon()
 
-func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) -> void:
+func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int, parity := -1) -> void:
 	if not online:
 		return
 	_shot_weapon[slot] = weapon
 	var own := slot == local_slot
 	var muzzle: Vector3
 	if own:
-		muzzle = hands.muzzle_position()
+		muzzle = hands.muzzle_position(parity)
 		while not _barrels.is_empty():
 			var pending: Dictionary = _barrels.pop_front()
 			if pending.weapon == weapon and seconds - pending.time < 0.30:
@@ -1408,8 +1408,8 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 				break
 	else:
 		var shooter: Operator = avatars.get(slot, rival)
-		muzzle = shooter.muzzle_position() if shooter.visible else origin
-		shooter.fire()
+		muzzle = shooter.muzzle_position(parity) if shooter.visible else origin
+		shooter.fire(parity)
 		if spectator.active and spectator.target < 0:
 			return
 		var gain_db := 0.0

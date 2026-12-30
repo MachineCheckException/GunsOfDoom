@@ -37,7 +37,7 @@ class Client:
 		link.lost.connect(_lost)
 		link.snapshot.connect(_snapshot)
 		link.shot.connect(_shot)
-		link.volley.connect(_volley)
+		link.volley.connect(_volley.unbind(1))
 		link.hurt.connect(_hurt)
 
 	func _joined(index: int) -> void:

@@ -196,6 +196,29 @@ func _whisper() -> void:
 		step(false, tick == 9)
 	check(f.body.ammo() == 24 and not f.body.reload_ticks, "WHISPER refill")
 
+func _twin() -> void:
+	arm(Guns.TWIN)
+	check(Guns.price(Guns.TWIN) == 200 and f.body.ammo() == 24 and not f.body.can_aim(), "TWIN dual magazines")
+	check(Guns.slot(Guns.TWIN) == Guns.Slot.SIDEARM, "paired pistols replace DART")
+	var ends := PackedVector3Array([Vector3.FORWARD])
+	for before in range(24, 0, -1):
+		var shot := Wire.shot(1, Vector3.ZERO, ends, Guns.TWIN, before)
+		var batch := PackedByteArray([Wire.Kind.EVENTS, shot.size()])
+		batch.append_array(shot)
+		check(Wire.endpoints(shot) == ends and Wire.shot_parity(shot) == before % 2, "barrel parity")
+		check(Wire.events(batch) == [shot], "batched shot")
+		shot[-1] = 2
+		batch[-1] = 2
+		check(Wire.endpoints(shot).is_empty() and Wire.events(batch).is_empty(), "invalid barrel side")
+		check(Wire.endpoints(shot.slice(0, -1)).is_empty(), "missing barrel side")
+		for tick in 5:
+			step(true)
+		check(f.body.ammo() == before - 1, "paired cadence " + str(before))
+	check(shots.size() == 24, "no extra discharge")
+	for i in 150:
+		step(false, i == 1)
+	check(f.body.ammo() == 24, "reload both magazines")
+
 func _run() -> void:
 	f = room._create_fighter(1)
 	_judge()
@@ -203,6 +226,7 @@ func _run() -> void:
 	_double()
 	_fang()
 	_whisper()
+	_twin()
 	if not failed:
 		print("PASS: weapon trigger state, release, loss, cooldown, damage bands and slot ownership")
 	quit(int(failed))

@@ -37,7 +37,7 @@ func bind(run) -> void:
 	run.party.board.moments.replay = _replay
 	run.arena.room_updated.connect(record_replay)
 	run.arena.snapshot.connect(_replay.sample)
-	run.arena.volley.connect(_shot)
+	run.arena.volley.connect(_shot.unbind(1))
 	run.arena.room_updated.connect(_evening.update)
 	run.arena.elimination.connect(_frag)
 

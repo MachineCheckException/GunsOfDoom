@@ -10,7 +10,7 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
-const REVISION := 17
+const REVISION := 18
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
@@ -81,7 +81,7 @@ static func events(data: PackedByteArray) -> Array[PackedByteArray]:
 				return []
 		elif data[index] == Kind.SHOT:
 			var weapon := data[index + 2]
-			if not Ballistics.valid_weapon(weapon) or length != 15 + 12 * Ballistics.projectile_count(weapon):
+			if not Ballistics.valid_weapon(weapon) or not _valid_shot_shape(weapon, data, index, length):
 				return []
 		else:
 			return []
@@ -156,8 +156,23 @@ static func _put_vector(data: PackedByteArray, offset: int, p: Vector3) -> void:
 static func vector(data: PackedByteArray, offset: int) -> Vector3:
 	return Vector3(data.decode_float(offset), data.decode_float(offset + 4), data.decode_float(offset + 8))
 
-static func shot(slot: int, start: Vector3, ends: PackedVector3Array, weapon: int) -> PackedByteArray:
-	var data := packet(Kind.SHOT, 15 + 12 * ends.size())
+# Only dual weapons need one side bit. Each reliable shot is self-contained,
+# including the very first one after a pickup or a spectator reconnect.
+static func _paired(id: int) -> bool:
+	return id == Ballistics.TWIN or id == Ballistics.DOUBLE
+
+static func _valid_shot_shape(weapon: int, data: PackedByteArray, offset: int, length: int) -> bool:
+	var paired := _paired(weapon)
+	return length == 15 + 12 * Ballistics.projectile_count(weapon) + int(paired) \
+			and (not paired or data[offset + length - 1] <= 1)
+
+static func shot_parity(data: PackedByteArray) -> int:
+	return int(data[-1]) if _paired(data[2]) else -1
+
+static func shot(slot: int, start: Vector3, ends: PackedVector3Array, weapon: int, before := 0) -> PackedByteArray:
+	var data := packet(Kind.SHOT, 15 + 12 * ends.size() + int(_paired(weapon)))
+	if _paired(weapon):
+		data[-1] = before & 1
 	data[1] = slot
 	data[2] = weapon
 	_put_vector(data, 3, start)
@@ -171,7 +186,7 @@ static func endpoints(data: PackedByteArray) -> PackedVector3Array:
 		return ends
 	var count := Ballistics.projectile_count(data[2])
 	var start := vector(data, 3)
-	if data.size() != 15 + 12 * count or not start.is_finite() or start.length() > 250:
+	if not _valid_shot_shape(data[2], data, 0, data.size()) or not start.is_finite() or start.length() > 250:
 		return ends
 	var reach := Ballistics.shot_range(data[2])
 	for i in count:

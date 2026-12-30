@@ -53,7 +53,7 @@ func _initialize() -> void:
 	link.joined.connect(_joined)
 	link.lost.connect(_failure)
 	link.snapshot.connect(_snapshot)
-	link.volley.connect(_volley)
+	link.volley.connect(_volley.unbind(1))
 	link.hurt.connect(_hurt)
 	if link.join_server("127.0.0.1", PORT) != OK:
 		_failure("connection")

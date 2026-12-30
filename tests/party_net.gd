@@ -31,7 +31,7 @@ class Phone extends Link:
 		super._ready()
 		lost.connect(func(error): problem = error)
 		room_notice.connect(func(text): warning = text)
-		volley.connect(func(_who, _start, _ends, _weapon): shots += 1)
+		volley.connect(func(_who, _start, _ends, _weapon, _parity): shots += 1)
 		hurt.connect(func(_vic, _att, _value, _pos): hits += 1)
 		elimination.connect(func(at, v, k, w, z): frags.append([at, v, k, w, z]))
 		receipt.connect(func(_item, ok): paid = ok)

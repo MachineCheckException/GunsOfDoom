@@ -23,7 +23,7 @@ class Client:
 	func _init() -> void:
 		link.lost.connect(func(error): reason = error)
 		link.snapshot.connect(_snapshot)
-		link.volley.connect(func(_slot, _origin, _ends, _weapon): shots += 1)
+		link.volley.connect(func(_slot, _origin, _ends, _weapon, _parity): shots += 1)
 		link.hurt.connect(func(_victim, _attacker, _amount, _source): hurts += 1)
 
 	func _snapshot(players: Array) -> void:

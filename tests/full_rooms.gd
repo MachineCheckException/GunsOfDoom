@@ -38,7 +38,7 @@ class Player extends Link:
 		body = actor
 		lost.connect(func(error): reason = error)
 		snapshot.connect(_sync)
-		volley.connect(func(_who, _start, _ends, _weapon): shots += 1)
+		volley.connect(func(_who, _start, _ends, _weapon, _parity): shots += 1)
 
 	func _receive(data: PackedByteArray) -> void:
 		payload += data.size()

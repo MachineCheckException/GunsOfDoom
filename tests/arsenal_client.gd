@@ -3,6 +3,7 @@ extends "res://tests/party_client.gd"
 const Guns = Run.Ballistics
 const Shop = preload("res://logic/armory_panel.gd")
 var heard: Array[int] = []
+var parity: Array[int] = []
 
 func _tap_shop(box: Rect2) -> void:
 	box.position += (a.armory.size / 2.0).round()
@@ -42,6 +43,7 @@ func _exercise(gun: int) -> void:
 	_check(a.runner.weapon == gun and a.hands._shown == gun, label + " returned to equipped")
 	await _capture(label)
 	heard.clear()
+	parity.clear()
 	for i in 3:
 		_firing(true)
 		if a.mobile:
@@ -52,6 +54,7 @@ func _exercise(gun: int) -> void:
 		_firing(false)
 		await _wait(16)
 	_check(f.body.ammo() == magazine - 3 and a.runner.ammo() == magazine - 3 and heard == [gun, gun, gun], label + " server and remote shot timing")
+	_check(parity == ([0, 1, 0] if gun == Guns.TWIN else [-1, -1, -1]), label + " aligned remote volley")
 	var life := f.life
 	a.arena._fail("SERVER TIMED OUT")
 	await _wait(45)
@@ -67,6 +70,9 @@ func _exercise(gun: int) -> void:
 	room._die(f, null)
 	await _wait(186)
 	_check(a.runner.weapon == Guns.PISTOL and not a.runner.has_weapon(gun), label + " lost on death")
+	# Previous trials may have left another gun at this base.
+	room.ground.clear()
+	room.ground.enabled = true
 	var rounds := magazine - 3
 	var serial := room.ground.place(gun, rounds, f.body.position + Vector3.UP * 0.13, room.tick)
 	await _wait(10)
@@ -77,6 +83,14 @@ func _exercise(gun: int) -> void:
 		_key(a, KEY_E)
 	await _wait(28)
 	_check(f.body.weapon == gun and f.body.ammo() == rounds and a.runner.weapon == gun and a.runner.ammo() == rounds, label + " odd pickup")
+	if gun == Guns.TWIN:
+		_firing(true)
+		await _wait(2)
+		_firing(false)
+		await _wait(12)
+		_check(f.body.ammo() == 20 and parity == [0, 1, 0, 1], "odd pickup resumes left")
+		_check(b.avatars[f.slot]._action_pose.side == -1 and a.hands._motion.side == -1, "both clients use the same hand")
+		_check(not a.runner.can_aim() and not f.body.can_aim(), "both clients reject twin zoom")
 	room._die(f, null)
 	await _wait(186)
 
@@ -95,10 +109,13 @@ func _run() -> void:
 	await _lobby(b, "primary")
 	await _lobby(a, "primary")
 	await _wait(230)
+	b.arena.volley.connect(func(slot: int, _at: Vector3, _ends: PackedVector3Array, _weapon: int, side: int):
+		if slot == a.local_slot:
+			parity.append(side))
 	b.arena.shot.connect(func(slot: int, _at: Vector3, _end: Vector3, weapon: int):
 		if slot == a.local_slot:
 			heard.append(weapon))
-	for gun in [Guns.FANG, Guns.WHISPER]:
+	for gun in [Guns.FANG, Guns.WHISPER, Guns.TWIN]:
 		await _exercise(gun)
 	room.scores[0] = room.rules.limit
 	await _wait()

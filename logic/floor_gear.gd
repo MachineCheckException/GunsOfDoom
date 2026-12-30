@@ -26,8 +26,13 @@ func expire(tick: int) -> void:
 		items.erase(id)
 		revision += 1
 
+# Authored supply points may offer a pair of pistols. Death still drops
+# only the primary. A replaced paid pistol stays on the ground, DART does not.
+static func can_place(id: int) -> bool:
+	return Guns.valid_weapon(id) and (Guns.slot(id) == Guns.Slot.PRIMARY or id in [Guns.JUDGE, Guns.TWIN])
+
 func place(id: int, rounds: int, point: Vector3, tick: int) -> int:
-	if not enabled or not Guns.valid_weapon(id) or Guns.slot(id) != Guns.Slot.PRIMARY \
+	if not enabled or not can_place(id) \
 			or rounds < 0 or rounds > Guns.capacity(id) or not point.is_finite() or point.length() > 250.0:
 		return 0
 	_serial = 1 if _serial >= 0xffffffff else _serial + 1
@@ -70,7 +75,7 @@ func take(f, data: PackedByteArray, tick: int, space: PhysicsDirectSpaceState3D)
 	var count := body.magazines[old - 1] if old else 0
 	items.erase(item.id)
 	revision += 1
-	if old:
+	if old and can_place(old):
 		place(old, count, item.at, tick)
 	body.take_weapon(item.weapon, item.rounds)
 	if item.weapon != body.weapon:
@@ -111,7 +116,7 @@ static func unpack(data: PackedByteArray) -> Dictionary:
 		var rounds := data[i + 5]
 		var expires := data.decode_u32(i + 6)
 		var point := Vector3(data.decode_s16(i + 10), data.decode_s16(i + 12), data.decode_s16(i + 14)) / 100.0
-		if not id or rows.has(id) or not Guns.valid_weapon(gun) or Guns.slot(gun) != Guns.Slot.PRIMARY \
+		if not id or rows.has(id) or not can_place(gun) \
 				or rounds > Guns.capacity(gun) or expires <= tick or expires > tick + LIFETIME or point.length() > 250.0:
 			return {}
 		rows[id] = {"id": id, "weapon": gun, "rounds": rounds, "at": point, "expires": expires}

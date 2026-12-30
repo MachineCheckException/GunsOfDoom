@@ -26,7 +26,7 @@ signal joined(slot: int)
 signal lost(reason: String)
 signal snapshot(players: Array)
 signal shot(slot: int, origin: Vector3, end: Vector3, weapon: int)
-signal volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int)
+signal volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int, parity: int)
 signal receipt(item: int, granted: bool)
 signal income(reason: int, amount: int)
 signal hurt(victim: int, attacker: int, amount: int, source: Vector3)
@@ -433,7 +433,7 @@ func _dispatch(data: PackedByteArray) -> void:
 				if not ends.is_empty():
 					var start := Wire.vector(data, 3)
 					shot.emit(data[1], start, ends[0], data[2])
-					volley.emit(data[1], start, ends, data[2])
+					volley.emit(data[1], start, ends, data[2], Wire.shot_parity(data))
 		Wire.Kind.INCOME:
 			if _slot >= 0 and Wire.valid_income(data):
 				income.emit(data[1], data[2])
