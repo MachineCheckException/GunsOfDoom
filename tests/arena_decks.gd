@@ -34,7 +34,8 @@ func _compare(folder: String) -> void:
 
 func _initialize() -> void:
 	for id: int in Layout.DATA:
-		if Layout.original(id):
+		# The Spillway uses the campaign's tiled surfaces at every quality.
+		if Layout.original(id) and id != Layout.SPILLWAY:
 			_compare(Layout.DATA[id].FOLDER)
 	_compare(RangeData.FOLDER)
 	print("FAIL " if failures else "PASS ", "arena decks=", count, " compressed bytes=", disk, " failures=", failures)

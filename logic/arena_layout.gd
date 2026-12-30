@@ -16,6 +16,8 @@ const FACTORY := 6
 const ROOFS := 7
 const MALL := 8
 const LAB := 9
+const SPILLWAY := 10
+const Intake = preload("res://logic/arena_spillway.gd")
 const BARRIER := 8
 const DATA := {
 	LONG: preload("res://logic/arena_long.gd"),
@@ -27,6 +29,7 @@ const DATA := {
 	ROOFS: preload("res://logic/arena_roofs.gd"),
 	MALL: preload("res://logic/arena_mall.gd"),
 	LAB: preload("res://logic/arena_lab.gd"),
+	SPILLWAY: Intake,
 }
 const Goals = preload("res://logic/arena_objectives.gd")
 const OBJECTIVES := {
@@ -40,6 +43,7 @@ const OBJECTIVES := {
 	ROOFS: Goals.ROOFS,
 	MALL: Goals.MALL,
 	LAB: Goals.LAB,
+	SPILLWAY: Intake.OBJECTIVES,
 }
 const UNITS := 40.0
 const RECENT := 12 * 70
@@ -60,6 +64,7 @@ var _world: World3D
 var _previous_environment: Environment
 var _map_environment: Environment
 var _model: Detail
+var spillway: Intake
 var _quality := 1
 
 func set_quality(level: int) -> void:
@@ -76,6 +81,9 @@ static func original(id: int) -> bool:
 static func mask(id: int) -> int:
 	if id == FULL:
 		return 1
+	if id == SPILLWAY:
+		# The range uses bit 12, the next sequential arena layer.
+		return 1 << 15
 	var layer := BARRIER << (id - 1)
 	return layer if original(id) else 1 | layer
 
@@ -93,6 +101,7 @@ func configure(id: int, draw: bool) -> void:
 	_restore_environment()
 	overview = null
 	_model = null
+	spillway = null
 	wood = null
 	if _body:
 		remove_child(_body)
@@ -114,6 +123,21 @@ func configure(id: int, draw: bool) -> void:
 	_clearance.shape = hull
 	_clearance.collision_mask = mask(id)
 	_ray.collision_mask = mask(id)
+	if id == SPILLWAY:
+		_body = StaticBody3D.new()
+		_body.collision_layer = mask(id)
+		_body.collision_mask = 0
+		spillway = Intake.new()
+		spillway.draw = draw
+		_body.add_child(spillway)
+		add_child(_body)
+		if draw:
+			overview = spillway.overview()
+			_world = get_world_3d()
+			_previous_environment = _world.environment
+			_map_environment = load("res://scenes/dusk.tres")
+			_world.environment = _map_environment
+		return
 	if original(id):
 		# The server only loads a scene of primitive physics shapes. Keep
 		# render resources out of startup and release them on return to Full.
