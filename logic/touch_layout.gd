@@ -1,10 +1,10 @@
 extends RefCounted
 ## Geometry shared by gameplay and the HUD editor. Persist only the controls
 ## that moved. All untouched controls keep their normal thumb/edge anchors.
-const BUTTONS := ["move", "fire", "jump", "crouch", "aim", "reload", "weapon", "armory", "map", "health", "gear"]
+const BUTTONS := ["move", "fire", "jump", "crouch", "aim", "reload", "weapon", "armory", "map", "health", "gear", "ping"]
 # Place new defaults after saved controls so upgrades keep existing thumb positions.
-const AUXILIARY := ["gear"]
-const RADIUS := {"move": 44, "fire": 32, "jump": 25, "crouch": 25, "aim": 25, "reload": 25, "pause": 23, "gear": 22}
+const AUXILIARY := ["gear", "ping"]
+const RADIUS := {"move": 44, "fire": 32, "jump": 25, "crouch": 25, "aim": 25, "reload": 25, "pause": 23, "gear": 22, "ping": 21}
 const BOXES := {"map": Vector2(133, 31), "health": Vector2(85, 31),
 	"weapon": Vector2(94, 31), "armory": Vector2(88, 31)}
 const PADDING := {"map": 4, "health": 0, "weapon": 5, "armory": 4}
@@ -80,6 +80,7 @@ func resize(viewport: Vector2, usable: Rect2) -> void:
 		"reload": Vector2(right - 128, bottom - 77),
 		"aim": Vector2(right - 90, bottom - 133),
 		"gear": Vector2(right - 88, top + 66),
+		"ping": Vector2(left + 65, top + 65),
 	}
 	_reflow()
 

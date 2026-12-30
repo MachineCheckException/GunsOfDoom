@@ -1,6 +1,7 @@
 extends "res://logic/arena_canvas.gd"
 ## Only the server's objective snapshot can reveal a hostile position.
 ## Ordinary markers, relay roles and base labels never read enemy movement.
+signal requested(kind: int)
 const Mode = preload("res://logic/first_person.gd").Mode
 const Rules = preload("res://logic/party_rules.gd")
 const Wire = preload("res://logic/objective_wire.gd")
@@ -8,6 +9,7 @@ const Marks = preload("res://logic/signal_marks.gd")
 const LABELS := 3
 const MAP_FRAME := Rect2(128, 26, 224, 220)
 var messages := Marks.new()
+var picker := preload("res://logic/signal_picker.gd").new()
 var _boxes: Array[Rect2] = []
 var _last_tick := -1
 var _run
@@ -26,8 +28,36 @@ func _ready() -> void:
 
 func bind(run) -> void:
 	_run = run
+	get_parent().add_child(picker)
+	picker.bind(run)
+	picker.selected.connect(_send)
+
+func handle(event: InputEvent) -> bool:
+	return picker.handle(event)
+
+func _send(kind: int) -> void:
+	var team := Marks.channel(_run)
+	if team == Marks.OFF or kind < Marks.Kind.HERE or kind > Marks.Kind.HELP:
+		return
+	if team != Marks.SOLO:
+		requested.emit(kind)
+		return
+	# Solo practice stays entirely local. In a match the server alone
+	# resolves the ray, named site, visibility and authoritative position.
+	var point: Vector3 = _run.runner.position
+	if kind in [Marks.Kind.HERE, Marks.Kind.A, Marks.Kind.B]:
+		var eye: Vector3 = _run.runner.eye()
+		var end: Vector3 = eye - _run.runner.camera.global_basis.z * 90
+		point = _run.trace(eye, end).get("position", end)
+		if not _run.range_session.active and kind in [Marks.Kind.A, Marks.Kind.B]:
+			var code := "A" if kind == Marks.Kind.A else "B"
+			var site := Vector3(28.8, 2.4, -60.4) if code == "A" else Vector3(-40, 0, -67.2)
+			point = _run.layout.sites().get(code, site)
+	messages.put(-1, Marks.SOLO, kind, point, "Вы", _run.ticks)
+	_refresh()
 
 func reset() -> void:
+	picker.cancel()
 	messages.rows.clear()
 	_boxes.clear()
 	hide()
@@ -59,7 +89,8 @@ func sync() -> void:
 					_marks.append(mark)
 				if _scenario == Rules.HUNT or _marks.size() == Wire.SPOTS:
 					break
-	messages.prune(Marks.side(_run), _run.ticks)
+	picker.sync()
+	messages.prune(Marks.channel(_run), _run.ticks)
 	_refresh()
 	if _run.mode == Mode.MAP:
 		_run.hud.queue_redraw()
@@ -87,7 +118,7 @@ func _process(_delta: float) -> void:
 		changed = true
 	if not messages.rows.is_empty() and _last_tick != _run.ticks:
 		_last_tick = _run.ticks
-		changed = messages.prune(Marks.side(_run), _run.ticks) or changed
+		changed = messages.prune(Marks.channel(_run), _run.ticks) or changed
 		_refresh()
 	elif changed:
 		_refresh()
@@ -122,7 +153,7 @@ func _target(hud, center: Vector2, number: int) -> void:
 
 func draw_map(hud) -> void:
 	var marks := objectives()
-	if not messages.rows.is_empty() and Marks.side(_run) >= 0:
+	if not messages.rows.is_empty() and Marks.channel(_run) != Marks.OFF:
 		_map_signals(hud, marks.size())
 	if marks.is_empty():
 		return
@@ -156,9 +187,10 @@ func _map_icon(hud, point: Vector2, kind: int) -> void:
 
 func _map_signals(hud, goals: int) -> void:
 	var frame := MAP_FRAME.grow(-4)
+	var team := Marks.channel(_run)
 	for index in range(messages.rows.size() - 1, -1, -1):
 		var row := messages.rows[index]
-		if row.team != _run.local_team:
+		if row.team != team:
 			continue
 		var point: Vector2 = hud._project(row.at)
 		_map_icon(hud, point.clamp(frame.position, frame.end).round(), row.kind)
@@ -166,9 +198,9 @@ func _map_signals(hud, goals: int) -> void:
 	# objectives, then show the latest messages with their original authors.
 	var y := 72 if goals == 0 else maxi(136, 86 + goals * 22)
 	if goals == 0:
-		hud.caption(367, 50, "Команда", 13, CHALK, LEFT, true)
+		hud.caption(367, 50, "Мои метки" if team == Marks.SOLO else "Команда", 13, CHALK, LEFT, true)
 	for row in messages.rows:
-		if row.team != _run.local_team:
+		if row.team != team:
 			continue
 		if y > 229:
 			break
@@ -261,8 +293,9 @@ func _draw() -> void:
 	if _run.mobile:
 		area = _run.touch.touch_layout.safe
 	area = area.grow_individual(-8, -45, -8, -45)
+	var team := Marks.channel(_run)
 	for row in messages.rows:
-		if row.team == _run.local_team and row.expires > _run.ticks:
+		if row.team == team and row.expires > _run.ticks:
 			_label(row, area, _run.runner.camera)
 			if _boxes.size() >= LABELS:
 				break

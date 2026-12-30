@@ -4,6 +4,7 @@ extends "res://logic/arena_canvas.gd"
 signal closed
 const TouchLayout = preload("res://logic/touch_layout.gd")
 const GearIcons = preload("res://logic/gear_icons.gd")
+const Signals = preload("res://logic/signal_picker.gd")
 var _rows := (TouchLayout.BUTTONS.size() + 1) / 2
 const NONE := -1
 const MOUSE := -2
@@ -210,7 +211,8 @@ const LABELS := {
 	"buttons": "Кнопки", "reset": "Сброс", "save": "Сохранить", "cancel": "Отмена",
 	"hide": "Скрыть", "done": "Готово", "fire": "Огонь", "move": "Движение",
 	"jump": "Прыжок", "crouch": "Присесть", "aim": "Прицел", "reload": "Перезарядка",
-	"armory": "Магазин", "map": "Карта", "health": "Здоровье", "weapon": "Оружие", "gear": "Снаряжение"
+	"armory": "Магазин", "map": "Карта", "health": "Здоровье", "weapon": "Оружие", "gear": "Снаряжение",
+	"ping": "Метка"
 }
 
 func _button(key: String) -> void:
@@ -241,6 +243,8 @@ func _draw() -> void:
 		return
 	if _layout.enabled("gear"):
 		GearIcons.button(self,GearIcons.Gear.FRAG,_layout.points.gear)
+	if _layout.enabled("ping"):
+		Signals.icon(self, _layout.points.ping)
 	var selected := not _selected.is_empty()
 	if selected:
 		var point := _layout.points[_selected]

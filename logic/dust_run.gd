@@ -313,6 +313,7 @@ func reset(next := Mode.PLAY) -> void:
 	if online or connecting:
 		return
 	ticks = 0
+	callouts.reset()
 	seconds = 0
 	note_time = 0
 	income_ticks = 0
@@ -447,6 +448,8 @@ func _input(event: InputEvent) -> void:
 	if spectator.handle(event):
 		return
 	if mode == Mode.PLAY and action.handle(event):
+		return
+	if callouts.handle(event):
 		return
 	if friends and _friend_controls(event):
 		return
@@ -1144,6 +1147,7 @@ func _snapshot(states: Array) -> void:
 		team_scores.assign(arena.team_scores)
 	if first:
 		online = true
+		callouts.sync()
 		_retry_default = false
 		if friends or (_save_address and mode == Mode.NETWORK):
 			change_mode(Mode.PLAY)
