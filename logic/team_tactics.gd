@@ -92,7 +92,7 @@ func _closest(squad: Array[Match.Fighter], at: Vector3, priority := DIRECT) -> M
 			best = distance
 	return choice
 
-func _lead(squad: Array[Match.Fighter], job: StringName, at: Vector3) -> Match.Fighter:
+func _lead(squad: Array[Match.Fighter], job: StringName, at: Vector3, priority := DIRECT) -> Match.Fighter:
 	# Keep the assignment stable while two runners pass one another.
 	if squad.is_empty():
 		return null
@@ -101,9 +101,9 @@ func _lead(squad: Array[Match.Fighter], job: StringName, at: Vector3) -> Match.F
 		var current: Dictionary = leaders[job]
 		var actor := _room._active_bot(current.slot)
 		if actor and actor.life == current.life and actor in squad and at == current.point \
-				and _room._brains[actor.slot].task.priority <= DIRECT:
+				and (_room._brains[actor.slot].task.priority <= priority or _ours(actor)):
 			return actor
-	var candidate := _closest(squad, at)
+	var candidate := _closest(squad, at, priority)
 	if candidate:
 		leaders[job] = {"slot": candidate.slot, "life": candidate.life, "point": at}
 	else:
@@ -335,4 +335,54 @@ func point(team: int, at: Vector3) -> int:
 		var role := &"hold" if i == 0 else &"attack"
 		count += int(_tell(f, post, role, DUTY if i == 0 else FREE, _view(f, post, route)))
 		i += 1
+	return count
+
+func flag(team: int, own_flag: Vector3, enemy_flag: Vector3, carrier := -1) -> int:
+	# carrier is an ally carrying the opposing flag. The other team's
+	# carrier is never read. Take only the flag positions the side knows.
+	var squad := _squad(team)
+	if squad.is_empty():
+		return 0
+	var home := _base(team)
+	var away := _base(1 - team)
+	var runner := _ally(team, carrier) if carrier >= 0 else null
+	var count := 0
+	if runner and runner.bot:
+		squad.erase(runner)
+		count += int(_tell(runner, home, &"carry", DIRECT, _view(runner, home, away)))
+	var recover := own_flag.is_finite() and own_flag.distance_squared_to(home) > 0.25
+	if recover:
+		var helper := _lead(squad, &"return", own_flag)
+		if helper:
+			squad.erase(helper)
+			count += int(_tell(helper, own_flag, &"carry", DIRECT, away))
+	elif runner and not own_flag.is_finite() and runner.body.position.distance_squared_to(home) < 9.0:
+		# With both flags in transit a pair of idle home guards would deadlock
+		# the match. Check the opposing base, never their hidden carrier.
+		var scout := _lead(squad, &"intercept", away, DUTY)
+		if scout:
+			squad.erase(scout)
+			count += int(_tell(scout, away, &"attack", DUTY, _view(scout, away, home)))
+	if not runner:
+		var destination := enemy_flag if enemy_flag.is_finite() else away
+		runner = _lead(squad, &"flag", destination)
+		if runner:
+			squad.erase(runner)
+			count += int(_tell(runner, destination, &"carry", DIRECT, home))
+	# Keep one defender at home when the roster has room for an escort.
+	if squad.size() >= 2:
+		var guard := _lead(squad, &"base", home, DUTY)
+		if guard:
+			squad.erase(guard)
+			var post := _cover(guard, home, _goals.center, 2.4)
+			count += int(_tell(guard, post, &"hold", DUTY, _view(guard, post, away)))
+	if runner and not squad.is_empty():
+		var escort := _closest(squad, runner.body.position, DUTY)
+		if escort:
+			squad.erase(escort)
+			count += int(_tell(escort, runner.body.position, &"escort", DUTY, away))
+	for i in squad.size():
+		var f := squad[i]
+		var flank: Vector3 = _goals.a if i % 2 == team else _goals.b
+		count += int(_tell(f, flank, &"attack", FREE, _view(f, flank, away)))
 	return count
