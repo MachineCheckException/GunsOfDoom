@@ -1,8 +1,10 @@
 extends Node3D
-## Short local reconstruction in quick play. The replay camera sees only
-## the static map and one recorded rig, never the active match's actors.
+## Short local reconstruction, immediate in quick play, delayed in charge rounds.
+## The replay camera sees only the static map and one recorded rig.
 const Actor = preload("res://logic/rival.gd")
 const Runner = preload("res://logic/runner.gd")
+const Rules = preload("res://logic/party_rules.gd")
+const Phase = preload("res://logic/charge_match.gd").Phase
 const Mode = preload("res://logic/first_person.gd").Mode
 const LAYER := 1 << 19
 const HZ := 70.0
@@ -16,6 +18,9 @@ var _clip := {}
 var _age := 0.0
 var _index := 0
 var _wait := 0.0
+var _pending := {}
+var _round := Vector3i.ZERO
+var _deadline := 0
 
 func _ready() -> void:
 	_run = get_parent()
@@ -25,9 +30,61 @@ func _ready() -> void:
 	camera.name = "LastEncounter"
 	add_child(camera)
 
+func _watching() -> bool:
+	return _run.online and not _run.connecting and _run.mode == Mode.PLAY and _run.options.values.replay
+
 func _allowed() -> bool:
-	return _run.online and not _run.friends and not _run.connecting and _run.mode == Mode.PLAY \
-			and _run.options.values.replay and _run.layout.arena == 0
+	if not _watching():
+		return false
+	if not _deadline:
+		return not _run.friends and _run.layout.arena == 0
+	var state: Dictionary = _run.arena.room_state
+	return _same_round(state) and _finished(state) and state.objective.until == _deadline
+
+# Round results last five seconds. The match id, start tick and number of
+# decided rounds distinguish rematches and consecutive rounds in one match.
+static func _scope(state: Dictionary) -> Vector3i:
+	return Vector3i(state.round_id, state.start_tick, state.red + state.yellow + int(state.objective.stage != Phase.RESULT))
+
+func _same_round(state: Dictionary) -> bool:
+	return _run.friends and state.get("phase") == Rules.LIVE and Rules.charge(state.rules) \
+			and state.has("objective") and state.objective.stage != Phase.BUY and _scope(state) == _round
+
+func _finished(state: Dictionary) -> bool:
+	var status: Dictionary = state.objective
+	return status.stage == Phase.RESULT and _run.local_slot >= 0 and status.out & (1 << _run.local_slot) \
+			and status.until > maxi(state.tick, _run.arena._server_tick) + 10
+
+func after_round(clip: Dictionary, state: Dictionary) -> void:
+	if clip.is_empty() or not _watching() or clip.life != _run.life or not state.has("objective"):
+		return
+	stop()
+	# Save the two recorded tracks only. No replay camera, target or process
+	# while the round is live, even when the last teammate is eliminated.
+	_pending = clip
+	_round = _scope(state)
+	room_update(state)
+
+func room_update(state: Dictionary) -> void:
+	if _deadline:
+		if not _allowed():
+			stop()
+		return
+	if _pending.is_empty():
+		return
+	if not _watching() or not _same_round(state) or _pending.life != _run.life:
+		stop()
+		return
+	if state.objective.stage != Phase.RESULT:
+		return
+	if not _finished(state):
+		stop()
+		return
+	_clip = _pending
+	_pending = {}
+	_deadline = state.objective.until
+	_wait = 0.35
+	set_process(true)
 
 func prepare(clip: Dictionary) -> void:
 	stop()
@@ -38,14 +95,25 @@ func prepare(clip: Dictionary) -> void:
 	set_process(true)
 
 func stop() -> void:
+	if not active and _pending.is_empty() and _clip.is_empty():
+		return
+	var resume := active and _deadline != 0
 	set_process(false)
 	_clip = {}
+	_pending = {}
+	_round = Vector3i.ZERO
+	_deadline = 0
 	active = false
 	shot = false
 	if _target:
 		_target.hide()
+	if resume:
+		camera.transform = Transform3D.IDENTITY
+		_target.transform = Transform3D.IDENTITY
 	if _run and camera.current and _run.runner:
 		_run.runner.camera.make_current()
+	if resume and _run and _run.mode == Mode.PLAY:
+		_run.spectator.sync(_run, _run._eliminated())
 	if _run and _run.hud:
 		_run.hud.queue_redraw()
 
@@ -62,6 +130,16 @@ func handle(event: InputEvent) -> bool:
 
 func _begin() -> void:
 	var map := _run.get_node("DustII/Courtyards") as MeshInstance3D
+	if _run.layout.arena:
+		# Terminal and Factory expose one static mesh. Never include a
+		# changing actor, projectile or objective in the recording layer.
+		var model = _run.layout._model
+		if not is_instance_valid(model):
+			stop()
+			return
+		map = model.get_node(model.geometry) as MeshInstance3D
+	if _deadline:
+		_run.spectator.stop()
 	map.layers |= LAYER
 	camera.near = _run.runner.camera.near
 	camera.far = _run.runner.camera.far
@@ -87,16 +165,16 @@ func _process(delta: float) -> void:
 		return
 	if not active:
 		# HURT and FRAG can precede the snapshot that confirms the death.
-		if _run.runner.hp > 0 or _run.respawn <= 0.0:
+		if _run.runner.hp > 0 or (not _deadline and _run.respawn <= 0.0):
 			_wait -= delta
 			if _wait <= 0:
 				stop()
 			return
-		if _run.respawn < 0.9:
+		if not _deadline and _run.respawn < 0.9:
 			stop()
 			return
 		_begin()
-	if _run.runner.hp > 0 or _run.respawn < 0.42 or not camera.current:
+	if _run.runner.hp > 0 or (not _deadline and _run.respawn < 0.42) or not camera.current:
 		stop()
 		return
 	_age += delta

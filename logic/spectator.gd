@@ -41,7 +41,7 @@ func _ready() -> void:
 	hide()
 
 func sync(run, eliminated: bool) -> void:
-	if not eliminated or not run.friends or not run.online or run.connecting or run.runner.hp > 0 \
+	if run.last_duel.active or not eliminated or not run.friends or not run.online or run.connecting or run.runner.hp > 0 \
 			or run.arena.room_state.get("phase") != Rules.LIVE:
 		stop()
 		return

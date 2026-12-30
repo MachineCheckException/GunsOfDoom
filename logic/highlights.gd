@@ -56,8 +56,10 @@ func record_replay(state: Dictionary, enabled := -1) -> void:
 		enabled = _run.options.values.replay
 	if enabled:
 		_replay.update(state)
+		_run.last_duel.room_update(state)
 	else:
 		_replay.reset()
+		_run.last_duel.stop()
 
 func _sample(states: Array) -> void:
 	if not _run.options.values.replay:
@@ -128,6 +130,9 @@ func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> voi
 	if _run.friends:
 		_evening.record(event)
 		_replay.record(event, _run.layout, _run.local_slot)
+		if victim == _run.local_slot and not _run.review.friendly and _run.options.values.replay \
+				and Rules.charge(_run.arena.room_state.get("rules", {})):
+			_run.last_duel.after_round(_replay.last_duel(event, victim, _run.life), _run.arena.room_state)
 	elif victim == _run.local_slot and not _run.review.friendly and _run.options.values.replay:
 		_run.last_duel.prepare(_replay.last_duel(event, victim, _run.life))
 	event.expires = _run.ticks + ROW_TICKS
