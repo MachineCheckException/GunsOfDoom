@@ -7,6 +7,7 @@ const Order = preload("res://logic/team_order.gd")
 const Pair = preload("res://logic/team_pair.gd")
 const Runner = preload("res://logic/runner.gd")
 const Guns = Runner.Ballistics
+const Flight = preload("res://logic/ordnance.gd")
 const Command = preload("res://logic/controls.gd")
 const Landmarks = preload("res://logic/net_spawns.gd")
 const Wire = preload("res://logic/net_wire.gd")
@@ -100,11 +101,33 @@ class SquadPilot extends Pilot:
 
 	func _track(actor: Runner, visible: Vector3, delta: float) -> Vector2:
 		var acquired := not _aim.is_finite()
+		var before := _aim
 		var angle := super._track(actor, visible, delta)
+		if Guns.in_flight(actor.weapon):
+			# Only successive visible samples inform lead. Don't use a
+			# target's velocity from behind a wall or a previous target.
+			var observed := Vector3.ZERO if acquired else (_aim - before) / maxf(delta, 0.001)
+			observed.y = 0
+			angle = flight_angles(actor.weapon, _aim - actor.eye(), observed) + _error
 		if acquired:
 			var bounds: Vector2i = DELAYS[skill]
 			_reaction = _rng.randi_range(bounds.x, bounds.y) / Wire.HZ - 0.000001
 		return angle + _error * (AIM_ERROR[skill] - 1.0)
+
+	func flight_angles(weapon: int, offset: Vector3, observed: Vector3) -> Vector2:
+		var speed := Flight.speed(weapon)
+		var lead: float = [0.0, 0.58, 0.88][skill]
+		var aim := offset + observed.limit_length(7.5) * minf(0.85, offset.length() / speed) * lead
+		var planar := Vector2(aim.x, aim.z).length()
+		var pitch := atan2(aim.y, planar)
+		if weapon == Guns.HAMMER and planar > 0.1:
+			# Lower of the two launch angles through this point.
+			var g := Flight.gravity(weapon)
+			var v2 := speed * speed
+			var discriminant := v2*v2 - g * (g * planar*planar + 2.0 * aim.y * v2)
+			if discriminant >= 0.0:
+				pitch = atan2(v2 - sqrt(discriminant), g * planar)
+		return Vector2(atan2(aim.z, aim.x), clampf(pitch, -1.45, 1.45))
 
 	func _straight(space: PhysicsDirectSpaceState3D, start: Vector3, end: Vector3) -> bool:
 		# A moving escort must not walk back to its previous graph node on

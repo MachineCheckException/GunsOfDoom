@@ -130,6 +130,7 @@ run_check --headless --fixed-fps 70 --script res://tests/device_sync.gd
 run_check --headless --fixed-fps 70 --script res://tests/device_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/bolt_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/hammer_match.gd
+run_check --headless --fixed-fps 70 --script res://tests/barrage_bots.gd
 run_check --headless --fixed-fps 70 --script res://tests/room_barrier.gd
 run_check --headless --fixed-fps 70 --script res://tests/room_mine.gd
 run_check --headless --fixed-fps 70 --script res://tests/room_flash.gd
