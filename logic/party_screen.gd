@@ -75,7 +75,7 @@ func _leave() -> void:
 	action.emit("leave", {})
 
 func back(live: bool) -> void:
-	if board.visible and (board.moments.back() or board.series.close()):
+	if board.visible and (board.bracket.close() or board.moments.back() or board.series.close()):
 		return
 	if live:
 		action.emit("close", {})

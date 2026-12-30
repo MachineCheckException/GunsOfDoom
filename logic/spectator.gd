@@ -26,6 +26,7 @@ var _name := ""
 var _status := ""
 var _index := ""
 var _summary := ""
+var _cup_clock := ""
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -61,6 +62,12 @@ func sync(run, eliminated: bool) -> void:
 		_release()
 		return
 	_collect(run.arena.room_state)
+	if run.arena.room_state.has("bracket"):
+		var room: Dictionary = run.arena.room_state
+		var clock: String = room.objective.title + "    ·    " + Rules.clock(room.seconds) if room.seconds else "Пауза  ·  ждём игрока"
+		if _cup_clock != clock:
+			_cup_clock = clock
+			queue_redraw()
 	var slot := _preferred
 	if not _states.has(slot):
 		slot = _slots.front() if not _slots.is_empty() else -1
@@ -197,6 +204,8 @@ func _choose(key: String) -> void:
 		_run.change_mode(Mode.PAUSE)
 	elif key == "board":
 		_run.standings()
+		if _run.arena.room_state.has("bracket"):
+			_run.party.board.bracket.open()
 	elif key in ["prev", "next"] and _slots.size() > 1:
 		var step := 1 if key == "next" else -1
 		_select(_slots[posmod(_slots.find(target) + step, _slots.size())])
@@ -214,7 +223,7 @@ func handle(event: InputEvent) -> bool:
 			KEY_ESCAPE: _choose("pause")
 			KEY_LEFT, KEY_A, KEY_Q: _choose("prev")
 			KEY_RIGHT, KEY_D, KEY_E, KEY_SPACE: _choose("next")
-			KEY_M, KEY_F11, KEY_P: return false
+			KEY_M, KEY_F11, KEY_P, KEY_T: return false
 	elif event is InputEventMouseButton and event.pressed and not _run.mobile:
 		if event.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_WHEEL_UP]:
 			_choose("prev")
@@ -280,13 +289,17 @@ func _draw() -> void:
 	var board := _boxes.board
 	var pause := _boxes.pause
 	draw_rect(board, PRESSED if _held == "board" else FIELD)
-	caption(board.get_center().x, board.get_center().y, "Таблица", 13, CHALK, MID, true)
+	var room: Dictionary = _run.arena.room_state
+	var cup := room.has("bracket")
+	caption(board.get_center().x, board.get_center().y, "Сетка" if cup else "Таблица", 13, CHALK, MID, true)
 	draw_rect(pause, PRESSED if _held == "pause" else FIELD)
 	for signum: int in [-1, 1]:
 		draw_rect(Rect2(pause.get_center() + Vector2(signum * 4 - 2, -7), Vector2(4, 14)), CHALK)
 	if target < 0:
 		return
 	var text := "Наблюдение    " + _index
+	if cup:
+		text = _cup_clock
 	var width := measure(text, 13, true) + 28
 	draw_rect(Rect2(cx - width * 0.5, board.position.y, width, 28), FIELD)
 	caption(cx, board.position.y + 14, text, 13, CHALK, MID, true)

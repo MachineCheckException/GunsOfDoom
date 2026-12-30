@@ -737,6 +737,16 @@ func _card(id: int) -> void:
 		px -= 1
 	caption(x + 10, 25, heading, 18, CHALK, LEFT, true)
 	caption(x + 10, 47, summary, px, ORANGE, LEFT, true)
+	if id == Rules.TOURNAMENT:
+		var line := 75
+		for row in [["Оружие", "PULSE"], ["Дуэль", "1 жизнь · 30 с"],
+				["При равном HP", "До попадания"], ["Зрители", "Все остальные"]]:
+			draw_line(Vector2(x + 10, line - 13), Vector2(RIGHT_EDGE - 10, line - 13), DIVIDER, 0.5)
+			caption(x+10,line,row[0],12,LIGHT)
+			caption(RIGHT_EDGE-10,line,row[1],13,CHALK,RIGHT,true)
+			line += 26
+		caption(x + 10,183,"По одной паре · без ботов",12,LIGHT)
+		return
 	var y := 75
 	for key: String in ["size", "minutes", "limit", "bots"]:
 		draw_line(Vector2(x + 10, y - 13), Vector2(RIGHT_EDGE - 10, y - 13), DIVIDER, 0.5)
@@ -761,6 +771,8 @@ func _card(id: int) -> void:
 	caption(x + 10, 183, note, 12, ORANGE if auto else LIGHT)
 
 func _details(r: Dictionary) -> String:
+	if Rules.scenario(r) == Rules.TOURNAMENT:
+		return "1×1  ·  PULSE  ·  Без ботов"
 	if Rules.co_op(r):
 		return "5 волн  ·  15 с на закупку"
 	var details := ["%d×%d" % [r.size, r.size] if r.mode == Rules.TEAMS else "Мест %d" % r.size]

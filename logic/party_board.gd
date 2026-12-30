@@ -26,6 +26,7 @@ var _ready_count := 0
 var _humans := 0
 var _buttons := FrontMenu.Buttons.new()
 var series := Series.new()
+var bracket := preload("res://logic/tournament_view.gd").new()
 var moments := preload("res://logic/party_moments.gd").new()
 var _played_arena := ""
 var _items: Array[String] = []
@@ -40,6 +41,8 @@ var _next_arena := ""
 var _lifetime := 0.0
 
 func _ready() -> void:
+	add_child(bracket)
+	bracket.visibility_changed.connect(_overlay_changed)
 	add_child(moments)
 	moments.visibility_changed.connect(_overlay_changed)
 	add_child(series)
@@ -72,6 +75,8 @@ func _reset() -> void:
 	moments.close()
 	if not visible:
 		series.close()
+	if not is_visible_in_tree():
+		bracket.close()
 	page = 0
 	notice("")
 	_buttons.reset()
@@ -113,6 +118,8 @@ func update_state(state: Dictionary) -> void:
 					"red", "yellow", "winner", "reason", "can_start", "hint"]:
 			view[key] = state[key]
 		view.objective = state.get("objective", {})
+		if state.has("bracket"):
+			view.bracket = state.bracket
 		if state.phase == Rules.RESULTS:
 			view.series = state.get("series", {})
 			view.poll = state.get("poll", {})
@@ -124,6 +131,9 @@ func update_state(state: Dictionary) -> void:
 	elif not _state.get("poll", {}).is_empty():
 		_next_arena = Rules.arena_title(Rules.arena(view.rules))
 	_state = view.duplicate(true)
+	if reset:
+		bracket.close()
+	bracket.sync(_state)
 	series.sync(_state)
 	if series.visible:
 		moments.close()
@@ -156,6 +166,8 @@ func update_state(state: Dictionary) -> void:
 	page = mini(page, pages - 1)
 	if reset:
 		_reset()
+		if _results and _state.has("bracket"):
+			bracket.open()
 	else:
 		_layout()
 
@@ -172,6 +184,7 @@ func _layout() -> void:
 	_scale = clampf(minf(safe.size.x / 480.0, safe.size.y / 270.0), 0.01, 1.0)
 	series.place(safe.get_center(), _scale)
 	moments.place(safe.get_center(), _scale)
+	bracket.place(safe.get_center(), _scale)
 	_width = minf(552, floorf(safe.size.x / _scale) - 16)
 	var rows := clampi(maxi(_groups[0].size(), _groups[1].size()), 1, ROWS)
 	_row_height = 20 if rows == ROWS else 24
@@ -185,6 +198,8 @@ func _layout() -> void:
 		boxes.moments = Rect2(_width - (253 if series.active() else 94), 0, 84, h)
 		if series.active():
 			boxes.series = Rect2(_width - 164, 0, 154, h)
+	if _state.has("bracket"):
+		boxes.bracket = Rect2(_width - (182 if _results else 94), 0, 84, h)
 	var vote := _results and _host and not series.pending() and Series.can_poll(_state.rules)
 	if pages > 1:
 		var x := 150.0 if _results and _host else _width * 0.5
@@ -242,6 +257,8 @@ func _choose(what: String) -> void:
 		series.open()
 	elif what == "moments":
 		moments.open(_state, _played_arena)
+	elif what == "bracket":
+		bracket.open()
 	else:
 		action.emit(what, {})
 
@@ -258,6 +275,9 @@ func _move_focus(step: int) -> void:
 
 func handle(event: InputEvent) -> void:
 	if not visible or _items.is_empty():
+		return
+	if bracket.visible:
+		bracket.handle(event)
 		return
 	if moments.visible:
 		moments.handle(event)
@@ -277,6 +297,9 @@ func handle(event: InputEvent) -> void:
 			return
 		if code == KEY_H:
 			_choose("moments")
+			return
+		if code == KEY_T:
+			_choose("bracket")
 			return
 		if code in [KEY_V, KEY_M]:
 			_choose("series" if code == KEY_V else "poll")
@@ -348,7 +371,14 @@ func _header() -> void:
 		if _buttons.focus == index:
 			draw_rect(box.grow(-1), ORANGE, false, 1)
 		right = box.position.x - 8
-	if series.active():
+	if _boxes.has("bracket"):
+		var box: Rect2 = _boxes.bracket
+		var index := _items.find("bracket")
+		panel_button(box,"Сетка",false,_buttons.held == index,13)
+		if _buttons.focus == index:
+			draw_rect(box.grow(-1),ORANGE,false,1)
+		right = box.position.x - 8
+	elif series.active():
 		var rect: Rect2 = _boxes.series
 		draw_rect(rect, PRESSED if _buttons.focus == _items.find("series") else PLATE)
 		var label := series.title() + "  ›"
@@ -471,7 +501,7 @@ func _footer() -> void:
 		labels.again = "Вы готовы"
 	for i in _items.size():
 		var key := _items[i]
-		if key in ["series", "moments"]:
+		if key in ["series", "moments", "bracket"]:
 			continue
 		var box: Rect2 = _boxes[key]
 		var enabled := available(key)
@@ -496,7 +526,7 @@ func _draw() -> void:
 	if _items.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
-	if series.visible or moments.visible:
+	if series.visible or moments.visible or bracket.visible:
 		return
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(Rect2(0, 0, _width, _height), Color("15191cfa"))

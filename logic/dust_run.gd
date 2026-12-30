@@ -880,6 +880,8 @@ func _room_updated(state: Dictionary) -> void:
 		if online:
 			if not shop_enabled():
 				_close_armory()
+			if state.has("bracket"):
+				party.board.bracket.watch(self,state)
 			spectator.sync(self, _eliminated())
 			if mode == Mode.STANDINGS:
 				party.show_room(state, true)
@@ -961,6 +963,10 @@ func _friend_controls(event: InputEvent) -> bool:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 		if code in [KEY_F3, KEY_F4]:
+			return true
+		if code == KEY_T and mode == Mode.PLAY and arena.room_state.has("bracket"):
+			standings()
+			party.board.bracket.open()
 			return true
 		if code == KEY_TAB and mode in [Mode.PAUSE, Mode.PLAY]:
 			standings()
