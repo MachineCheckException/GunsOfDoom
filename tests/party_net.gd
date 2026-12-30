@@ -223,6 +223,8 @@ func _run() -> void:
 	var peer := c._peer.get_unique_id()
 	room._last_seen[peer] -= Server.IDLE_TIMEOUT + 10
 	await _wait()
+	_check(room.reservations.size() == 1 and room.members.size() == 1, "last player retained for reconnect")
+	room.expire_reservations(Time.get_ticks_msec() + 25000)
 	_check(room.members.is_empty() and room.fighters.is_empty() and room.rules == Rules.defaults(), "timeout cleanup")
 	_check(duel._life > 0 and classic._life > 0, "quick rooms survive")
 	duel.leave()

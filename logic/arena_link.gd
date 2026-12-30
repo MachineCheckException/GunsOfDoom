@@ -32,6 +32,8 @@ var _team := -1
 var team_scores: Array[int] = [0, 0]
 var room_state := {}
 var _nickname := ""
+var _proof := PackedByteArray()
+var _returning := PackedByteArray()
 var _member := 0
 var _room_assembly := Frame.Assembly.new()
 var _next_ping := 0
@@ -86,6 +88,19 @@ func join_friends(host: String, port: int, nick: String) -> Error:
 		_nickname = clean
 	return result
 
+func return_packet() -> PackedByteArray:
+	if not _member or room_state.is_empty():
+		return PackedByteArray()
+	return RoomWire.resume(_member, room_state.round_id, _proof)
+
+func resume_friends(host: String, port: int, nick: String, packet: PackedByteArray) -> Error:
+	if packet.size() != 7 + RoomWire.PROOF_BYTES or packet[0] != RoomWire.Kind.RESUME:
+		return ERR_INVALID_PARAMETER
+	var err := join_friends(host, port, nick)
+	if err == OK:
+		_returning = packet
+	return err
+
 func room_action(what: String, args: Dictionary = {}) -> bool:
 	if not _peer or _member == 0 or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return false
@@ -102,12 +117,20 @@ func _exit_tree() -> void:
 
 func leave() -> void:
 	if _peer:
-		if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-			Wire.send(_peer, 1, Wire.packet(Wire.Kind.LEAVE, 1))
-			_peer.host.flush()
-		_peer.close()
+		var old := _peer
 		_peer = null
+		if old.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			Wire.send(old, 1, Wire.packet(Wire.Kind.LEAVE, 1))
+			old.host.flush()
+		if _member and is_inside_tree() and old.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			# Keep ENet alive for the reliable LEAVE. Closing it in the same
+			# poll can make a deliberate exit look like a network outage.
+			_finish_leave(old)
+		else:
+			old.close()
 	_nickname = ""
+	_proof = PackedByteArray()
+	_returning = PackedByteArray()
 	_member = 0
 	_next_ping = 0
 	room_state = {}
@@ -122,6 +145,17 @@ func leave() -> void:
 	_server_tick = 0
 	_assembly = Frame.Assembly.new()
 	_new_life(0)
+
+func _finish_leave(old: ENetMultiplayerPeer) -> void:
+	var deadline := Time.get_ticks_msec() + 500
+	for i in 42:
+		await get_tree().physics_frame
+		if not is_inside_tree() or Time.get_ticks_msec() >= deadline:
+			break
+		old.poll()
+		if old.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+			break
+	old.close()
 
 func _new_life(value: int) -> void:
 	_life = value
@@ -155,7 +189,10 @@ func _physics_process(_delta: float) -> void:
 	if not _sent_hello and link.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_sent_hello = true
 		Wire.tune(link.get_peer(1))
-		if not _nickname.is_empty():
+		if not _returning.is_empty():
+			Wire.send(link, 1, _returning)
+			_returning = PackedByteArray()
+		elif not _nickname.is_empty():
 			Wire.send(link, 1, RoomWire.join(_nickname))
 		else:
 			Wire.send(link, 1, Wire.hello(_team))
@@ -182,9 +219,12 @@ func _room_packet(data: PackedByteArray) -> void:
 		RoomWire.ErrorCode.FULL: _fail("LOBBY FULL")
 		RoomWire.ErrorCode.VERSION: _fail("VERSION MISMATCH")
 		RoomWire.ErrorCode.BAD_NAME: _fail("BAD NAME")
+		RoomWire.ErrorCode.EXPIRED: _fail("RETURN EXPIRED")
+		RoomWire.ErrorCode.TICKET: _fail("BAD TICKET")
 		RoomWire.Kind.ADMIT:
-			if not _member and data.size() == 2 and data[1] > 0 and data[1] <= Wire.TEAM_SLOTS:
+			if not _member and data.size() == 2 + RoomWire.PROOF_BYTES and data[1] > 0 and data[1] <= Wire.TEAM_SLOTS:
 				_member = data[1]
+				_proof = data.slice(2)
 				_packed = true
 				aim_enabled = true
 				_last_receive = Time.get_ticks_msec()

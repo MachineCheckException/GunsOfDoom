@@ -47,6 +47,7 @@ run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd -- --sprint
 run_check --headless --fixed-fps 70 --script res://tests/party_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_reservations.gd
+run_check --headless --fixed-fps 70 --script res://tests/party_resume.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd
 for test in party_name room_access party_lobby party_board party_client long_duel race_client; do

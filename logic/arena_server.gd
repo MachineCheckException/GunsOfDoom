@@ -64,11 +64,11 @@ func _exit_tree() -> void:
 func _on_connected(id: int) -> void:
 	_pending[id] = Time.get_ticks_msec() + CONNECT_TIMEOUT
 
-func _remove(id: int) -> void:
+func _remove(id: int, deliberate := false) -> void:
 	_pending.erase(id)
 	_packed.erase(id)
 	if party.members.has(id):
-		party.disconnect_member(id)
+		party.disconnect_member(id, deliberate)
 	elif teams.fighters.has(id):
 		teams.release(id)
 	elif fighters.has(id):
@@ -77,8 +77,8 @@ func _remove(id: int) -> void:
 		f.body.queue_free()
 		_detach_fighter(f)
 
-func _drop(id: int) -> void:
-	_remove(id)
+func _drop(id: int, deliberate := false) -> void:
+	_remove(id, deliberate)
 	_peer.disconnect_peer(id, true)
 
 func _join(id: int, data: PackedByteArray) -> void:
@@ -110,12 +110,23 @@ func _poll() -> void:
 		if data.is_empty():
 			continue
 		if party.members.has(id):
-			if data[0] == Wire.Kind.LEAVE:
-				_drop(id)
+			if data[0] == Wire.Kind.LEAVE and data.size() == 1:
+				_drop(id, true)
 			else:
 				party.receive(id, data)
 			continue
 		match data[0]:
+			Packet.Kind.RESUME:
+				if _pending.has(id):
+					var old := party.resume_member(id, data)
+					if old:
+						_pending.erase(id)
+						_packed[id] = true
+						if old > 0:
+							_drop(old)
+					else:
+						Wire.send(_peer, id, Wire.packet(Packet.ErrorCode.EXPIRED, 1))
+						_pending[id] = Time.get_ticks_msec() + 500
 			Packet.Kind.JOIN:
 				if _pending.has(id):
 					if party.connect_member(id, data):

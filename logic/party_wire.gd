@@ -4,8 +4,9 @@ extends RefCounted
 const Wire = preload("res://logic/net_wire.gd")
 const Frame = preload("res://logic/net_frame.gd")
 const Rules = preload("res://logic/party_rules.gd")
-enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING }
-enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME }
+enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME }
+enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED }
+const PROOF_BYTES := 16
 const VERSION := 4
 const AWAY := 128
 const COMMANDS := ["config", "team", "ready", "start", "again", "lobby"]
@@ -15,6 +16,16 @@ const HEADER := 37
 const ROW := 13
 const READY := 64
 const LEFT := 128
+
+static func resume(number: int, round_id: int, proof: PackedByteArray) -> PackedByteArray:
+	if proof.size() != PROOF_BYTES or number < 1 or number > Wire.TEAM_SLOTS:
+		return PackedByteArray()
+	var data := Wire.packet(Kind.RESUME, 7)
+	data[1] = VERSION
+	data[2] = number
+	data.encode_u32(3, round_id)
+	data.append_array(proof)
+	return data
 
 static func join(nick: String) -> PackedByteArray:
 	var data := Wire.packet(Kind.JOIN, 7)
