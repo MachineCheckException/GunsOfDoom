@@ -6,6 +6,7 @@ const Server = preload("res://logic/arena_server.gd")
 const Link = preload("res://logic/arena_link.gd")
 const Command = preload("res://logic/controls.gd")
 const PORT := 31839
+var port := PORT
 const SIZE := Server.Wire.TEAM_SIZE
 const TOTAL := Server.Wire.TEAM_SLOTS
 const DURATION := 700
@@ -28,6 +29,7 @@ class Player extends Link:
 	var shots := 0
 	var payload := 0
 	var reason := ""
+	var start_seq := -1
 
 	func _ready() -> void:
 		super._ready()
@@ -43,6 +45,13 @@ class Player extends Link:
 	func _receive(data: PackedByteArray) -> void:
 		payload += data.size()
 		super._receive(data)
+
+	func _physics_process(delta: float) -> void:
+		super._physics_process(delta)
+		# Opening 60 more seats can take longer than the quick room's
+		# idle timeout on a loaded host. Use real neutral input while waiting.
+		if start_seq < 0 and generation and (body.cooldown > 0 or (Engine.get_physics_frames() + _slot) % 7 == 0):
+			submit(Command.new(), body)
 
 	func _sync(members: Array) -> void:
 		updates += 1
@@ -88,7 +97,7 @@ func _friends() -> void:
 		player.room = 2
 		group.append(player)
 		clients.append(player)
-		_check(player.join_friends("127.0.0.1", PORT, "Игрок_%02d" % i) == OK, "join friends")
+		_check(player.join_friends("127.0.0.1", port, "Игрок_%02d" % i) == OK, "join friends")
 		if i == 0:
 			# Wait for the host to open all seats before the rest connect.
 			await _until(func(): return not player.room_state.is_empty(), 110, "admit leader")
@@ -120,9 +129,17 @@ func _until(test: Callable, ticks: int, why: String) -> void:
 	_check(false, why)
 
 func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	if "--port" in args:
+		var at := args.find("--port") + 1
+		port = args[at].to_int() if at < args.size() else 0
+		if port < 1024 or port > 65535 or port in [31820,31821]:
+			printerr("FAIL invalid test port")
+			quit(1)
+			return
 	host._rng.seed = 83
 	host.teams._rng.seed = 3356
-	_check(host.listen("127.0.0.1", PORT) == OK, "bind")
+	_check(host.listen("127.0.0.1", port) == OK, "bind")
 	if failed:
 		quit(1)
 		return
@@ -132,7 +149,7 @@ func _run() -> void:
 		root.add_child(client)
 		client.room = int(i >= TOTAL)
 		var team := 0 if i < SIZE else 1 if i < TOTAL else -1
-		_check(client.join_server("127.0.0.1", PORT, team) == OK, "join")
+		_check(client.join_server("127.0.0.1", port, team) == OK, "join")
 	# All 62 handshakes start together. Let ENet retry the burst before
 	# starting the timed window, within the normal four-second join timeout.
 	for i in 270:
@@ -169,6 +186,7 @@ func _run() -> void:
 	for i in 24:
 		await physics_frame
 	for client in clients:
+		client.start_seq = client._seq
 		_check(client.body.weapon == weapon and client.body.can_fire(), "weapon ready")
 		client.updates = 0
 		client.payload = 0
@@ -207,7 +225,7 @@ func _run() -> void:
 		_check(client.aim_enabled, "missing aim handshake at %d" % i)
 		_check(client.reason.is_empty(), client.reason)
 		_check(client.shots == volleys[client.room], "missing or cross-room shot at %d" % i)
-		_check(client._ack >= DURATION - 20, "stalled commands at %d" % i)
+		_check(client._ack - client.start_seq >= DURATION - 20, "stalled commands at %d" % i)
 		_check(client.updates > 300, "client %d received only %d updates" % [i, client.updates])
 		if rivet:
 			_check(client.body.ammo() == 0 and client.body.reload_ticks > 0 and client.body.spin == 0,
