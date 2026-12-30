@@ -96,6 +96,37 @@ func _end(side: int) -> void:
 	_check(room.phase == Rules.RESULTS, "score limit or timer")
 	_snapshot()
 
+func _terminal() -> void:
+	_setup(2)
+	var r := _config(2)
+	r.arena = Room.Layout.TERMINAL
+	_ok(101, "config", r)
+	var slots := {}
+	for peer in room.members:
+		slots[peer] = room.members[peer].slot
+	for leg in 3:
+		_start()
+		_check(room.layout.arena == Room.Layout.TERMINAL, "terminal launch")
+		var half := room.layout.team_spawn_count() >> 1
+		for peer in slots:
+			var expected: int = (slots[peer] + leg * Wire.TEAM_SIZE) % (2 * Wire.TEAM_SIZE)
+			var member: Dictionary = room.members[peer]
+			_check(member.slot == expected, "stable team across colour changes")
+			var actor := room.fighters[peer]
+			_check(actor.last_spawn >= 0 and actor.last_spawn / half == Wire.side(expected), "opposite base")
+		_end([0, -1, 0][leg])
+		var result := _snapshot()
+		_check(result.series.red == [1, 0, 2][leg] and result.series.yellow == int(leg == 1), "wins follow players")
+		_check(result.series.finished == (leg == 2) and result.series.played == leg + 1, "series completion")
+		_check(Message.state(Message.packets(room.state())[0], room.host).series == result.series, "score on wire")
+	_check(_snapshot().series.red == 2 and _snapshot().series.yellow == 0, "back to first base with two wins")
+	_start()
+	_end(1)
+	_check(_snapshot().series.played == 1 and _snapshot().series.red == 0 and _snapshot().series.yellow == 1, "new series starts at zero")
+	_check(not Rules.swap_sides(Rules.preset(Rules.TERMINAL_BRAWL)), "no teams in solo")
+	r.series = 4
+	_check(not Rules.swap_sides(r), "pair rotation keeps its order")
+
 func _teams() -> void:
 	_setup(2)
 	_reject(101, "poll")
@@ -285,6 +316,7 @@ func _objectives() -> void:
 
 func _run() -> void:
 	_teams()
+	_terminal()
 	_rotation()
 	_solo()
 	_ballot()

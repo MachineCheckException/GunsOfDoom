@@ -457,8 +457,7 @@ func _begin() -> void:
 	# Leave the frozen scoreboard untouched until the host actually starts.
 	series.begin(members)
 	if phase == Rules.RESULTS and Rules.swap_sides(rules):
-		for member: Dictionary in members.values():
-			member.slot = (member.slot + Wire.TEAM_SIZE) % (2 * Wire.TEAM_SIZE)
+		series.swap_sides(members)
 	_reset_round()
 	phase = Rules.COUNTDOWN
 	round_id = (round_id + 1) & 0xffffffff

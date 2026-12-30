@@ -219,7 +219,11 @@ static func single_weapon(r: Dictionary) -> bool:
 	return r.get("arsenal", 0) == 1 or CARDS.get(scenario(r), {}).get("single", false)
 
 static func swap_sides(r: Dictionary) -> bool:
-	return scenario(r) in [LONG_DUEL, SNIPERS, SNIPER_PAIRS]
+	if scenario(r) in [LONG_DUEL, SNIPERS, SNIPER_PAIRS]:
+		return true
+	# The three-match pairs rotation already changes the teams itself.
+	return scenario(r) == CLASSIC and r.mode == TEAMS and r.get("series", 0) in [2, 3] \
+			and arena(r) >= CARDS[TERMINAL_BRAWL].arena
 
 static func minimum(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("min", 1)

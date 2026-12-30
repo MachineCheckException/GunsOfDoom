@@ -97,6 +97,16 @@ func begin(members: Dictionary) -> void:
 		member.slot = next[side]
 		next[side] += 1
 
+func swap_sides(members: Dictionary) -> void:
+	for member: Dictionary in members.values():
+		member.slot = (member.slot + Wire.TEAM_SIZE) % (2 * Wire.TEAM_SIZE)
+	# Scores on the wire use the current colours. Keep wins with the people
+	# who earned them, including when a match has ended in a draw.
+	if not _training and _target in [2, 3] and _mode == Rules.TEAMS:
+		var red := _red
+		_red = _yellow
+		_yellow = red
+
 func record(arena: int, winner: int, members: Dictionary) -> void:
 	_history[arena] = _history.get(arena, 0) + 1
 	if _training or not _target or _finished:

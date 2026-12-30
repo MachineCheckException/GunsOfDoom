@@ -455,6 +455,8 @@ func _summary() -> void:
 		caption(12, y, personal, px, BLUE, LEFT, true)
 	elif not _next_arena.is_empty():
 		caption(12, y, "Следующая карта  ·  " + _next_arena, 12, BLUE, LEFT, true)
+	elif _results and Rules.swap_sides(_state.rules):
+		caption(12, y, "В реванше меняемся сторонами", 11, LIGHT)
 	elif series.active():
 		caption(12, y, _reason(), 11, LIGHT)
 	elif _teams:
