@@ -107,6 +107,7 @@ run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd -- --sprint
 run_check --headless --fixed-fps 70 --script res://tests/long_sides.gd -- --pairs 1
 run_check --headless --fixed-fps 70 --script res://tests/long_exits.gd
+run_check --headless --fixed-fps 70 --script res://tests/long_series.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/party_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_reservations.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_resume.gd
