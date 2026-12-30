@@ -24,6 +24,7 @@ var single_primary := false
 var shop_mask := Ballistics.SHOP_MASK
 var shields := true
 var training := false
+var one_round := false
 var magazines := PackedInt32Array()
 var reload_ticks := 0
 var spin := 0
@@ -114,6 +115,7 @@ func lose_loadout() -> void:
 	shop_mask = Ballistics.SHOP_MASK
 	shields = true
 	training = false
+	one_round = false
 	clear_aim()
 	owned_mask = Ballistics.STARTER_MASK
 	weapon = Ballistics.PISTOL
@@ -137,6 +139,12 @@ func equip_fixed(which: int, sidearm := true) -> void:
 	weapon = which
 	ballistics.profile = which
 
+func equip_chamber() -> void:
+	equip_fixed(Ballistics.PISTOL, false)
+	one_round = true
+	owned_mask |= Ballistics.BLADE_MASK
+	magazines[Ballistics.PISTOL - 1] = 1
+
 # Five 5-bit magazines and one 7-bit box fill the first word. The next
 # 24 bits hold four six-bit fields. NetWire also carries the 22-bit wallet.
 const TIMER_SHIFT := 32
@@ -150,9 +158,10 @@ const EXTRA_MASK := (1 << (Ballistics.HAMMER - Ballistics.RIVET)) - 1
 # eight weapons send the missing rounds so a full magazine costs zero.
 const ROUNDS_AT := 9
 const TRIGGER_BIT := 1 << 49
+const CHAMBER_BIT := 1 << 52
 
 func extra_gear() -> int:
-	var packed := (owned_mask >> Ballistics.RIVET) | (TRIGGER_BIT if trigger_locked else 0)
+	var packed := (owned_mask >> Ballistics.RIVET) | (TRIGGER_BIT if trigger_locked else 0) | (CHAMBER_BIT if one_round else 0)
 	for i in range(Ballistics.JUDGE, magazines.size() + 1):
 		var spent := Ballistics.capacity(i) - magazines[i - 1]
 		packed |= spent << (ROUNDS_AT + (i - Ballistics.JUDGE) * 5)
@@ -180,6 +189,7 @@ func restore_gear(state: Dictionary) -> void:
 	var packed: int = state.gear
 	var extra: int = state.get("extra", 0)
 	trigger_locked = bool(extra & TRIGGER_BIT)
+	one_round = bool(extra & CHAMBER_BIT)
 	for i in Ballistics.WEAPON_COUNT:
 		magazines[i] = unpack_ammo(packed, extra, i + 1)
 	spin = (packed >> SPIN_SHIFT) & 63
@@ -312,7 +322,7 @@ func magnification() -> float:
 
 func _advance_aim(cmd: Command) -> void:
 	var changing := cmd.switch_to == -1 or (cmd.switch_to != weapon and has_weapon(cmd.switch_to))
-	var loading := cmd.reload and ammo() < Ballistics.capacity(weapon)
+	var loading := not one_round and cmd.reload and ammo() < Ballistics.capacity(weapon)
 	var raising := cmd.aim and can_aim() and not changing and not loading
 	if not raising and _aim_progress == 0.0:
 		return
@@ -332,6 +342,8 @@ func _start_reload() -> void:
 	reload_ticks = Ballistics.reload_duration(weapon)
 
 func tick_reload(requested: bool, sound: Sound = null) -> void:
+	if one_round:
+		return
 	if reload_ticks == 0:
 		if ammo() == 0 or (requested and ammo() < Ballistics.capacity(weapon)):
 			_start_reload()
@@ -367,7 +379,7 @@ func _consume_round() -> void:
 	if weapon == Ballistics.RIVET:
 		spin = mini(Ballistics.RAMP_MAX, spin + Ballistics.RAMP_STEP)
 	magazines[weapon - 1] -= 1
-	if ammo() == 0:
+	if ammo() == 0 and not one_round:
 		_start_reload()
 
 # Replay only the deterministic gun timers for commands still in flight.

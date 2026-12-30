@@ -251,7 +251,7 @@ func _begin(id: int, pos: Vector2) -> void:
 	if dust and dust.shop_enabled() and touch_layout.hit("armory", pos):
 		dust.open_armory()
 		return
-	if dust and dust.runner.weapon != GunsHUD.BLADE and touch_layout.hit("reload", pos):
+	if dust and not dust.runner.one_round and dust.runner.weapon != GunsHUD.BLADE and touch_layout.hit("reload", pos):
 		dust.request_reload()
 		return
 	# A right-handed movement stick mirrors the two free-drag zones as well.
@@ -576,13 +576,13 @@ func _controls() -> void:
 		_crouch_icon()
 	if dust and GunsHUD.supports_aim(dust.runner.weapon) and touch_layout.enabled("aim"):
 		_scope_icon()
-	if dust and dust.runner.weapon != GunsHUD.BLADE and touch_layout.enabled("reload"):
+	if dust and not dust.runner.one_round and dust.runner.weapon != GunsHUD.BLADE and touch_layout.enabled("reload"):
 		_reload_icon()
 	if dust and dust.shop_enabled() and touch_layout.enabled("armory"):
 		credits_readout(armory.position + Vector2(0, 3), dust.runner.credits, dust.online, true)
 	if touch_layout.enabled("weapon") and _selector.cells.is_empty():
 		if dust:
-			ammo_readout(weapon.position + Vector2(0, 3), dust.runner.weapon, dust.runner.ammo(), dust.runner.reload_ticks > 0, true)
+			ammo_readout(weapon.position + Vector2(0, 3), dust.runner.weapon, dust.runner.ammo(), dust.runner.reload_ticks > 0, true, dust.runner.one_round)
 		else:
 			var c := weapon.get_center()
 			cut(weapon.grow(-2))

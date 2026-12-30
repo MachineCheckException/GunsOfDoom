@@ -403,7 +403,7 @@ func _hit_feedback(p: RunnerType) -> void:
 
 func _dust_gauges(p: RunnerType) -> void:
 	health_readout(Vector2(11, 233), p.hp, p.armor)
-	ammo_readout(Vector2(375, 235), p.weapon, p.ammo(), p.reload_ticks > 0, false)
+	ammo_readout(Vector2(375, 235), p.weapon, p.ammo(), p.reload_ticks > 0, false, p.one_round)
 	if session.shop_enabled():
 		credits_readout(Vector2(363, 10), p.credits, session.online, false)
 
@@ -463,7 +463,11 @@ func _friends_score() -> void:
 	cut(Rect2(168, 10, 144, 26), Color(COAL, 0.9))
 	if session.race_step and not session.mobile:
 		_race_display()
-	if state.rules.minutes and state.rules.limit and Run.PartyRules.scenario(state.rules):
+	if Run.PartyRules.chamber(state.rules):
+		var lives := maxi(0, Run.PartyRules.LIVES - session.deaths)
+		caption(240, 18, clock, 11, CHALK, MID, true)
+		caption(240, 29, "Жизни %d" % lives, 9, LIGHT if lives > 1 else ORANGE, MID)
+	elif state.rules.minutes and state.rules.limit and Run.PartyRules.scenario(state.rules):
 		caption(240, 18, clock, 11, CHALK, MID, true)
 		caption(240, 29, "до %d" % state.rules.limit, 9, LIGHT, MID)
 	else:

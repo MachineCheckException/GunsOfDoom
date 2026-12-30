@@ -293,7 +293,10 @@ func _title() -> String:
 func _reason() -> String:
 	match _state.reason:
 		Rules.TIME: return "Время вышло"
-		Rules.LIMIT: return "Гонка завершена" if Rules.race_step(_state.rules) else "Достигнут лимит убийств"
+		Rules.LIMIT:
+			if Rules.chamber(_state.rules):
+				return "Остался последний боец"
+			return "Гонка завершена" if Rules.race_step(_state.rules) else "Достигнут лимит убийств"
 		Rules.LEFT: return "Соперник вышел"
 	return ""
 

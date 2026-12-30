@@ -65,6 +65,7 @@ class Fighter:
 	var life := 0
 	var life_start := 0
 	var respawn := 0.0
+	var eliminated := false
 	var last_spawn := -1
 	var last_packet := 0
 	var ack := 0
@@ -157,6 +158,7 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 	f.view_tick = tick
 	f.last_packet = Time.get_ticks_msec()
 	f.respawn = 0
+	f.eliminated = false
 	f.idle = 10
 	f.skipped = 0
 	f.recover_until = 0
@@ -212,6 +214,8 @@ func _bot_primary(_fighter: Fighter) -> int:
 
 func _move(f: Fighter, delta: float) -> bool:
 	var body := f.body
+	if f.eliminated:
+		return false
 	if body.hp <= 0:
 		f.respawn = maxf(0, f.respawn - delta)
 		if f.respawn <= 0.0001:
@@ -323,7 +327,7 @@ func _reward(f: Fighter, reason: int) -> void:
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	# take_hit already reduced HP to zero. The respawn timer marks a death
 	# we have processed, including a fall without a credited attacker.
-	if victim.respawn > 0 or fighters.get(victim.id) != victim:
+	if victim.eliminated or victim.respawn > 0 or fighters.get(victim.id) != victim:
 		return
 	if attacker and (attacker == victim or fighters.get(attacker.id) != attacker \
 			or (attacker.team >= 0 and attacker.team == victim.team)):
@@ -405,6 +409,7 @@ func _fire(f: Fighter, active: Array) -> void:
 				var back := toward.dot(Vector2.from_angle(contact.body.yaw)) > 0.65
 				power = 110 if back else 45
 				zone = HitZones.BODY
+			power = _direct_damage(f, contact, zone, power)
 			if power > 0:
 				var totals: Vector3i = damage.get(contact, Vector3i.ZERO)
 				totals[zone] += power
@@ -413,16 +418,24 @@ func _fire(f: Fighter, active: Array) -> void:
 	_broadcast(Wire.shot(f.slot, start, ends, body.weapon))
 	for enemy: Fighter in damage:
 		var totals := damage[enemy]
-		var armor_before := enemy.body.armor
-		var amount := enemy.body.take_hit(totals.x + totals.y + totals.z)
-		_record_damage(f, enemy, amount)
-		var shield := 0
-		if armor_before > 0:
-			shield = Wire.SHIELD_HIT if enemy.body.armor > 0 else Wire.SHIELD_BROKEN
-		var lethal := enemy.body.hp == 0
-		_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, totals.max_axis_index(), lethal, shield))
-		if lethal:
-			_die(enemy, f)
+		_apply_hit(f, enemy, totals.x + totals.y + totals.z, totals.max_axis_index(), start)
+
+func _direct_damage(_attacker: Fighter, _target: Fighter, _zone: int, power: int) -> int:
+	return power
+
+func _apply_hit(f: Fighter, enemy: Fighter, power: int, zone: int, start: Vector3) -> void:
+	if power <= 0 or enemy.body.hp <= 0:
+		return
+	var armor_before := enemy.body.armor
+	var amount := enemy.body.take_hit(power)
+	_record_damage(f, enemy, amount)
+	var shield := 0
+	if armor_before > 0:
+		shield = Wire.SHIELD_HIT if enemy.body.armor > 0 else Wire.SHIELD_BROKEN
+	var lethal := enemy.body.hp == 0
+	_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, zone, lethal, shield))
+	if lethal:
+		_die(enemy, f)
 
 static func cylinder_distance(origin: Vector3, dir: Vector3, target: Vector4) -> float:
 	# Intersect the finite standing/crouching cylinder and its end caps.

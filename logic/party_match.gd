@@ -464,13 +464,18 @@ func step(delta: float) -> void:
 			return
 		_seconds = ceili(left / Wire.HZ)
 	_advance(delta)
-	if rules.limit > 0 and _at_limit():
+	if (rules.limit > 0 or Rules.chamber(rules)) and _at_limit():
 		_finish(Rules.LIMIT, _leader())
 		changed.emit()
 	elif _seconds != previous or (rules.minutes == 0 and (tick - start_tick) % int(Wire.HZ) == 0):
 		changed.emit()
 
 func _at_limit() -> bool:
+	if Rules.chamber(rules):
+		var remaining := 0
+		for f: Fighter in fighters.values():
+			remaining += int(not f.eliminated)
+		return remaining < 2
 	if race.needed:
 		return race.winner >= 0
 	if rules.mode == Rules.TEAMS:
@@ -491,6 +496,10 @@ func _leader() -> int:
 	var leader := -1
 	for f: Fighter in fighters.values():
 		var value: int = race.points.get(f.slot, 0) if race.needed else f.kills
+		if Rules.chamber(rules):
+			if f.eliminated:
+				continue
+			value = (Rules.LIVES - f.deaths) * 65536 + f.kills
 		if value > best:
 			best = value
 			leader = f.slot
@@ -504,7 +513,9 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 	if race.needed:
 		race.spawn(f.slot, tick)
 		issued = race.weapon(f.slot)
-	if issued:
+	if Rules.chamber(rules):
+		f.body.equip_chamber()
+	elif issued:
 		f.body.equip_fixed(issued, not Rules.single_weapon(rules))
 	else:
 		var body := f.body
@@ -524,10 +535,22 @@ func _fire(f: Fighter, active: Array) -> void:
 	if race.winner < 0:
 		super._fire(f, active)
 
+func _direct_damage(_attacker: Fighter, _target: Fighter, _zone: int, power: int) -> int:
+	return 100 if Rules.chamber(rules) and power > 0 else power
+
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	var before := victim.deaths
 	super._die(victim, attacker)
-	if not race.needed or before == victim.deaths:
+	if before == victim.deaths:
+		return
+	if Rules.chamber(rules):
+		if attacker and attacker.body.hp > 0:
+			attacker.body.magazines[Ballistics.PISTOL - 1] = 1
+		if victim.deaths >= Rules.LIVES:
+			victim.eliminated = true
+			victim.respawn = 0
+		changed.emit()
+	if not race.needed:
 		return
 	race.died(victim.slot)
 	if attacker and race.credit(attacker.slot, attacker.body.weapon, tick):

@@ -225,12 +225,16 @@ static func valid_gear(gear: int, credits: int, weapon: int, single := false, ex
 		return false
 	var owned := Runner.unpack_mask(gear, extra)
 	var bits := Runner.ROUNDS_AT + 5 * maxi(0, Ballistics.WEAPON_COUNT - Ballistics.BLADE)
-	if extra < 0 or (extra & ~Runner.TRIGGER_BIT) >> bits or owned & ~Ballistics.ALL_WEAPONS:
+	if extra < 0 or (extra & ~(Runner.TRIGGER_BIT | Runner.CHAMBER_BIT)) >> bits or owned & ~Ballistics.ALL_WEAPONS:
 		return false
 	if ((gear >> Runner.TIMER_SHIFT) & 63) > _max_cooldown:
 		return false
 	if ((gear >> Runner.SHIELD_SHIFT) & 63) > Ballistics.MAX_SHIELD or (gear >> Runner.SPIN_SHIFT) > Ballistics.RAMP_MAX:
 		return false
+	if extra & Runner.CHAMBER_BIT:
+		if owned != (Ballistics.STARTER_MASK | Ballistics.BLADE_MASK) or credits or (gear >> Runner.SHIELD_SHIFT) \
+				or Runner.unpack_ammo(gear, extra, Ballistics.PISTOL) > 1:
+			return false
 	var active := 1 << (weapon - 1)
 	if single:
 		if owned != active or credits or ((gear >> Runner.SHIELD_SHIFT) & 63):

@@ -32,6 +32,8 @@ const TRIO := 10
 const WEEKEND := 11
 const WEEKEND_FIVE := 12
 const SNIPER_PAIRS := 13
+const CHAMBER := 14
+const CHAMBER_MID := 15
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -60,7 +62,11 @@ const CARDS := {
 	WEEKEND_FIVE: {"title": "Выходной 5×5", "summary": "Full · 400 очков и боты", "arena": 0,
 		"mode": TEAMS, "size": 5, "minutes": 10, "limit": 50, "cash": 400, "bots": true},
 	SNIPER_PAIRS: {"title": "Снайперские пары", "summary": "Long · до 2×2 · только PIKE", "arena": 1,
-		"weapon": 4, "mode": TEAMS, "size": 2, "minutes": 5, "limit": 10, "single": true}
+		"weapon": 4, "mode": TEAMS, "size": 2, "minutes": 5, "limit": 10, "single": true},
+	CHAMBER: {"title": "Один патрон", "summary": "Тоннели · 3 жизни · DART + нож", "arena": 3,
+		"weapon": 5, "mode": FFA, "size": 4, "min": 2, "minutes": 3, "limit": 0},
+	CHAMBER_MID: {"title": "Один патрон · 6", "summary": "Mid · 3 жизни · DART + нож", "arena": 2,
+		"weapon": 5, "mode": FFA, "size": 6, "min": 2, "minutes": 3, "limit": 0}
 }
 
 static func presets() -> Array[int]:
@@ -122,6 +128,11 @@ static func fixed_weapon(r: Dictionary) -> int:
 	if r.get("arsenal", 0) == 1:
 		return r.get("kit", 1)
 	return CARDS.get(scenario(r), {}).get("weapon", 0)
+
+const LIVES := 3
+
+static func chamber(r: Dictionary) -> bool:
+	return scenario(r) in [CHAMBER, CHAMBER_MID]
 
 static func race_step(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("race", 0)

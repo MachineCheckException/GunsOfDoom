@@ -72,9 +72,9 @@ func credits_readout(at: Vector2, credits: int, online: bool, touch: bool) -> vo
 		caption(at.x + 26, y, "Магазин", 11)
 		caption(at.x + 97, y, str(credits), 13, ORANGE, RIGHT, true)
 
-func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool, touch: bool) -> void:
+func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool, touch: bool, chamber := false) -> void:
 	cut(Rect2(at, Vector2(94, 25)))
-	var capacity := GunsHUD.capacity(weapon_id)
+	var capacity := 1 if chamber else GunsHUD.capacity(weapon_id)
 	var color := DANGER if rounds <= capacity / 6 and not active_reload else CHALK
 	var y := at.y + 12.5
 	if touch:

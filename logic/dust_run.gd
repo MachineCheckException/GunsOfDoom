@@ -458,6 +458,8 @@ func _input(event: InputEvent) -> void:
 
 func take_command() -> Command:
 	var cmd := super.take_command()
+	if runner.one_round and runner.weapon == Ballistics.PISTOL and not runner.ammo():
+		cmd.switch_to = Ballistics.BLADE
 	# Retain a held button / mobile toggle locally while reloading. The
 	# host only sees aim after the magazine is ready. A release always wins.
 	cmd.aim = (cmd.aim or _right_held) and runner.reload_ticks == 0
@@ -507,7 +509,7 @@ func play_key(key: int) -> void:
 
 
 func request_reload() -> void:
-	if mode == Mode.PLAY and runner.hp > 0 and not connecting:
+	if mode == Mode.PLAY and runner.hp > 0 and not connecting and not runner.one_round:
 		_pending.reload = true
 
 func _sync_armory() -> void:
@@ -1025,6 +1027,10 @@ func _clear_round() -> void:
 	rival.clear()
 	touch.queue_redraw()
 	hud.queue_redraw()
+
+func _eliminated() -> bool:
+	return friends and runner.hp <= 0 and deaths >= PartyRules.LIVES \
+			and PartyRules.chamber(arena.room_state.get("rules", {}))
 
 func _snapshot(states: Array) -> void:
 	if local_slot < 0:
