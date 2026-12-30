@@ -6,6 +6,8 @@ const Distant = preload("res://logic/operator_lod.gd")
 const Grip = Distant.Grip
 const RemoteMotion = preload("res://logic/remote_motion.gd")
 const Equipment = preload("res://logic/view_weapon.gd")
+const Extra = Equipment.Extra
+const Motion = Equipment.Motion
 const Ballistics = preload("res://logic/ballistics.gd")
 const Runner = preload("res://logic/runner.gd")
 const Options = preload("res://logic/arena_options.gd")
@@ -16,7 +18,7 @@ const FULL_AT := [8.0, 14.5, 16.0]
 const SHADOW_RANGE := [7.0, 14.0, 21.0]
 const LIGHT_RANGE := [0.0, 6.0, 12.0]
 const ACTORS := [preload("res://art/units/tide.glb"), preload("res://art/units/ember.glb")]
-const GUNS := Equipment.GUNS
+static var GUNS := Equipment.GUNS
 const ARMOUR := preload("res://shaders/operator.gdshader")
 const CONTACT := preload("res://shaders/contact.gdshader")
 const COLOURS := [Color("ff474b"), Color("ffdb39")]
@@ -93,6 +95,7 @@ var _steel := ShaderMaterial.new()
 var _shade := ShaderMaterial.new()
 var _probe := PhysicsRayQueryParameters3D.new()
 var _remote := RemoteMotion.new()
+var _action_pose := Motion.new()
 var _time := 0.0
 var _phase := 0.0
 var _motion := 0.0
@@ -236,7 +239,7 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 		_light.omni_range = 4.0
 		_rack.add_child(_light)
 		_light.hide()
-	_show_weapon(weapon)
+	_show_weapon(weapon, false)
 
 func _mount(index: int) -> void:
 	var gun: Node3D = GUNS[index].instantiate()
@@ -246,13 +249,19 @@ func _mount(index: int) -> void:
 	if index == 1:
 		_pump = gun.find_child("Pump", true, false)
 
-func _show_weapon(id: int) -> void:
+func _show_weapon(id: int, reset := true) -> void:
 	weapon = id
 	var index := weapon - 1
 	if not _guns[index]:
 		_mount(index)
-	var pistol := id == Ballistics.PISTOL
+	var pistol := id == Ballistics.PISTOL or Motion.pistol_grip(id)
 	_rack.position = _rack_home + (Distant.PISTOL_OFFSET if pistol else Vector3.ZERO)
+	if id == Motion.TWIN:
+		_rack.position += Extra.TWIN_RACK
+	if reset and id >= Extra.FIRST:
+		_since_fire = 1.0
+		_shot = 0.0
+	_action_pose.mount(id, null if _compact else _guns[index], reset)
 	for i in _guns.size():
 		if _guns[i]:
 			_guns[i].visible = i == index
@@ -261,8 +270,14 @@ func _show_weapon(id: int) -> void:
 		_light.position = _flash.position + Vector3.FORWARD * 0.055
 	if not _compact:
 		_arm.mesh = Distant.pistol_arms(_rifle_arms) if pistol else _rifle_arms
-		_magazine = _guns[index].find_child("*Magazine", true, false)
-		_bolt = _guns[index].find_child("*Bolt", true, false)
+		if id == Motion.TWIN:
+			_arm.mesh = Extra.twin_arms(_rifle_arms)
+		if id >= Extra.FIRST:
+			_magazine = _action_pose.magazine
+			_bolt = _action_pose.bolt
+		else:
+			_magazine = _guns[index].find_child("*Magazine", true, false)
+			_bolt = _guns[index].find_child("*Bolt", true, false)
 
 static func _badge_texture(side: int, bot: bool) -> Texture2D:
 	# One small texture per badge. Both use a downward chevron, with an
@@ -342,6 +357,8 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 		_show_weapon(state.weapon)
 		_swap = 0.0 if fresh else 1.0
 	alive = state.hp > 0
+	if weapon >= Extra.FIRST:
+		_action_pose.supply(state.get("ammo", -1))
 	_reload_ticks = state.get("reload_ticks", 0) if alive else 0
 	_identify(local_team, state.get("bot", false))
 	if _remote.snapped:
@@ -354,10 +371,15 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 func is_crouched() -> bool:
 	return _duck >= 0.5
 
-func fire() -> void:
+func fire(rounds_before := -1) -> void:
 	if alive:
 		_since_fire = 0
 		_shot = 1.0
+		if weapon >= Extra.FIRST:
+			_action_pose.fire(rounds_before)
+			_flash.position = _action_pose.muzzle()
+			if _light:
+				_light.position = _flash.position + Vector3.FORWARD * 0.055
 
 func hit() -> void:
 	_wound = 1.0
@@ -442,6 +464,14 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	_arm.rotation = Vector3(aim - collapse * 0.44 - 0.32 * lift_weapon, 0.14 * lift_weapon,
 			-0.45 * collapse - 0.38 * lift_weapon)
 	_arm.position.z = -0.026 + (0.021 if weapon == Ballistics.PISTOL else 0.047) * _shot + 0.063 * lift_weapon
+	if weapon == Motion.BLADE:
+		var cut := Motion.swing(_since_fire)
+		_arm.rotation += Vector3(0.113, 0.923, 0.59) * cut
+		_arm.position.z -= 0.104 * cut
+	elif weapon == Motion.TWIN:
+		_arm.rotation.z -= _action_pose.side * 0.049 * _shot
+	elif weapon == Motion.HAMMER:
+		_arm.position.z += 0.040 * _shot
 	for leg in _legs:
 		var q := cycle * leg.side
 		var stride := q * (0.296 - 0.139*crouch) * _motion
@@ -457,7 +487,7 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		_last_wound = _wound
 		_paint.set_shader_parameter("impact", _wound)
 		_steel.set_shader_parameter("impact", _wound)
-	var flash := smoothstep(0.63, 1.0, _shot)
+	var flash := smoothstep(0.63, 1.0, _shot) * Motion.flash(weapon)
 	if _last_flash != flash:
 		_last_flash = flash
 		_paint.set_shader_parameter("muzzle", flash)
@@ -470,6 +500,8 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		var size := 1.55 if weapon == 2 else 1.08
 		if weapon == Ballistics.RIVET:
 			size = 1.32
+		elif weapon >= Extra.FIRST:
+			size *= Motion.flame_size(weapon)
 		_flash.scale = Vector3.ONE * (0.66 if weapon == Ballistics.PISTOL else size) * flash
 		if _light:
 			_light.light_energy = flash * 3.4
@@ -477,6 +509,9 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		_action(reload)
 
 func _action(t: float) -> void:
+	if weapon >= Extra.FIRST and t <= 0.0:
+		_action_pose.shoot(_since_fire)
+		return
 	if weapon == 2:
 		_pump.position.z = Equipment.BOLT_TRAVEL[1] * Equipment.pull(t) if t > 0 \
 				else 0.122 * maxf(0.0, 1.0 - absf(_since_fire - 0.34) * 6.8)
@@ -573,5 +608,7 @@ func _floor() -> void:
 		_shadow.basis = Basis(Quaternion(Vector3.UP, normal))
 		_shade.set_shader_parameter("strength", clampf(1.05 - _shadow.position.length()*0.61, 0.13, 1.0))
 
-func muzzle_position() -> Vector3:
+func muzzle_position(rounds_before := -1) -> Vector3:
+	if _rack and weapon in [Motion.TWIN, Motion.DOUBLE]:
+		return _rack.to_global(_action_pose.muzzle(rounds_before, _since_fire > 0.055))
 	return _flash.global_position if _flash else global_position

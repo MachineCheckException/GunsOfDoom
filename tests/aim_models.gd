@@ -6,7 +6,7 @@ const Ballistics = preload("res://logic/ballistics.gd")
 const Runner = preload("res://logic/runner.gd")
 const PINS := [Vector3(0, 0.081, -0.419), Vector3(0, 0.0745, -0.545),
 	Vector3(0, 0.076, -0.361), Vector3(0, 0.099, 0.039), Vector3(0, 0.059, -0.146),
-	Vector3(0, 0.0925, -0.627)]
+	Vector3(0, 0.0925, -0.627)] + Hands.Extra.PINS
 var camera := Camera3D.new()
 var hands := Hands.new()
 var player := {"weapon": 1, "swap": 0.0, "bob": 1.3, "gait": 1.0, "sway": -10.0,
@@ -55,6 +55,12 @@ func _cycle(id: int) -> void:
 	player.weapon = id
 	_pose(0.0)
 	var hip := hands.transform
+	if not Hands.Motion.has_sights(id):
+		_pose(1.0)
+		_check(hands.transform.is_equal_approx(hip), "no sights")
+		_check(hands._rig.visible, "visible without sights")
+		_pose(0.0)
+		return
 	var last := hip.origin
 	for tick in range(1, 21):
 		_pose(tick / 20.0)
@@ -86,7 +92,10 @@ func _cycle(id: int) -> void:
 		_check(hands._bolt.position.z > 0.050, "slide did not open")
 		firing = minf(firing, _clearance(focal))
 	_check(minf(idle, firing) > 2.5, "reticle blocked")
-	_check(hands.to_local(hands.muzzle_position()).is_equal_approx(Hands.MUZZLES[id - 1]), "tracer origin")
+	var emitter: Vector3 = Hands.MUZZLES[id - 1]
+	if id == Hands.Motion.DOUBLE:
+		emitter.x = hands._motion.side * 0.024
+	_check(hands.to_local(hands.muzzle_position()).is_equal_approx(emitter), "tracer origin")
 	if id == 4:
 		for part in hands.find_children("*", "MeshInstance3D", true, false):
 			_check(not part.is_visible_in_tree(), "mesh leaking through scope")
@@ -154,7 +163,9 @@ func _drive() -> void:
 		_cycle(id)
 	_hood(3)
 	_hood(Ballistics.RIVET)
+	if Ballistics.valid_weapon(Hands.Motion.FANG):
+		_hood(Hands.Motion.FANG)
 	_scope_switch()
 	if not failed:
-		print("PASS: six sight paths, clear reticle, scoped visibility, tracer origin and aim reversal")
+		print("PASS: ", Ballistics.WEAPON_COUNT, " sight paths, clear reticle, scoped visibility, tracer origin and aim reversal")
 	quit(1 if failed else 0)

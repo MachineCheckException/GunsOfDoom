@@ -1,6 +1,7 @@
 extends SceneTree
 ## Exercise the same rig functions as a client, without a socket or display.
 const Hands = preload("res://logic/view_weapon.gd")
+const Motion = Hands.Motion
 const Rival = preload("res://logic/rival.gd")
 const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
@@ -152,6 +153,91 @@ func _cycle(id: int) -> void:
 	hands.pose(player, 0.0, 0, 0)
 	_check(not hands._spare.visible and not hands._loading[0].visible and not hands._reloading, "cancel by swap")
 
+func _extra(id: int) -> void:
+	player.weapon = id
+	player.reload_ticks = 0
+	player.magazines[id - 1] = Ballistics.capacity(id)
+	player.muzzle = 0.0
+	player.swap = 0.0
+	player.recoil = 0.0
+	player.crouched = false
+	hands.pose(player, 0.0, 0)
+	var home := hands.transform
+	_check(hands._shown == id and hands._weapons[id - 1].visible, "extra model equipped")
+	_check(hands._support.visible == (id != Motion.BLADE), "prop grip")
+	player.crouched = true
+	hands.pose(player, 0.14, 0)
+	_check(not hands.transform.is_equal_approx(home) and hands._stance > 0.9, "crouched")
+	var alternating := id == Motion.TWIN or id == Motion.DOUBLE
+	for shot in (2 if alternating else 1):
+		var before := player.ammo()
+		var at := 1.0 + shot * 0.6
+		var emitter := hands.to_local(hands.muzzle_position(before))
+		if alternating:
+			_check(signf(emitter.x) == (1 if shot == 0 else -1), "barrel before consumption")
+		if id != Motion.BLADE:
+			player.magazines[id - 1] -= 1
+		player.muzzle = 1.0
+		hands.pose(player, at, 0)
+		_check(hands._bursts[0].visible == (id not in [Motion.BLADE, Motion.BOLT]), "flash type")
+		_check(emitter.is_equal_approx(hands.to_local(hands.muzzle_position())), "tracer follows fired barrel")
+		player.muzzle = 0.0
+		hands.pose(player, at + 0.028, 0)
+		match id:
+			Motion.BLADE:
+				hands.pose(player, at + 0.16, 0)
+				_check(hands.position.x < 0 and not hands._bolt, "blade cut")
+			Motion.JUDGE:
+				hands.pose(player, at + 0.065, 0)
+				_check(absf(hands._bolt.rotation.x) > 0.1 and absf(hands._magazine.rotation.z) > 0.1, "hammer and drum")
+			Motion.TWIN:
+				var moving := hands._motion.bolt if shot == 0 else hands._motion._left_bolt
+				var still := hands._motion._left_bolt if shot == 0 else hands._motion.bolt
+				_check(moving.position.z > 0.03 and is_zero_approx(still.position.z), "independent slides")
+				_check(hands._support.basis.determinant() < 0 and hands._trigger.position.x > 0, "two trigger hands")
+			Motion.BOLT:
+				_check(not hands._magazine.visible and hands._bolt.scale.z < 0.02, "quarrel left rail")
+			Motion.HAMMER:
+				_check(not hands._magazine.visible and hands._bolt.position.z > 0.02, "charge fired")
+			Motion.TRIDENT, Motion.FANG, Motion.WHISPER:
+				_check(hands._bolt.position.z > 0.03, "moving action")
+		hands.pose(player, at + 0.51, 0)
+	player.weapon = Ballistics.PISTOL
+	player.crouched = false
+	hands.pose(player, 3.0, 0)
+	_check(hands._trigger.transform == Transform3D.IDENTITY and hands._support.mesh == hands._forearm, "normal hands restored")
+
+func _extra_operator(actor: Rival, state: Dictionary, depth: float) -> void:
+	for id in range(Hands.Extra.FIRST, Ballistics.WEAPON_COUNT + 1):
+		state.weapon = id
+		state.tick += 2
+		state.life += 1
+		state.ammo = Ballistics.capacity(id)
+		state.crouched = true
+		actor.sync(state, 0)
+		_check(actor.weapon == id and actor._guns[id - 1].visible and actor.is_crouched(), "extra operator pose")
+		_check(actor._compact == (depth > 20.0), "extra operator LOD")
+		if actor._compact:
+			var held := actor._guns[id - 1] as MeshInstance3D
+			var triangles: int = held.mesh.surface_get_array_index_len(0) / 3
+			print(Ballistics.weapon_name(id), " compact triangles ", triangles)
+			_check(held.mesh.get_surface_count() == 1 and triangles > 250 and triangles <= 900, "compact budget")
+			_check(absf(held.mesh.get_aabb().position.z - Hands.MUZZLES[id - 1].z) < 0.045, "compact muzzle retained")
+		var barrel := actor.muzzle_position(state.ammo)
+		actor.fire(state.ammo)
+		_check(barrel.is_equal_approx(actor.muzzle_position()), "operator muzzle")
+		actor._process(2.0 / Wire.HZ)
+		_check(actor._flash.visible == (id not in [Motion.BLADE, Motion.BOLT]), "operator flash")
+		if id == Motion.BLADE:
+			actor._process(0.13)
+			_check(actor._arm.rotation.y > 0.6, "operator slash")
+		if id in [Motion.TWIN, Motion.DOUBLE]:
+			actor._process(0.13)
+			actor.fire()
+			_check(actor._flash.position.x < 0.0, "alternating remote barrels")
+	state.crouched = false
+	state.erase("ammo")
+
 func _remote() -> void:
 	Rival.prepare_teams()
 	var actor := Rival.new()
@@ -214,6 +300,7 @@ func _remote() -> void:
 					_check(actor._magazine.visible and actor._magazine.transform.is_equal_approx(
 						Hands.arriving_cell(id, 0.48)), "remote reloading the same box")
 					_check(actor._arm.get_blend_shape_value(Rival.Grip.INSERT) > 0.70, "remote left hand carries fresh box")
+		_extra_operator(actor, state, depth)
 	actor.free()
 
 func _drive() -> void:
@@ -228,10 +315,12 @@ func _drive() -> void:
 	_models()
 	_pistol()
 	_rivet()
-	for id in range(1, Ballistics.WEAPON_COUNT + 1):
+	for id in range(1, Hands.Extra.FIRST):
 		_cycle(id)
+	for id in range(Hands.Extra.FIRST, Ballistics.WEAPON_COUNT + 1):
+		_extra(id)
 	_remote()
 	await process_frame
 	if not failed:
-		print("PASS: six weapon rigs, animated reload phases, cancellation, muzzle alignment and remote LOD")
+		print("PASS: ", Ballistics.WEAPON_COUNT, " weapon rigs, animated reload phases, cancellation, muzzle alignment and remote LOD")
 	quit(1 if failed else 0)

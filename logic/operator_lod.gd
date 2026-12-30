@@ -5,6 +5,8 @@ extends RefCounted
 static var _cache: Dictionary[PackedScene, PackedScene] = {}
 const Ballistics = preload("res://logic/ballistics.gd")
 const Equipment = preload("res://logic/view_weapon.gd")
+const Extra = Equipment.Extra
+const Motion = Equipment.Motion
 const PISTOL := Ballistics.PISTOL
 const PISTOL_OFFSET := Vector3(-0.052, 0.005, -0.140)
 static var _pistol_arms: Dictionary[Mesh, ArrayMesh] = {}
@@ -49,9 +51,12 @@ static func _assemble(source: Node3D, guns: Array) -> PackedScene:
 		parts.append(arms)
 		var rest := rack.position
 		var original := arms.mesh
-		if i + 1 == PISTOL:
+		if i + 1 == PISTOL or Motion.pistol_grip(i + 1):
 			arms.mesh = pistol_arms(original)
 			rack.position += PISTOL_OFFSET
+		elif i + 1 == Motion.TWIN:
+			arms.mesh = Extra.twin_arms(original)
+			rack.position += Extra.TWIN_RACK
 		var held := _merge(rack, parts, i + 1)
 		rack.position = rest
 		arms.mesh = original
@@ -193,7 +198,9 @@ static func _merge(pivot: Node3D, parts: Array, weapon := 0) -> ArrayMesh:
 		var armour := part.name.get_slice("_", 1) in ["Hips", "Spine", "Aim", "Head"]
 		# Keep optics, the pistol slide and the heavy shroud. The last
 		# generated level of RivetFrame contains only the inner barrel.
-		var detail := armour or part.name in [&"PikeFrame", &"DartBolt", &"RivetFrame"]
+		# TWIN's mirrored mesh already omits the original one-arm tail level.
+		var detail := (armour and weapon != Motion.TWIN) or part.name in [
+			&"PikeFrame", &"DartBolt", &"RivetFrame", &"JudgeFrame", &"WhisperFrame", &"DoubleBolt"]
 		var level := -2 if detail and lods.size() > 1 else -1
 		var bytes: PackedByteArray = lods[level].get("index_data", PackedByteArray())
 		var arrays := mesh.surface_get_arrays(0)
@@ -218,13 +225,16 @@ static func _merge(pivot: Node3D, parts: Array, weapon := 0) -> ArrayMesh:
 				normals.append(pose.basis * shading[index])
 				colours.append(paint[index])
 			indices.append(remap[index])
-	if weapon == PISTOL:
+	if weapon == PISTOL or Motion.pistol_grip(weapon) or weapon == Motion.TWIN:
 		# The arm LOD stops at the cuffs. Bridge both cuffs to the grip
 		# with 24 triangles, baked into the same draw as the gun.
 		var glove := BoxMesh.new()
 		glove.size = Vector3(0.083, 0.100, 0.092)
 		var box := glove.surface_get_arrays(0)
-		for centre in [Vector3(0.028, -0.085, 0.018), Vector3(-0.032, -0.103, -0.013)]:
+		var centres := [Vector3(0.028, -0.085, 0.018), Vector3(-0.032, -0.103, -0.013)]
+		if weapon == Motion.TWIN:
+			centres = [Vector3(0.148, -0.085, 0.018), Vector3(-0.148, -0.085, 0.018)]
+		for centre in centres:
 			var start := vertices.size()
 			for point in box[Mesh.ARRAY_VERTEX]:
 				vertices.append(centre + point)
@@ -234,6 +244,16 @@ static func _merge(pivot: Node3D, parts: Array, weapon := 0) -> ArrayMesh:
 				indices.append(start + index)
 	elif weapon == Ballistics.RIVET:
 		_rivet_details(vertices, normals, colours, indices)
+	elif weapon == Motion.HAMMER:
+		_blocks(vertices, normals, colours, indices, [
+			[Vector3(0, 5, -433), Vector3(108, 108, 142), "292d39"],
+			[Vector3(0, 5, -426), Vector3(122, 122, 27), "ff7025"]])
+	elif weapon == Motion.FANG:
+		_blocks(vertices, normals, colours, indices, [
+			[Vector3(0, 1, -177), Vector3(69, 71, 453), "831d3d"],
+			[Vector3(0, 27, -335), Vector3(74, 18, 194), "e8dcc5"],
+			[Vector3(0, 72, -3), Vector3(41, 85, 88), "292d39"],
+			[Vector3(0, 5, -732), Vector3(50, 50, 70), "4f2035"]])
 	var output := []
 	output.resize(Mesh.ARRAY_MAX)
 	output[Mesh.ARRAY_VERTEX] = vertices
@@ -249,9 +269,6 @@ static func _rivet_details(vertices: PackedVector3Array, normals: PackedVector3A
 	# The generated LOD preserves the receiver but collapses the jacket,
 	# hood and exposed rounds. Bake these shapes into the same arm surface,
 	# once per suit. All measurements here are in local millimetres.
-	var cube := BoxMesh.new()
-	cube.size = Vector3.ONE
-	var faces := cube.surface_get_arrays(0)
 	var blocks := [
 		[Vector3(0, 5, -311), Vector3(93, 88, 186), "c83343"],
 		[Vector3(0, 6, -521), Vector3(88, 88, 246), "455662"],
@@ -272,6 +289,13 @@ static func _rivet_details(vertices: PackedVector3Array, normals: PackedVector3A
 		blocks.append([Vector3(side * 55, 37, -34), Vector3(10, 30, 190), "c83343"])
 	for i in 4:
 		blocks.append([Vector3(-94, 5 - i * 22, -140), Vector3(55, 19, 84), "efaf4d"])
+	_blocks(vertices, normals, colours, indices, blocks)
+
+static func _blocks(vertices: PackedVector3Array, normals: PackedVector3Array,
+		colours: PackedColorArray, indices: PackedInt32Array, blocks: Array) -> void:
+	var cube := BoxMesh.new()
+	cube.size = Vector3.ONE
+	var faces := cube.surface_get_arrays(0)
 	for block in blocks:
 		var colour := Color(block[2]).srgb_to_linear()
 		var start := vertices.size()

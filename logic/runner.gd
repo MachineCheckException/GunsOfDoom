@@ -424,6 +424,8 @@ func eye() -> Vector3:
 
 func update_camera() -> void:
 	super.update_camera()
+	if weapon in [Ballistics.BLADE, Ballistics.BOLT]:
+		light.visible = false
 	var offset := ballistics.aim()
 	var fov := rad_to_deg(2.0 * atan(HIP_TAN / magnification())) if aim_blend > 0.0 else HIP_FOV
 	if not is_equal_approx(camera.fov, fov):

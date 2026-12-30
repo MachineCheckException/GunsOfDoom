@@ -1138,7 +1138,7 @@ func discharge() -> void:
 	# Use the actual muzzle transform before the viewmodel recoils. In a match
 	# only the server resolves the destination, including interceptions.
 	var origin := runner.camera.global_position
-	var muzzle: Vector3 = hands.muzzle_position()
+	var muzzle: Vector3 = hands.muzzle_position(runner.ammo())
 	if online:
 		_barrels.append({"at": muzzle, "time": seconds, "weapon": runner.weapon})
 		if _barrels.size() > 5:
