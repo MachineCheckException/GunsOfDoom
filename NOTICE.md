@@ -18,4 +18,6 @@ The [Top Floor rooftops](docs/arenas/roofs.md), including the overhead map, rail
 
 The [After Hours mall](docs/arenas/mall.md) was designed and modelled for this project, including the overhead map, surfaces and both atrium levels.
 
+The [Sector N laboratory](docs/arenas/lab.md), its Blender sources and tactical map are original assets made for this game.
+
 [Godot Engine](https://godotengine.org/license/) is distributed separately. The local macOS development bundle includes a copy of the user's Godot executable. Its credits and third-party notices are generated from the local engine into `Contents/Resources/Licenses`.

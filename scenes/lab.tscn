@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://art/lab/geometry.res" id="1_lab"]
+[ext_resource type="Environment" path="res://art/lab/sky.tres" id="2_indoor"]
+
+[node name="SectorH" type="Node3D"]
+metadata/environment = ExtResource("2_indoor")
+
+[node name="Containment" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_lab")
+cast_shadow = 0
+
+[node name="CeilingFill" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-1.28, -0.56, 0)
+light_color = Color(0.87, 0.96, 1, 1)
+light_energy = 0.64

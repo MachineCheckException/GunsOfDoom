@@ -2,7 +2,7 @@ extends "res://tests/arena_layout.gd"
 ## Keep a genuine Dust body in the shared world during all checks.
 const Frame = preload("res://logic/net_frame.gd")
 var desert := Environment.new()
-var ids := [Layout.TERMINAL, Layout.FACTORY, Layout.ROOFS, Layout.MALL]
+var ids := [Layout.TERMINAL, Layout.FACTORY, Layout.ROOFS, Layout.MALL, Layout.LAB]
 var stage := 0
 
 func _initialize() -> void:

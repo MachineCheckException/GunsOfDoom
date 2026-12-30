@@ -22,6 +22,7 @@ const DATA := {
 	FACTORY: preload("res://logic/arena_factory.gd"),
 	ROOFS: preload("res://logic/arena_roofs.gd"),
 	MALL: preload("res://logic/arena_mall.gd"),
+	LAB: preload("res://logic/arena_lab.gd"),
 }
 const UNITS := 40.0
 const RECENT := 12 * 70
