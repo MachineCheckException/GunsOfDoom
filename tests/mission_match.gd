@@ -36,7 +36,13 @@ func _step(count := 1) -> void:
 func _state() -> Dictionary:
 	var parts := Packet.packets(room.state())
 	_check(parts.size() == 1, "fragmentation")
-	var shown := Packet.state(parts[0], room.host)
+	# A reserved host is still the host, but cannot receive packets.
+	var viewer := room.host
+	for peer in room.members:
+		if peer > 0:
+			viewer = room.members[peer].id
+			break
+	var shown := Packet.state(parts[0], viewer)
 	_check(shown.has("objective") and shown.objective.stage == mode.status.stage, "status missing")
 	_check(shown.players.size() == 2 and shown.objective.marks == mode.status.marks, "roster or marks")
 	if room.phase == Rules.LIVE:
@@ -222,6 +228,7 @@ func _break() -> void:
 	var life := left.life
 	_step(98)
 	var view := _state()
+	_check(view.host == room.host and view.you != room.host, "guest sees reserved leader")
 	_check(view.objective.frozen == 3 and not view.objective.progress and mode._deadline == limit + 98,
 			"missing pause")
 	_hit(right)

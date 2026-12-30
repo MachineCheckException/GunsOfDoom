@@ -38,12 +38,24 @@ func _step(count := 1) -> void:
 		room.tick += 1
 		room.step(DT)
 
+func _viewer(side: int) -> int:
+	# Reserved seats retain authority, but only connected human seats
+	# can decode their copy of an objective update.
+	var fallback := 0
+	for peer in room.members:
+		if peer > 0:
+			var player := room.members[peer]
+			fallback = player.id
+			if Lobby.Wire.side(player.slot) == side:
+				return player.id
+	return fallback
+
 func _state() -> Dictionary:
 	var neutral := room.state()
 	var defender := mode.for_side(1 - mode.attack)
 	_check(mode.separate_views and defender == neutral.objective and mode.for_side(-1) == defender,
 			"neutral or spectator disclosure")
-	var safe := Lobby.state(Lobby.packets(neutral)[0], room.host)
+	var safe := Lobby.state(Lobby.packets(neutral)[0], _viewer(1 - mode.attack))
 	_check(safe.has("objective") and safe.objective.carrier == -1, "hidden carrier")
 	if mode.status.stage < Phase.ARMED:
 		_check(safe.objective.marks.size() == 2 and safe.objective.stage != Phase.PLANT
@@ -55,7 +67,7 @@ func _state() -> Dictionary:
 	allied.objective = mode.for_side(mode.attack)
 	var parts := Lobby.packets(allied)
 	_check(parts.size() == 1, "fragmented lobby")
-	var state := Lobby.state(parts[0], room.host)
+	var state := Lobby.state(parts[0], _viewer(mode.attack))
 	_check(state.has("objective") and state.objective.stage == mode.status.stage, "missing objective")
 	_check(state.objective.marks == mode.status.marks and state.objective.out == mode.status.out,
 			"marks or eliminated mask")
