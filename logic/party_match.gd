@@ -517,10 +517,7 @@ func step(delta: float) -> void:
 	if phase == Rules.RESULTS and series.voting():
 		var chosen := series.step(tick)
 		if chosen >= 0 and chosen in Rules.poll_arenas(rules):
-			if chosen:
-				rules.arena = chosen
-			else:
-				rules.erase("arena")
+			Rules.set_arena(rules, chosen)
 		if chosen >= -1:
 			changed.emit()
 		return

@@ -721,6 +721,8 @@ func _settings() -> void:
 
 func _summary(rules: Dictionary) -> String:
 	var id := Rules.scenario(rules)
+	if not Rules.objective_arenas(id).is_empty():
+		return Rules.arena_title(Rules.arena(rules)) + " · " + Rules.summary(id).get_slice(" · ", 1)
 	if id:
 		return Rules.summary(id)
 	return Rules.arena_title(Rules.arena(rules)) + " · " + Options.arsenal_label(rules)

@@ -239,11 +239,56 @@ func _ballot() -> void:
 	_reject(101, "poll")
 	_check(Rules.poll_arenas(large) == [0], "small arenas offered for sixty seats")
 
+func _objectives() -> void:
+	for id in [Rules.FLAGS, Rules.POINT, Rules.MOVING]:
+		var options := Rules.objective_arenas(id)
+		for count in Rules.squad_sizes(id):
+			var base := Rules.preset(id)
+			base.size = count
+			var allowed := Rules.poll_arenas(base)
+			_check(allowed.size() >= 3 and Rules.arena(base) in allowed, "enough legal maps")
+			for arena in Rules.Options.ARENAS.size():
+				var trial := base.duplicate()
+				Rules.set_arena(trial, arena)
+				var legal: bool = arena in options and 2 * count <= Rules.arena_capacity(arena)
+				_check(Rules.valid(trial) == legal and (arena in allowed) == legal, "filter by mode and team size")
+				if not legal:
+					continue
+				_check(Rules.arena(trial) == arena, "selected map including Full")
+				var command := Message.action("config", trial, room.state())
+				_check(Message.request(command, room.round_id, room.phase).get("args") == trial, "map card request")
+				if trial.has("arena"):
+					_check(Message.request(command.slice(0, -1), room.round_id, room.phase).is_empty(), "short map request")
+					command[-1] = 255
+					_check(Message.request(command, room.round_id, room.phase).is_empty(), "unknown map id")
+		_setup(0)
+		_ok(101, "config", Rules.preset(id))
+		_start()
+		var old := Rules.arena(room.rules)
+		room.variant.finish(0, "Пример")
+		_step()
+		_check(room.phase == Rules.RESULTS, "results")
+		_ok(101, "poll")
+		var choices: Array = room.state().poll.arenas
+		_check(choices.size() == 3 and choices[0] == old, "keep and two other maps")
+		var next_map: int = choices[1]
+		_ok(102, "vote", {"arena": next_map})
+		_step(15 * int(Wire.HZ))
+		var state := room.state()
+		var packets := Message.packets(state)
+		var ballot := Message.state(packets[0], room.host)
+		_check(not ballot.has("poll") and ballot.rules == room.rules and Rules.arena(room.rules) == next_map, "published change")
+		_start()
+		_check(room.layout.arena == next_map and Rules.scenario(room.rules) == id, "rematch on voted map")
+		var received := Message.state(Message.packets(room.state())[0], room.host)
+		_check(received.rules == room.rules and not received.objective.marks.is_empty(), "live objective aligns with map")
+
 func _run() -> void:
 	_teams()
 	_rotation()
 	_solo()
 	_ballot()
+	_objectives()
 	for peer in room.members.keys():
 		room.depart(peer)
 	if not failures:

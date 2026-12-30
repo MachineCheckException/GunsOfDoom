@@ -6,6 +6,7 @@ const Frame = preload("res://logic/net_frame.gd")
 const Rules = preload("res://logic/party_rules.gd")
 enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, REQUESTS, HOLD }
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED, DENIED }
+const MAP_CARD := 253
 const PROOF_BYTES := 16
 const VERSION := 13
 const Extras = preload("res://logic/room_extras.gd")
@@ -73,7 +74,11 @@ static func _put_rules(data: PackedByteArray, at: int, r: Dictionary) -> void:
 	data[at + 4] = r.limit
 	data[at + 5] = Rules.CASH.find(r.cash)
 	data[at + 6] = Rules.scenario(r)
-	if not data[at + 6] and r.size() > 6:
+	if data[at + 6] and r.has("arena"):
+		data[at + 6] = MAP_CARD
+		data.append(Rules.scenario(r))
+		data.append(r.arena)
+	elif not data[at + 6] and r.size() > 6:
 		data[at + 6] = Rules.Options.CUSTOM
 		Rules.Options.append(data, r)
 
@@ -82,7 +87,13 @@ static func _rules(data: PackedByteArray, at: int, extension: int) -> Dictionary
 		return {}
 	var r := {"mode": data[at], "size": data[at + 1], "bots": bool(data[at + 2]),
 			"minutes": data[at + 3], "limit": data[at + 4], "cash": Rules.CASH[data[at + 5]]}
-	if data[at + 6] == Rules.Options.CUSTOM:
+	if data[at + 6] == MAP_CARD:
+		if extension + 2 > data.size():
+			return {}
+		r.scenario = data[extension]
+		r.arena = data[extension + 1]
+		extension += 2
+	elif data[at + 6] == Rules.Options.CUSTOM:
 		extension = Rules.Options.read(data, extension, r)
 		if extension < 0:
 			return {}

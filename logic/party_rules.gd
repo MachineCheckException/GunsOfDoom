@@ -128,7 +128,21 @@ static func scenario(r: Dictionary) -> int:
 	return r.get("scenario", CLASSIC)
 
 static func arena(r: Dictionary) -> int:
-	return CARDS.get(scenario(r), {}).get("arena", r.get("arena", 0))
+	return r.get("arena", CARDS.get(scenario(r), {}).get("arena", 0))
+
+static func set_arena(r: Dictionary, id: int) -> void:
+	if id == CARDS.get(scenario(r), {}).get("arena", 0):
+		r.erase("arena")
+	else:
+		r.arena = id
+
+static func objective_arenas(id: int) -> Array:
+	# All three positions on moving maps are separated from both bases.
+	match id:
+		FLAGS: return [0, 6, 8, 9]
+		POINT: return [4, 5, 6, 8, 9]
+		MOVING: return [6, 8, 9]
+	return []
 
 static func arena_title(id: int) -> String:
 	return Options.ARENAS[id] if id >= 0 and id < Options.ARENAS.size() else ""
@@ -138,11 +152,11 @@ static func arena_capacity(id: int) -> int:
 
 static func poll_arenas(rules: Dictionary) -> Array[int]:
 	var result: Array[int] = []
-	if "poll" not in OPTIONS or scenario(rules):
+	if "poll" not in OPTIONS or (scenario(rules) and objective_arenas(scenario(rules)).is_empty()):
 		return result
 	var trial := rules.duplicate()
 	for id in Options.ARENAS.size():
-		trial.arena = id
+		set_arena(trial, id)
 		if valid(trial):
 			result.append(id)
 	return result
@@ -243,12 +257,16 @@ static func sizes(mode: int) -> Array:
 
 static func valid(r: Dictionary) -> bool:
 	if r.has("scenario"):
-		if not (r.scenario is int) or not CARDS.has(r.scenario) or r.size() != 7:
+		if not (r.scenario is int) or not CARDS.has(r.scenario) or r.size() != 7 + int(r.has("arena")):
 			return false
 		for key: String in ["mode", "size", "minutes", "limit", "cash"]:
 			if not (r.get(key) is int):
 				return false
 		var expected := preset(r.scenario)
+		if r.has("arena"):
+			if not r.arena is int or r.arena not in objective_arenas(r.scenario) or r.arena == arena(expected):
+				return false
+			expected.arena = r.arena
 		if r.size in squad_sizes(r.scenario):
 			expected.size = r.size
 			if capacity(expected) > arena_capacity(arena(expected)):
