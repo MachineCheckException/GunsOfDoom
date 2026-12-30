@@ -154,6 +154,7 @@ run_check --headless --fixed-fps 70 --script res://tests/arena_recovery.gd -- --
 run_check --headless --fixed-fps 70 --script res://tests/arena_churn.gd -- --touch
 run_check --headless --fixed-fps 70 --script res://tests/arena_recovery.gd -- --touch --high
 run_check --headless --fixed-fps 70 --script res://tests/arena_churn.gd -- --touch --high
+run_check --headless --fixed-fps 70 --script res://tests/arena_load.gd -- --touch --tier low --seconds 20
 for tier in low high; do
     for delay in 0 2 6; do
         run_check --headless --fixed-fps 70 --script res://tests/arena_response.gd -- --touch --tier "$tier" --delay "$delay"
