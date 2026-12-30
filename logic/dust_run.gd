@@ -45,6 +45,7 @@ var range_session := RangeSession.new()
 var _equip_on_sync := 0
 var ground_view := preload("res://logic/ground_view.gd").new()
 var assist := preload("res://logic/trigger_assist.gd").new()
+var callouts := preload("res://logic/team_signals.gd").new()
 var highlights := preload("res://logic/highlights.gd").new()
 var spectator := preload("res://logic/spectator.gd").new()
 var action := preload("res://logic/context_action.gd").new()
@@ -147,6 +148,8 @@ func _ready() -> void:
 	$Interface.add_child(spectator)
 	$Interface.add_child(highlights)
 	highlights.bind(self)
+	$Interface.add_child(callouts)
+	callouts.bind(self)
 	action.use.connect(_use_context)
 	arena.trade_received.connect(trade_hint.receive)
 	arena.name = "Arena"
@@ -303,6 +306,7 @@ func change_mode(next: Mode) -> void:
 		rival.set_process(next == Mode.PLAY)
 	spectator.sync(self, _eliminated())
 	highlights.sync()
+	callouts.sync()
 
 func reset(next := Mode.PLAY) -> void:
 	# Restart belongs to solo only. A pause-menu key cannot heal a client.
@@ -804,6 +808,7 @@ func _room_updated(state: Dictionary) -> void:
 	if not friends:
 		return
 	recovery.clear()
+	callouts.sync()
 	if state.phase == PartyRules.LIVE:
 		race_step = PartyRules.race_step(state.rules)
 		if race_step:
@@ -1068,6 +1073,7 @@ func _clear_round() -> void:
 	_stop_range()
 	trade_hint.clear()
 	highlights.reset()
+	callouts.reset()
 	review.reset()
 	spectator.stop()
 	action.dismiss(true)

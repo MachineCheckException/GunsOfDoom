@@ -778,6 +778,7 @@ func _map(p: Player) -> void:
 	elif not session.online:
 		var start := _project(session.spawn.position)
 		diamond(roundi(start.x), roundi(start.y), 4, CHALK)
+	session.callouts.draw_map(self)
 	var pos := _project(p.position)
 	var look := Vector2.from_angle(p.yaw)
 	var side := look.orthogonal()
@@ -810,4 +811,4 @@ func _map(p: Player) -> void:
 	caption(42, 141, "Вы", 11)
 	var live := session.online and not session.bot_mode
 	caption(464, 21, "Бой продолжается" if live else "Пауза", 11, ORANGE if live else LIGHT, RIGHT)
-	caption(464, 253, "Коснитесь экрана, чтобы закрыть" if session.mobile else "Tab   Закрыть карту", 11, LIGHT, RIGHT)
+	caption(464, 253, "Коснитесь экрана, чтобы закрыть" if session.mobile else ("G   Закрыть карту" if session.friends else "Tab   Закрыть карту"), 11, LIGHT, RIGHT)
