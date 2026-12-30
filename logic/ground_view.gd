@@ -6,11 +6,12 @@ const Rig = preload("res://logic/view_weapon.gd")
 const Action = preload("res://logic/context_action.gd")
 var items := {}
 var props: Dictionary[int, Node3D] = {}
-var _material := StandardMaterial3D.new()
+var _material := ShaderMaterial.new()
 
 func _init() -> void:
-	_material.vertex_color_use_as_albedo = true
-	_material.roughness = 0.76
+	# Full has baked light only. Use the same world-space fill as a rifle
+	# in a remote actor's hands, including the original vertex colours.
+	_material.shader = preload("res://shaders/operator.gdshader")
 
 func clear() -> void:
 	for node: Node3D in props.values():

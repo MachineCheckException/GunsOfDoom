@@ -48,6 +48,17 @@ func _run() -> void:
 	var item: Dictionary = g.items.values()[0]
 	var packet := g.packet(0)
 	var parsed := FloorGear.unpack(packet)
+	var props := preload("res://logic/ground_view.gd").new()
+	root.add_child(props)
+	props.refresh(parsed.items)
+	var gun: Node3D = props.props[item.id]
+	var parts := gun.find_children("*", "MeshInstance3D", true, false)
+	check(not parts.is_empty(), "visible pickup")
+	for part: MeshInstance3D in parts:
+		var paint := part.material_override as ShaderMaterial
+		check(paint and paint.shader == preload("res://shaders/operator.gdshader"), "unlit map pickup colours")
+	props.clear()
+	check(props.props.is_empty(), "remove pickup model")
 	check(item.weapon == 3 and item.rounds == 8 and parsed.items[item.id].rounds == 8, "one primary with exact ammunition")
 	check(g.place(Guns.BLADE, 1, Vector3.ZERO, 0) == 0 and not g.place(Guns.PISTOL, 7, Vector3.ZERO, 0), "no sidearms")
 	for i in range(6, packet.size()):
