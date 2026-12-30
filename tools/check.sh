@@ -37,6 +37,7 @@ run_check --headless --fixed-fps 70 --script res://tests/menu.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/settings.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/settings.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/graphics.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/low_operator.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/graphics.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_editor.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_priority.gd -- --touch --mute

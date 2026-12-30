@@ -3,6 +3,7 @@ extends Node3D
 ## the server. RemoteMotion handles the three-tick interpolation delay.
 const Flash = preload("res://logic/muzzle.gd")
 const Distant = preload("res://logic/operator_lod.gd")
+const LowOperator = preload("res://logic/low_operator.gd")
 const Grip = Distant.Grip
 const RemoteMotion = preload("res://logic/remote_motion.gd")
 const Equipment = preload("res://logic/view_weapon.gd")
@@ -39,6 +40,7 @@ class Leg:
 	var lower_dir: Vector3
 	var upper_length: float
 	var lower_length: float
+	var articulated := false
 
 	func _init(unit: Node3D, s: float) -> void:
 		side = s
@@ -64,7 +66,7 @@ class Leg:
 		var bottom := Basis(Quaternion(lower_dir, (forward*d - knee).normalized()))
 		thigh.basis = top
 		shin.basis = top.transposed() * bottom
-		if boot.mesh:
+		if articulated:
 			boot.basis = bottom.transposed() * Basis(Vector3.UP, -side * 0.09) * Basis(Vector3.RIGHT, toe)
 
 var slot := -1
@@ -125,6 +127,9 @@ var _shadow_age := 1.0
 var _distance := 0.0
 var _optical_scale := 1.0
 var _compact := false
+var _pose_rig: Array[Transform3D] = []
+var _held: MeshInstance3D
+var _low := false
 var _in_view := true
 var _pose_age := 0.0
 var _pose_offset := 0.0
@@ -176,9 +181,9 @@ func _skin(node: Node3D, material: ShaderMaterial) -> void:
 		mesh.material_override = material
 		# Keep visors legible after weapon and body details are sub-pixel.
 		if team >= 0:
-			mesh.lod_bias = 0.25 if material == _paint else 0.15
+			mesh.lod_bias = LowOperator.ARMOUR_BIAS if material == _paint else 0.15
 			if mesh.name.ends_with("_Head") or mesh.name in [&"DartBolt", &"RivetFrame"]:
-				mesh.lod_bias = 0.53
+				mesh.lod_bias = LowOperator.VISOR_BIAS
 
 func _update_detail(force := false) -> bool:
 	var camera := get_viewport().get_camera_3d()
@@ -198,11 +203,12 @@ func _update_detail(force := false) -> bool:
 	# both rigs on every step. Each player owns exactly one at a time.
 	var far: bool = _distance >= (FULL_AT[quality] if _compact and not _quality_changed else COMPACT_AT[quality])
 	_quality_changed = false
-	if not force and far == _compact:
+	var packed := quality == Options.Quality.LOW
+	if not force and far == _compact and packed == _low:
 		return false
 	var suit := 1 - team if team >= 0 else slot % 2
 	var prefab := Distant.rig(ACTORS[suit], GUNS) if far else null
-	if not force and not prefab and not _compact:
+	if not force and not prefab and not _compact and packed == _low:
 		return false
 	_equip(suit, prefab)
 	return true
@@ -216,8 +222,16 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 	# Ember's split goggles for red, Tide's broad visor for yellow.
 	_blade_rig = null
 	_compact = prefab != null
-	_unit = (prefab if _compact else ACTORS[suit]).instantiate()
+	_low = quality == Options.Quality.LOW
+	var source: PackedScene = prefab if _compact else ACTORS[suit]
+	var mobile := LowOperator.rig(source) if _low else null
+	_unit = (mobile if mobile else source).instantiate()
 	_unit.name = "Tide" if suit == 0 else "Ember"
+	_paint.shader = LowOperator.PAINT if mobile else ARMOUR
+	_pose_rig.resize(LowOperator.JOINT_COUNT if mobile else 0)
+	if mobile:
+		_pose_rig[5] = Transform3D.IDENTITY
+	_last_wound = -1.0
 	_paint.set_shader_parameter("team", team)
 	_skin(_unit, _paint)
 	add_child(_unit)
@@ -230,18 +244,21 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 	_head = _unit.find_child("*_Head", true, false)
 	_arm = _unit.find_child("*_Aim", true, false)
 	_rack = _unit.find_child("*_Rack", true, false)
+	_held = _rack.get_node(^"Held") if mobile and _compact else null
 	_rifle_arms = _arm.mesh
 	_loader = Distant.rivet_arms(_rifle_arms) if not _compact else null
 	_rack_home = _rack.position
 	for leg_side in [-1.0, 1.0]:
-		_legs.append(Leg.new(_unit, leg_side))
+		var leg := Leg.new(_unit, leg_side)
+		leg.articulated = not _compact
+		_legs.append(leg)
 	_magazine = null
 	_bolt = null
 	_pulse_frame = null
 	_pulse_original = null
 	_guns.resize(GUNS.size())
 	_pump = null
-	if _compact:
+	if _compact and not _held:
 		for i in GUNS.size():
 			_guns[i] = _rack.get_node("Weapon%d" % (i + 1))
 	_flash = MeshInstance3D.new()
@@ -281,7 +298,11 @@ func _show_weapon(id: int, reset := true) -> void:
 		_cut.clear()
 	_rack.basis = Basis.IDENTITY
 	var index := weapon - 1
-	if not _guns[index]:
+	if _held:
+		_guns.fill(null)
+		_guns[index] = _held
+		_held.mesh = _held.get_meta(&"weapons")[index]
+	elif not _guns[index]:
 		_mount(index)
 	var pistol := id == Ballistics.PISTOL or Motion.pistol_grip(id)
 	_rack.position = _rack_home + (Distant.PISTOL_OFFSET if pistol else Vector3.ZERO)
@@ -655,6 +676,8 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 			boot.y = maxf(boot.y, _dynamics.floor_height + 0.102 - hips.y)
 			landing = _hips.basis.transposed() * boot
 		leg.solve(landing, -swing*0.42 - 0.2*_air)
+	if not _pose_rig.is_empty():
+		_upload_pose()
 	if _last_wound != _wound:
 		_last_wound = _wound
 		_paint.set_shader_parameter("impact", _wound)
@@ -662,6 +685,20 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	_show_flash(0.0 if soft_flash else smoothstep(0.63, 1.0, _shot) * Motion.flash(weapon))
 	if not _compact:
 		_action(reload)
+
+func _upload_pose() -> void:
+	# Joint order in LowOperator._assemble. Slot 5 is the pelvis itself
+	# (identity). Unused entries are ignored by the compact rig.
+	_pose_rig[0] = _spine.transform
+	_pose_rig[1] = _legs[0].thigh.transform
+	_pose_rig[2] = _pose_rig[1] * _legs[0].shin.transform
+	_pose_rig[3] = _legs[1].thigh.transform
+	_pose_rig[4] = _pose_rig[3] * _legs[1].shin.transform
+	if not _compact:
+		_pose_rig[6] = _pose_rig[0] * _head.transform
+		_pose_rig[7] = _pose_rig[2] * _legs[0].boot.transform
+		_pose_rig[8] = _pose_rig[4] * _legs[1].boot.transform
+	_paint.set_shader_parameter(&"joints", _pose_rig)
 
 func _show_flash(flash: float) -> void:
 	if _last_flash != flash:
