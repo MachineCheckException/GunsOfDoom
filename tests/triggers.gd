@@ -159,11 +159,33 @@ func _double() -> void:
 		step(false)
 	check(not body.reload_ticks and body.ammo() == 2, "2.1 s reload")
 
+func _fang() -> void:
+	arm(Guns.FANG)
+	check(Guns.price(Guns.FANG) == 275 and f.body.ammo() == 12, "FANG rifle")
+	check(Guns.slot(Guns.FANG) == Guns.Slot.PRIMARY and Guns.supports_aim(Guns.FANG), "rifle slot")
+	check(Guns.damage(Guns.FANG, 25.0) == 36 and Guns.damage(Guns.FANG, 60.0) < 30, "medium range")
+	for i in 36:
+		step(true)
+	check(shots.size() == 1 and f.body.ammo() == 11, "FANG needs a new tap")
+	for i in 11:
+		step(false)
+		step(true)
+		check(shots.size() == i + 2 and f.body.ammo() == 10 - i, "FANG tap %d" % i)
+		for wait in 16:
+			step(true)
+	check(shots.size() == 12, "12 pressed shots at 18-tick intervals")
+	for i in 160:
+		step(false, i == 2)
+	check(f.body.ammo() == 12 and not f.body.reload_ticks, "FANG fresh magazine")
+	check(Guns.damage(Guns.FANG, 30) * 3 >= 100 and Guns.cooldown_ticks(Guns.FANG) * 2 < 4 * Guns.PULSE_COOLDOWN, "perfect taps win torso duel")
+	check(Guns.cooldown_ticks(Guns.FANG) * 3 > 4 * Guns.PULSE_COOLDOWN, "one miss loses torso duel")
+
 func _run() -> void:
 	f = room._create_fighter(1)
 	_judge()
 	_trident()
 	_double()
+	_fang()
 	if not failed:
 		print("PASS: weapon trigger state, release, loss, cooldown, damage bands and slot ownership")
 	quit(int(failed))
