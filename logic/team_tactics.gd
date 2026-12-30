@@ -403,14 +403,14 @@ func charge_actor(team: int) -> int:
 	return -1
 
 func charge(team: int, attacking: bool, site := Vector3.INF, carrier := -1,
-		dropped := Vector3.INF, planted := false) -> int:
+		dropped := Vector3.INF, planted := false, swapped := false) -> int:
 	_operators.erase(team)
 	var squad := _squad(team)
 	if squad.is_empty() or (planted and not site.is_finite()):
 		return 0
 	var target: Vector3 = site if site.is_finite() else _goals.a
 	var other: Vector3 = _goals.b if target.distance_squared_to(_goals.a) < 4.0 else _goals.a
-	var enemy := _base(1 - team)
+	var enemy := _base(team if swapped else 1 - team)
 	var count := 0
 	var worker: Match.Fighter
 	var pickup := false
@@ -432,7 +432,10 @@ func charge(team: int, attacking: bool, site := Vector3.INF, carrier := -1,
 		var escort := _closest(squad, worker.body.position, DUTY)
 		if escort:
 			squad.erase(escort)
-			count += int(_tell(escort, worker.body.position, &"escort", DUTY, target))
+			# Face the enemy approach when the carrier reaches the site.
+			# Looking at the planter would leave the entrance unguarded.
+			var watch := enemy if worker.body.position.distance_squared_to(target) < 49.0 else target
+			count += int(_tell(escort, worker.body.position, &"escort", DUTY, watch))
 	for i in squad.size():
 		var f := squad[i]
 		var guard := target

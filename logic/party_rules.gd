@@ -48,6 +48,9 @@ const POINT := 26
 const MOVING := 27
 const FLAGS := 28
 const PAYLOAD := 29
+const CHARGE_ONE := 30
+const CHARGE := 31
+const CHARGE_FIVE := 32
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -108,7 +111,9 @@ const CARDS := {
 	FLAGS: {"title": "Захват флага", "summary": "3–5 в команде · три доставки", "arena": 9,
 		"mode": TEAMS, "size": 4, "bots": true, "minutes": 8, "limit": 3, "cash": 400, "single_primary": true},
 	PAYLOAD: {"title": "Сопровождение", "summary": "3×3 · три рубежа, две попытки", "arena": 5,
-		"mode": TEAMS, "size": 3, "bots": true, "minutes": 3, "limit": 0, "weapon": 1}
+		"mode": TEAMS, "size": 3, "bots": true, "minutes": 3, "limit": 0, "weapon": 1},
+	CHARGE_ONE: {"title": "Заряд на A", "summary": "2×2 · до четырёх побед", "arena": 5,
+		"mode": TEAMS, "size": 2, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true}
 }
 
 static func presets() -> Array[int]:
@@ -255,6 +260,17 @@ static func valid(r: Dictionary) -> bool:
 	return r.mode in [TEAMS, FFA] and r.size in sizes(r.mode) and (r.mode == TEAMS or not r.bots) \
 			and r.minutes in MINUTES and r.limit in LIMITS and (r.minutes + r.limit > 0) and r.cash in CASH \
 			and Options.valid(r, OPTIONS, capacity(r))
+
+static func charge(r: Dictionary) -> bool:
+	return scenario(r) in [CHARGE_ONE, CHARGE, CHARGE_FIVE]
+
+static func attack(state: Dictionary) -> int:
+	# Sides switch after the third round. A result screen still refers
+	# to the round that has just been decided.
+	var rounds: int = state.red + state.yellow
+	if state.get("objective", {}).get("stage") == 5:
+		rounds -= 1
+	return int(rounds >= 3)
 
 static func co_op(r: Dictionary) -> bool:
 	return scenario(r) == SURVIVAL
