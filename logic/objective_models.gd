@@ -7,6 +7,8 @@ const FLAGS := [preload("res://art/objectives/flag_red.glb"), preload("res://art
 const CLOTH = preload("res://shaders/pennant.gdshader")
 const CARGO = preload("res://art/objectives/cargo.glb")
 const CAPSULE = preload("res://art/objectives/capsule.glb")
+const Zone = preload("res://logic/royale_zone.gd")
+const BOUNDARY = preload("res://shaders/royale_wall.gdshader")
 const DROPPED := Color("71ffdd")
 const ACTIVE := Color("ffac3a")
 const REMOVING := Color("77dfff")
@@ -30,6 +32,8 @@ var _stage := 0
 var _arena := -1
 var _capsule: Node3D
 var _lamps: StandardMaterial3D
+var _ring: MeshInstance3D
+var _zone := Zone.new()
 
 func _init() -> void:
 	_ray.hit_from_inside = true
@@ -51,6 +55,7 @@ func clear() -> void:
 	_stage = 0
 	_arena = -1
 	_capsule = null
+	_ring = null
 	_lamps = null
 	_mode = -1
 
@@ -68,6 +73,23 @@ func _prepare(scenario: int) -> void:
 	if _mode != -1:
 		clear()
 	_mode = scenario
+	if scenario == Rules.ROYALE:
+		var cylinder := CylinderMesh.new()
+		cylinder.cap_top = false
+		cylinder.cap_bottom = false
+		cylinder.height = 24.0
+		cylinder.top_radius = 1.0
+		cylinder.bottom_radius = 1.0
+		cylinder.radial_segments = 128
+		cylinder.rings = 0
+		var glow := ShaderMaterial.new()
+		glow.shader = BOUNDARY
+		cylinder.material = glow
+		_ring = MeshInstance3D.new()
+		_ring.mesh = cylinder
+		_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_ring)
+		return
 	if scenario == Rules.PAYLOAD:
 		_cargo = _instance(CARGO)
 		_axles.append(_cargo.find_child("FrontAxle", true, false))
@@ -206,7 +228,7 @@ func sync(run) -> void:
 	var rules: Dictionary = state.get("rules", {})
 	var scenario := Rules.scenario(rules)
 	var charge := Rules.charge(rules)
-	if state.get("phase") != Rules.LIVE or (not charge and scenario not in [Rules.FLAGS, Rules.PAYLOAD]):
+	if state.get("phase") != Rules.LIVE or (not charge and scenario not in [Rules.FLAGS, Rules.PAYLOAD, Rules.ROYALE]):
 		if _mode != -1:
 			clear()
 		return
@@ -222,6 +244,15 @@ func sync(run) -> void:
 		if not p.is_finite() or p.length_squared() > 250.0 * 250.0:
 			hide()
 			return
+	if scenario == Rules.ROYALE:
+		if not _zone.sample(objective, run.arena._server_tick) or _zone.radius < 0.05:
+			hide()
+			return
+		_prepare(scenario)
+		_ring.position = Vector3(_zone.center.x, 0, _zone.center.z)
+		_ring.scale = Vector3(_zone.radius, 1, _zone.radius)
+		show()
+		return
 	var camera: Camera3D = run.spectator.camera if run.spectator.active else run.runner.camera
 	if not camera or not camera.is_inside_tree():
 		hide()

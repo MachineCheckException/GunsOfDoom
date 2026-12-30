@@ -86,6 +86,7 @@ run_check --headless --fixed-fps 70 --script res://tests/arena_decks.gd
 run_check --headless --fixed-fps 70 --script res://tests/story_world.gd
 run_check --headless --fixed-fps 70 --script res://tests/royale_zone.gd
 run_check --headless --fixed-fps 70 --script res://tests/royale_match.gd
+run_check --headless --fixed-fps 70 --script res://tests/royale_wall.gd
 run_check --headless --fixed-fps 70 --script res://tests/royale_battle.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_isolation.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_isolation.gd -- --topology world
