@@ -27,4 +27,5 @@ static func available(rules: Dictionary, practice := false) -> Array[int]:
 				list.append(Gear.MINE)
 		list.append(Gear.FIRE)
 		list.append(Gear.KNIFE)
+		list.append(Gear.MEDKIT)
 	return list

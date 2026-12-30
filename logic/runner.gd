@@ -30,6 +30,7 @@ var reload_ticks := 0
 var spin := 0
 var trigger_locked := false
 var salvo := 0
+var medkit_until := 0
 const SWAP_TICKS := 14
 const HIP_FOV := 65.0
 const HIP_TAN := 0.6370702608074932 # tan(65 degrees / 2)
@@ -100,6 +101,7 @@ func world_mask(mask: int) -> void:
 	_standing_test.collision_mask = mask
 
 func reset(spawn: Vector3) -> void:
+	medkit_until = 0
 	var equipped := weapon if has_weapon(weapon) else Ballistics.PISTOL
 	ballistics.reset()
 	clear_aim()
@@ -131,6 +133,7 @@ func reset_inventory(free_roam := false) -> void:
 		ballistics.profile = weapon
 
 func lose_loadout() -> void:
+	medkit_until = 0
 	movement_scale = 1.0
 	previous = 0
 	single_primary = false
@@ -286,6 +289,7 @@ func purchase(which: int, free := false) -> bool:
 func take_hit(damage: int) -> int:
 	if hp <= 0 or damage <= 0:
 		return 0
+	medkit_until = 0
 	var blocked := mini(armor, damage)
 	var injury := mini(hp, damage - blocked)
 	armor -= blocked
@@ -299,7 +303,7 @@ func wants_shot(held: bool) -> bool:
 	return (salvo > 0 or (held and (not trigger_locked or not Ballistics.needs_release(weapon)))) and can_fire()
 
 func can_fire() -> bool:
-	return not mantle.remaining and hp > 0 and cooldown == 0 and reload_ticks == 0 and ammo() > 0
+	return not medkit_until and not mantle.remaining and hp > 0 and cooldown == 0 and reload_ticks == 0 and ammo() > 0
 
 func previous_weapon() -> int:
 	if previous != weapon and has_weapon(previous):

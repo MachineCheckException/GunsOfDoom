@@ -353,6 +353,7 @@ func reset(next := Mode.PLAY) -> void:
 	defeat_detail = ""
 	_shot_weapon.fill(0)
 	if range_session.active and next == Mode.PLAY:
+		equipment.reset_treatment()
 		range_session.restart()
 		_refresh_camera()
 		change_mode(next)
@@ -1572,7 +1573,7 @@ func step(cmd: Command, delta: float) -> void:
 		cmd.aim = false
 		cmd.reload = false
 		cmd.switch_to = 0
-	if equipment.slot.preparing():
+	if equipment.blocks_trigger():
 		cmd.shoot = false
 	var pressed := cmd.shoot
 	if friends and PartyRules.infection(arena.room_state.get("rules", {})) and arena.room_state.get("objective", {}).get("frozen", 0):

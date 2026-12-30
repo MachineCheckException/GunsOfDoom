@@ -478,6 +478,8 @@ func _objective_notice(state: Dictionary, note: String) -> String:
 func _status_lines() -> PackedStringArray:
 	var alive := session.runner.hp > 0
 	var note := _notice if alive else ""
+	if alive and session.runner.medkit_until:
+		note = "Лечение · без стрельбы"
 	var reward := ""
 	if _income.y > 0 and (alive or _income.x == Ballistics.Income.ASSIST):
 		var label := "Убийство"
@@ -564,6 +566,10 @@ func _match_status() -> void:
 			_announce(49, lines[0], DANGER if _zone_clock.z > 0 else CHALK)
 		if not lines[1].is_empty():
 			_announce(49 if lines[0].is_empty() else 69, lines[1], ORANGE)
+	elif session.range_session.active:
+		# Clear the practice toolbar and omit the free-roam lobby shortcut.
+		if session.note_time > 0:
+			_announce(55, session.note, ORANGE)
 	elif session.note_time > 0:
 		_announce(42, session.note, ORANGE)
 		if session.note_time > 110:

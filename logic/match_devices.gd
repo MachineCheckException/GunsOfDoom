@@ -8,6 +8,8 @@ const Packet = preload("res://logic/device_wire.gd")
 const Net = Packet.Net
 const Rules = Catalog.Rules
 const Runner = Net.Runner
+const Medkit = preload("res://logic/medkit.gd")
+var _healing := {}
 var room
 var flight := Gear.new()
 const Field = preload("res://logic/room_field.gd")
@@ -58,6 +60,8 @@ func clear() -> void:
 	reset_round()
 
 func reset_round() -> void:
+	for slot: int in _healing.keys():
+		_forget_medkit(slot)
 	flight.reset()
 	flight.friendly_fire = room.friendly_fire
 	if field:
@@ -148,8 +152,31 @@ func step() -> void:
 		field.step(boxes,teams)
 	if flight.active():
 		flight.step(room._space, room._shot_ray.collision_mask, boxes, teams)
+	if not _healing.is_empty():
+		_advance_medkits()
+
+func _forget_medkit(slot: int) -> void:
+	if not _healing.has(slot):
+		return
+	var body = _healing[slot].body
+	if is_instance_valid(body):
+		body.medkit_until = 0
+	_healing.erase(slot)
+
+func _advance_medkits() -> void:
+	# Resolve direct hits, flames, mines and explosions before granting HP
+	# on the final tick. Iterate only the players currently treating a wound.
+	for slot: int in _healing.keys():
+		var f = _healing[slot]
+		if f.eliminated or (room.variant and room.variant.frozen(f)):
+			f.body.medkit_until = 0
+		var result := Medkit.advance(f.body, room.tick)
+		if result != Packet.HEALING:
+			_healing.erase(slot)
+			_report(f, result)
 
 func start(f) -> void:
+	_forget_medkit(f.slot)
 	flight.clear_flash(f.slot)
 	if field:
 		f.body.world_mask(room._shot_ray.collision_mask)
@@ -159,6 +186,7 @@ func start(f) -> void:
 	_next.erase(f.slot)
 
 func forget(f) -> void:
+	_forget_medkit(f.slot)
 	flight.forget(f.slot)
 	if field:
 		field.forget(f.slot)
@@ -186,6 +214,9 @@ func sync() -> void:
 
 func _report(f, reason: int, duration := 0) -> void:
 	if f.id > 0:
+		if f.body.medkit_until and reason in [Packet.CURRENT, Packet.HEALING]:
+			reason = Packet.HEALING
+			duration = clampi(f.body.medkit_until - room.tick, 1, Medkit.TICKS)
 		var s: Dictionary = slots[f.slot]
 		room.device_packet.emit(f.id, Packet.inventory(f.life, s.serial, s.kind, reason, duration))
 
@@ -214,6 +245,12 @@ func _use(f, kind: int) -> bool:
 	if slots[f.slot].kind != kind or room.tick < _next.get(f.slot, 0) or body.mantle.remaining \
 			or body.reload_ticks or body.salvo or body.swap > 0 or body.cooldown > 0:
 		return false
+	if kind == Gear.MEDKIT:
+		if not Medkit.begin(body, room.tick):
+			return false
+		_healing[f.slot] = f
+		_set_slot(f, 0, Packet.HEALING)
+		return true
 	body.update_camera()
 	var dir: Vector3 = -body.camera.global_basis.z
 	if kind in [Gear.BARRIER, Gear.MINE]:
@@ -242,7 +279,7 @@ func accept(f, data: PackedByteArray) -> bool:
 	var req := Packet.action(data, f.life)
 	if req.is_empty():
 		return false
-	if req.kind in choices and slots[f.slot].serial == req.serial:
+	if not _healing.has(f.slot) and req.kind in choices and slots[f.slot].serial == req.serial:
 		if req.op == Packet.RECLAIM and req.kind == Gear.KNIFE and _collect_knife(f, req.id):
 			return true
 		if req.op == Packet.BUY and _buy(f, req.kind):
