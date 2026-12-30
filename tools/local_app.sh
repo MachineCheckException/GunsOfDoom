@@ -37,8 +37,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>org.duskrelay.spillway</string>
   <key>CFBundleIconFile</key><string>Dusk.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.14.1</string>
-  <key>CFBundleVersion</key><string>15</string>
+  <key>CFBundleShortVersionString</key><string>0.15.0</string>
+  <key>CFBundleVersion</key><string>16</string>
   <key>NSLocalNetworkUsageDescription</key><string>Connect to a Dusk Relay match on your local network.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
