@@ -3,6 +3,7 @@ extends "res://logic/arena_canvas.gd"
 ## leaving, so team, readiness and permissions always come from the snapshot.
 signal action(what: String, args: Dictionary)
 const Rules = preload("res://logic/party_rules.gd")
+const Options = preload("res://logic/party_options.gd")
 const Access = preload("res://logic/room_access.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Duel = preload("res://logic/duel_panel.gd")
@@ -12,7 +13,7 @@ const FIELDS := ["mode", "size", "bots", "minutes", "limit", "cash"]
 const SOLO_FIELDS := ["mode", "size", "minutes", "limit", "cash"]
 const LABELS := {"mode": "Режим", "size": "Формат", "bots": "Боты", "minutes": "Время",
 	"limit": "Лимит убийств", "cash": "Очки на старте"}
-const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "presets", "leave"]
+const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "presets", "leave", "options"]
 const INTERNET_KEYS := KEYS + ["copy", "requests"]
 const ANSWERS := ["allow0", "deny0", "allow1", "deny1", "allow2", "deny2"]
 const REVIEW_KEYS := ["back", "approval"] + ANSWERS + ["prev", "next"]
@@ -25,6 +26,7 @@ const LEFT_EDGE := 10
 const RIGHT_EDGE := 454
 const COLUMN := 218
 var _buttons := Menu.Buttons.new()
+var options := Options.new()
 var _touch := OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args()
 var _origin := Vector2.ZERO
 var _scale := 1.0
@@ -45,6 +47,9 @@ var _request_page := 0
 var _lifetime := 0.0
 
 func _ready() -> void:
+	add_child(options)
+	options.canceled.connect(_close_options)
+	options.applied.connect(_apply_options)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -65,9 +70,11 @@ func _layout() -> void:
 				safe = clipped
 	_scale = clampf(minf(safe.size.x / 480.0, safe.size.y / 270.0), 0.01, 1.0)
 	_origin = (safe.get_center() - PANEL * _scale * 0.5).round()
+	options.place(_origin, _scale)
 	_buttons.reset()
 	if not visible:
 		_page = 0
+		options.hide()
 		_choosing = false
 		_forget_requests()
 		notice("")
@@ -97,6 +104,10 @@ func update_state(state: Dictionary) -> void:
 			_others.append(row)
 	_others.sort_custom(func(a, b): return a.slot < b.slot)
 	_page = 0 if reset_page else mini(_page, _pages() - 1)
+	if changed_player or _state.is_empty():
+		options.hide()
+	else:
+		options.sync(_state.rules, _host(), _others.size() + 1)
 	# A release must never turn a guest's ready press into a host's start.
 	var focus := _buttons.focus
 	if changed_player or not _host() or _invite.is_empty():
@@ -226,6 +237,8 @@ func _review_rect(key: String) -> Rect2:
 	return Rect2()
 
 func _rect(key: String) -> Rect2:
+	if options.visible:
+		return Rect2()
 	if _reviewing:
 		return _review_rect(key)
 	if _choosing:
@@ -236,10 +249,14 @@ func _rect(key: String) -> Rect2:
 				return Rect2(LEFT_EDGE, 4, 86 if _pages() > 1 else 126, 32)
 		"presets":
 			if _host():
-				return Rect2(LEFT_EDGE, 171, COLUMN if _invite.is_empty() else 130, 32)
+				return Rect2(LEFT_EDGE, 171, 120 if _invite.is_empty() else 72, 32)
+		"options":
+			if not _host():
+				return Rect2(LEFT_EDGE, 171, COLUMN, 32)
+			return Rect2(136, 171, 92, 32) if _invite.is_empty() else Rect2(87, 171, 65, 32)
 		"requests":
 			if _host() and not _invite.is_empty():
-				return Rect2(146, 171, 82, 32)
+				return Rect2(157, 171, 71, 32)
 		"leave": return Rect2(LEFT_EDGE, 209, 86, 34)
 		"primary": return Rect2(320, 209, 134, 34)
 		"prev", "next":
@@ -250,6 +267,8 @@ func _rect(key: String) -> Rect2:
 				return Rect2(LEFT_EDGE + 111 * TEAM_KEYS.find(key), 39, 107, 34)
 		_:
 			if _state.is_empty() or Rules.scenario(_state.rules) != Rules.CLASSIC:
+				return Rect2()
+			if key == "cash" and _state.rules.get("arsenal") in [Options.FIXED, Options.FREE]:
 				return Rect2()
 			var fields := FIELDS if _teams() else SOLO_FIELDS
 			var row := fields.find(key)
@@ -297,24 +316,44 @@ func _cycle(key: String, step: int) -> void:
 	elif key == "bots":
 		rules.bots = not rules.bots
 	else:
-		var options: Array
+		var choices: Array
 		match key:
-			"size": options = Rules.sizes(rules.mode)
-			"minutes": options = Rules.MINUTES
-			"limit": options = Rules.LIMITS
-			"cash": options = Rules.CASH
-		var index := options.find(rules[key])
-		for i in options.size():
-			index = posmod(index + step, options.size())
-			rules[key] = options[index]
+			"size": choices = Rules.sizes(rules.mode)
+			"minutes": choices = Rules.MINUTES
+			"limit": choices = Rules.LIMITS
+			"cash": choices = Rules.CASH
+		var index := choices.find(rules[key])
+		for i in choices.size():
+			rules = _state.rules.duplicate()
+			index = posmod(index + step, choices.size())
+			rules[key] = choices[index]
+			Options.normalize(rules)
 			if Rules.capacity(rules) >= count and Rules.valid(rules):
 				break
+	Options.normalize(rules)
 	if rules == _state.rules:
 		notice("Нет места для всех игроков")
 	elif Rules.valid(rules):
 		action.emit("config", rules)
+	else:
+		notice("Откройте правила и проверьте состав")
+
+func _close_options() -> void:
+	options.hide()
+	_buttons.reset(KEYS.find("options"))
+	notice("")
+
+func _apply_options(rules: Dictionary) -> void:
+	if not options.visible or not _host() or Rules.scenario(_state.rules) != Rules.CLASSIC:
+		return
+	if Rules.valid(rules) and Rules.capacity(rules) > _others.size() and rules != _state.rules:
+		_close_options()
+		action.emit("config", rules)
 
 func close_overlay() -> bool:
+	if options.visible:
+		options.back()
+		return true
 	if _reviewing:
 		_reviewing = false
 		_buttons.reset(INTERNET_KEYS.find("requests"))
@@ -388,6 +427,10 @@ func _activate(key: String, step := 1) -> void:
 		_choose(key)
 		return
 	match key:
+		"options":
+			_buttons.reset()
+			options.begin(_state.rules, _host(), _others.size() + 1)
+			notice("")
 		"requests":
 			_reviewing = true
 			_request_page = 0
@@ -453,6 +496,7 @@ func _key(event: InputEventKey) -> void:
 	var key: String = keys[index]
 	match code:
 		KEY_C: _activate("copy")
+		KEY_O: _activate("options")
 		KEY_1, KEY_KP_1, KEY_R: _activate("red")
 		KEY_2, KEY_KP_2, KEY_Y: _activate("yellow")
 		KEY_PAGEUP: _activate("prev")
@@ -477,6 +521,9 @@ func _key(event: InputEventKey) -> void:
 
 func handle(event: InputEvent) -> void:
 	if not visible or _state.is_empty():
+		return
+	if options.visible:
+		options.handle(event)
 		return
 	if event is InputEventKey:
 		_key(event)
@@ -514,11 +561,14 @@ func _value(key: String) -> String:
 
 func _settings() -> void:
 	var id := Rules.scenario(_state.rules)
-	if id != Rules.CLASSIC:
+	if not _host() or id != Rules.CLASSIC:
 		_card(id)
 		return
 	for key: String in (FIELDS if _teams() else SOLO_FIELDS):
 		var rect := _rect(key)
+		if not rect.has_area():
+			caption(RIGHT_EDGE - 10, 184, Options.arsenal_label(_state.rules), 12, ORANGE, RIGHT, true)
+			continue
 		var y := rect.get_center().y
 		if _held(key) or _focused(key):
 			draw_rect(rect, PRESSED if _held(key) else PLATE)
@@ -526,9 +576,7 @@ func _settings() -> void:
 			draw_line(Vector2(rect.position.x + 7, rect.end.y), Vector2(RIGHT_EDGE - 6, rect.end.y), DIVIDER, 0.5)
 		var title: String = "Мест" if key == "size" and not _teams() else LABELS[key]
 		caption(rect.position.x + 7, y, title, 12, LIGHT)
-		if not _host():
-			caption(RIGHT_EDGE - 8, y, _value(key), 13, CHALK, RIGHT, true)
-		elif key == "bots":
+		if key == "bots":
 			toggle_switch(Vector2(RIGHT_EDGE - 25, y), _state.rules.bots)
 		else:
 			_arrow(Vector2(RIGHT_EDGE - 128, y), -1, LIGHT)
@@ -538,8 +586,13 @@ func _settings() -> void:
 func _card(id: int) -> void:
 	var x := RIGHT_EDGE - COLUMN
 	draw_rect(Rect2(x, 8, COLUMN, 192), Color(CHALK, 0.045))
-	caption(x + 10, 25, Rules.title(id), 18, CHALK, LEFT, true)
-	caption(x + 10, 47, Rules.summary(id), 13, ORANGE, LEFT, true)
+	var heading := Rules.title(id) if id else _value("mode")
+	var summary := Rules.summary(id) if id else Rules.arena_title(Rules.arena(_state.rules)) + " · " + Options.arsenal_label(_state.rules)
+	var px := 13
+	while px > 9 and measure(summary, px, true) > COLUMN - 20:
+		px -= 1
+	caption(x + 10, 25, heading, 18, CHALK, LEFT, true)
+	caption(x + 10, 47, summary, px, ORANGE, LEFT, true)
 	var y := 75
 	for key: String in ["size", "minutes", "limit", "bots"]:
 		draw_line(Vector2(x + 10, y - 13), Vector2(RIGHT_EDGE - 10, y - 13), DIVIDER, 0.5)
@@ -548,7 +601,12 @@ func _card(id: int) -> void:
 		caption(RIGHT_EDGE - 10, y, _value(key), 13, CHALK, RIGHT, true)
 		y += 26
 	var note := "Без покупок и щитов" if id == Rules.LONG_DUEL else "Правила заданы режимом"
-	caption(x + 10, 183, note, 12, LIGHT)
+	var auto: bool = _state.rules.get("auto_fire", false)
+	if not id and "auto_fire" in Rules.OPTIONS:
+		note = "Автоогонь разрешён" if auto else "Автоогонь выключен"
+	elif not id:
+		note = "Правила выбрал ведущий"
+	caption(x + 10, 183, note, 12, ORANGE if auto else LIGHT)
 
 func _details(r: Dictionary) -> String:
 	var details := ["%d×%d" % [r.size, r.size] if r.mode == Rules.TEAMS else "Мест %d" % r.size]
@@ -722,6 +780,8 @@ func _footer() -> void:
 		status = "Ждём ведущего"
 	elif status.is_empty() and _state.rules.bots:
 		var bots := Rules.capacity(_state.rules) - _others.size() - 1
+		if _state.rules.get("bot_limit", 0):
+			bots = mini(bots, _state.rules.bot_limit)
 		if bots > 0:
 			status = "Ботов в матче  %d" % bots
 	if not status.is_empty():
@@ -732,19 +792,25 @@ func _footer() -> void:
 			draw_multiline_string(_medium, Vector2(103, 223), status, MID, 210, 11, 2, color,
 					TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
 
-func _host_buttons() -> void:
+func _lobby_buttons() -> void:
 	var rect := _rect("presets")
-	panel_button(rect, "Быстрые правила", false, _focused("presets"), 14 if _invite.is_empty() else 13)
-	if _invite.is_empty():
-		if not _touch:
-			keycap(rect.position.x + 16, rect.get_center().y, "P")
-		_arrow(Vector2(rect.end.x - 16, rect.get_center().y), 1, LIGHT)
+	var label := "Сценарии" if _invite.is_empty() else "Режимы"
+	if _host():
+		panel_button(rect, label, false, _focused("presets"), 13)
+	var settings := _rect("options")
+	if _host() and _state.rules.get("auto_fire", false):
+		draw_rect(settings, PRESSED if _focused("options") else PLATE)
+		caption(settings.get_center().x, settings.position.y + 9, "Правила", 12, CHALK, MID, true)
+		caption(settings.get_center().x, settings.position.y + 23, "Автоогонь", 11, ORANGE, MID, true)
+	else:
+		panel_button(settings, "Правила" if _host() else "Все правила", false, _focused("options"), 13)
+	if not _host() or _invite.is_empty():
 		return
 	var pending: bool = _state.approval and not _requests.is_empty()
-	var label := "Заявки  %d" % _requests.size() if pending else "Гости"
+	label = "Заявки  %d" % _requests.size() if pending else "Гости"
 	panel_button(_rect("requests"), label, pending, _focused("requests"), 13)
 	if _state.approval and not pending:
-		draw_circle(Vector2(158, rect.get_center().y), 2.5, BLUE, true, -1.0, true)
+		draw_circle(Vector2(166, rect.get_center().y), 2.5, BLUE, true, -1.0, true)
 
 func _draw() -> void:
 	if _state.is_empty():
@@ -752,6 +818,8 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfa"))
+	if options.visible:
+		return
 	if _reviewing:
 		_draw_requests()
 		return
@@ -763,10 +831,8 @@ func _draw() -> void:
 		_sides()
 	var first := _page * _per_page()
 	var rows := mini(_per_page(), _others.size() - first)
-	var height := 20
-	if _host():
-		height = mini(20, (90 if _teams() else 126) / (rows + 1))
-		_host_buttons()
+	var height := mini(20, (90 if _teams() else 126) / (rows + 1))
+	_lobby_buttons()
 	var y := (77 if _teams() else 37) + height * 0.5
 	_row(_me, y, height)
 	for i in rows:
