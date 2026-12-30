@@ -139,8 +139,10 @@ run_check --headless --fixed-fps 70 --script res://tests/aim.gd -- --touch --mut
 run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_ui.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_pages.gd -- --mute
+run_check --headless --fixed-fps 70 --script res://tests/armory_tactics.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_devices.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_pages.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/armory_tactics.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_devices.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute --rivet
