@@ -88,6 +88,11 @@ func _start(count := 6, humans := 6, seed_value := 709) -> void:
 		seen[f.last_spawn] = true
 		_check(f.team == -1 and f.bot == (f.slot >= humans), "controller")
 		_check(f.body.weapon == 5 and f.body.single_primary and f.body.has_weapon(7), "starting gear")
+		if not f.bot:
+			var box: Vector3 = Zone.LANDINGS[f.last_spawn][1] + Vector3.UP * .13
+			var forward := Vector3(cos(f.body.yaw), 0, sin(f.body.yaw)) * cos(f.body.pitch)
+			forward.y = sin(f.body.pitch)
+			_check(forward.angle_to(box - f.body.eye()) < deg_to_rad(22.0), "starting weapon in frame")
 		_check(f.body.credits == 0 and not room.buy(f, Room.Wire.buy(f.life, 1, 0)), "no purchase")
 	var view := _state()
 	_check(view.players.size() == count and view.red == count and view.seconds == 120, "visible count")

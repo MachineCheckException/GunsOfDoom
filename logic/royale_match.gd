@@ -52,6 +52,10 @@ func spawn(f) -> bool:
 	var pair: Array = Zone.LANDINGS[index]
 	var diff: Vector3 = pair[1] - pair[0]
 	room._start_life(f, index, pair[0], atan2(diff.z, diff.x))
+	if not f.bot:
+		# Leave the horizon visible while framing the weapon at our feet.
+		f.body.pitch = -.24
+		f.body.update_camera()
 	return true
 
 func kit(f) -> bool:
