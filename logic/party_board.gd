@@ -62,7 +62,12 @@ func _reset() -> void:
 	_buttons.reset()
 	_layout()
 
+static func _points(p: Dictionary) -> int:
+	return p.get("progress", p.kills)
+
 static func _before(a: Dictionary, b: Dictionary) -> bool:
+	if _points(a) != _points(b):
+		return _points(a) > _points(b)
 	if a.kills != b.kills:
 		return a.kills > b.kills
 	if a.damage != b.damage:
@@ -76,7 +81,7 @@ static func _before(a: Dictionary, b: Dictionary) -> bool:
 func _place(index: int) -> int:
 	if not _teams:
 		var rows: Array = _groups[0]
-		while index > 0 and rows[index - 1].kills == rows[index].kills:
+		while index > 0 and _points(rows[index - 1]) == _points(rows[index]):
 			index -= 1
 	return index + 1
 
@@ -234,6 +239,8 @@ func handle(event: InputEvent) -> void:
 
 func _title() -> String:
 	if not _results:
+		if Rules.scenario(_state.rules):
+			return Rules.title(Rules.scenario(_state.rules))
 		return "Командный бой" if _teams else "Каждый за себя"
 	if _state.winner == -1:
 		return "Ничья"
@@ -245,7 +252,7 @@ func _title() -> String:
 func _reason() -> String:
 	match _state.reason:
 		Rules.TIME: return "Время вышло"
-		Rules.LIMIT: return "Достигнут лимит убийств"
+		Rules.LIMIT: return "Гонка завершена" if Rules.race_step(_state.rules) else "Достигнут лимит убийств"
 		Rules.LEFT: return "Соперник вышел"
 	return ""
 
@@ -295,6 +302,8 @@ func _table(side: int, x: float, width: float) -> void:
 	else:
 		draw_rect(Rect2(x, 36, width, 24), PLATE)
 		caption(x + 23, 48, "Игрок", 12, LIGHT, LEFT, true)
+		if Rules.race_step(_state.rules):
+			caption(x + names, 48, "Прогресс", 11, LIGHT, RIGHT)
 	for i in STATS.size():
 		caption(x + cols[i], 48, TERMS[i] if _teams else FULL_TERMS[i], 11, LIGHT, MID, true)
 	for n in range(page * ROWS, mini(rows.size(), (page + 1) * ROWS)):
@@ -307,6 +316,9 @@ func _table(side: int, x: float, width: float) -> void:
 			draw_rect(Rect2(x, y - _row_height * 0.5, width, _row_height), Color(BLUE, 0.15) if me else Color(1, 1, 1, 0.034))
 		caption(x + 16, y, str(_place(n)), 11, ink if me else LIGHT, RIGHT)
 		var end := x + names
+		if row.has("progress"):
+			caption(end, y, "%d/%d" % [row.progress, _state.rules.limit], 12, ORANGE, RIGHT, true)
+			end -= 48
 		if left:
 			end -= 32
 			caption(end + 32, y, "Вышел", 10, LIGHT, RIGHT)

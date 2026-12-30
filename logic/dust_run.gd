@@ -32,6 +32,9 @@ const TEAM_LABELS := ["КРАСНЫЕ", "ЖЁЛТЫЕ"]
 @onready var duel: DuelPanel = $Interface/Deathmatch
 var arena := ArenaLink.new()
 var layout := Layout.new()
+var race_step := 0
+var race_points := 0
+var race_position := 1
 var front := FrontMenu.new()
 var party := PartyScreen.new()
 var friends := false
@@ -631,6 +634,12 @@ func _room_updated(state: Dictionary) -> void:
 	if not friends:
 		return
 	if state.phase == PartyRules.LIVE:
+		race_step = PartyRules.race_step(state.rules)
+		if race_step:
+			race_points = PartyRules.player(state, arena._member).get("progress", 0)
+			race_position = 1
+			for member: Dictionary in state.players:
+				race_position += int(member.progress > race_points)
 		if online:
 			if mode == Mode.STANDINGS:
 				party.show_room(state, true)
@@ -833,6 +842,9 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, Layout.mask(layout.arena)))
 
 func _clear_round() -> void:
+	race_step = 0
+	race_points = 0
+	race_position = 1
 	if layout.arena != Layout.FULL:
 		layout.configure(Layout.FULL, false)
 		runner.world_mask(Layout.mask(Layout.FULL))
@@ -896,7 +908,9 @@ func _snapshot(states: Array) -> void:
 			print("FRIENDS PLAY slot=", local_slot, " roster=", peers.size())
 			var rules: Dictionary = arena.room_state.rules
 			var scenario := PartyRules.scenario(rules)
-			if scenario:
+			if race_step:
+				toast("Mid   ·   %s на оружие" % ("1 убийство" if race_step == 1 else "2 убийства"), 148)
+			elif scenario:
 				toast(PartyRules.title(scenario) + ("   ·   до %d" % rules.limit if rules.limit else ""), 148)
 			else:
 				toast("Таблица по нажатию на счёт" if mobile else "Tab    Таблица       G    Карта", 119)

@@ -43,7 +43,11 @@ func _run() -> void:
 	_check(a.runner.ammo() < 30 and f.body.ammo() < 30, "fresh press fires")
 	a.set_physics_process(true)
 	await _wait(12)
+	_check(a.race_step == 1 and a.race_points == 1 and b.race_position == 2, "HUD stage and position")
 	await _capture("race")
+	_score(a)
+	await _capture("race_board")
+	await _board(a, "close")
 	for i in range(2, 7):
 		room._spawn(g)
 		room._die(g, f)

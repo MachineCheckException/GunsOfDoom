@@ -5,6 +5,7 @@ const Bases = preload("res://logic/team_spawns.gd")
 const StatsCanvas = preload("res://logic/arena_canvas.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const HitZones = preload("res://logic/hit_zones.gd")
+const Race = preload("res://logic/gun_race.gd")
 const PLAN := preload("res://art/dust_ii/overview.png")
 const Optic = preload("res://logic/optic.gd")
 const RELOAD_WIDTH := 56
@@ -175,8 +176,12 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 		var opponent := session.friends or session.team_mode or session.bot_mode or session.peers.size() == 2
 		if session.friends and not session.team_mode:
 			var place_in_match := 1
-			for member: Dictionary in session.peers:
-				place_in_match += int(member.kills > left)
+			if session.race_step:
+				place_in_match = session.race_position
+				left = session.race_points
+			else:
+				for member: Dictionary in session.peers:
+					place_in_match += int(member.kills > left)
 			if place_in_match != _place_in_match:
 				_place_in_match = place_in_match
 				dirty = true
@@ -452,6 +457,8 @@ func _friends_score() -> void:
 		return
 	var clock := Run.PartyRules.clock(state.seconds) if state.rules.minutes else "до %d" % state.rules.limit
 	cut(Rect2(168, 10, 144, 26), Color(COAL, 0.9))
+	if session.race_step:
+		_race_display()
 	if state.rules.minutes and state.rules.limit and Run.PartyRules.scenario(state.rules):
 		caption(240, 18, clock, 11, CHALK, MID, true)
 		caption(240, 29, "до %d" % state.rules.limit, 9, LIGHT, MID)
@@ -472,6 +479,25 @@ func _friends_score() -> void:
 		caption(177, 22, "Вы", 10, BLUE, LEFT, true)
 		caption(201, 22, str(_score_left), 16 if _score_left < 100 else 12, BLUE, MID, true)
 		caption(286, 22, "%d/%d" % [_place_in_match, session.peers.size()], 14, ORANGE, MID, true)
+
+func _race_display() -> void:
+	var step := session.race_step
+	var total := session.race_points
+	var level := Race.tier(total, step)
+	var gun: int = Race.ORDER[level]
+	var done := mini(step, total - level * step)
+	cut(Rect2(318, 10, 149, 26), Color(COAL, 0.9))
+	caption(325, 19, "%d из %d   %s" % [level + 1, Race.ORDER.size(), Ballistics.weapon_name(gun)], 11, CHALK, LEFT, true)
+	for i in step:
+		draw_rect(Rect2(325 + i * (88.0 / step), 29, (88.0 / step) - 2, 3), ORANGE if i < done else Color(LIGHT, 0.35))
+	if level + 1 < Race.ORDER.size():
+		var icon: Texture2D = Run.ArmoryPanel.PROFILES[Race.ORDER[level + 1] - 1]
+		var w := minf(38, 17 * icon.get_width() / float(icon.get_height()))
+		var h := w * icon.get_height() / icon.get_width()
+		caption(417, 22, "›", 14, ORANGE, MID, true)
+		draw_texture_rect(icon, Rect2(441 - w * 0.5, 23 - h * 0.5, w, h), false, LIGHT)
+	else:
+		caption(439, 22, "Финал", 10, ORANGE, MID, true)
 
 func _scoreboard() -> void:
 	if session.friends:
