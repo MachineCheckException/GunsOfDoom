@@ -4,6 +4,8 @@ extends RefCounted
 const Catalog = preload("res://logic/device_catalog.gd")
 const Packet = preload("res://logic/device_wire.gd")
 const Gear = Catalog.Gear
+const PLACEMENT_DENIED := "Здесь нельзя установить"
+var field := preload("res://logic/room_field.gd").new()
 var view := preload("res://logic/ordnance_view.gd").new()
 var slot := preload("res://logic/gear_slot.gd").new()
 var owner
@@ -16,6 +18,7 @@ var deadline := 0
 func bind(run, layer: CanvasLayer) -> void:
 	owner = run
 	run.add_child(view)
+	run.add_child(field)
 	view.bind(run.sound, run.runner.camera, layer)
 	layer.add_child(slot)
 	slot.bind(run.mobile, run.touch, view)
@@ -31,6 +34,7 @@ func clear() -> void:
 	pending = 0
 	slot.present(0)
 	slot.placement(null, null)
+	field.leave(owner.runner)
 	slot.bind(owner.mobile, owner.touch, view)
 	view.clear()
 
@@ -85,13 +89,19 @@ func receive(data: Dictionary) -> void:
 			if data.reason == Packet.PURCHASED and response == Packet.BUY:
 				owner._close_armory()
 			if data.reason == Packet.DECLINED and response:
-				owner.toast("Сейчас недоступно", 63)
+				if response == Packet.USE and kind in [Gear.BARRIER, Gear.MINE]:
+					owner.toast(PLACEMENT_DENIED, 70)
+				else:
+					owner.toast("Сейчас недоступно", 63)
 		Packet.BLIND:
 			view.flash(data.ticks)
 		Packet.SYNC:
-			view.sync(data.records)
+			field.restore(data.records, view)
 		Packet.EVENT:
-			view.show_event(data.records[0])
+			if data.records[0].kind in [Gear.BARRIER, Gear.MINE]:
+				field.apply(data.records[0])
+			else:
+				view.show_event(data.records[0])
 
 func tick(delta: float) -> void:
 	if view.active():
@@ -110,6 +120,8 @@ func tick(delta: float) -> void:
 func preview() -> void:
 	if not slot.preparing():
 		return
+	if owner.note == PLACEMENT_DENIED:
+		owner.note_time = 0
 	var body = owner.runner
 	var space: PhysicsDirectSpaceState3D = owner.range_session._world.direct_space_state if owner.range_session.active else owner.world
 	slot.preview(body.eye(), -body.camera.global_basis.z, space, body.collision_mask)

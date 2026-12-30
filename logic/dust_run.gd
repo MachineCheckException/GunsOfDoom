@@ -896,6 +896,7 @@ func _room_updated(state: Dictionary) -> void:
 			$DustII.visible = not Layout.original(region)
 			layout.configure(region, true)
 			runner.world_mask(Layout.mask(region))
+		equipment.field.join(self, state.rules, equipment.slot)
 		local_team = arena._team
 		connecting = true
 	elif online:
@@ -1138,7 +1139,7 @@ func _clear_match() -> void:
 		reset(mode if mode in [Mode.PLAY, Mode.NETWORK] else Mode.PAUSE)
 
 func trace(a: Vector3, b: Vector3) -> Dictionary:
-	var mask := RangeSession.MASK if range_session.active else Layout.mask(layout.arena)
+	var mask := RangeSession.MASK if range_session.active else equipment.field.mask(layout.arena)
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, mask))
 
 func _clear_round() -> void:

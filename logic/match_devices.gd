@@ -10,6 +10,8 @@ const Rules = Catalog.Rules
 const Runner = Net.Runner
 var room
 var flight := Gear.new()
+const Field = preload("res://logic/room_field.gd")
+var field: Field
 var previous_smoke := Callable()
 var choices: Array[int] = []
 var slots := {}
@@ -24,6 +26,9 @@ var actors := {}
 func _init(host) -> void:
 	room = host
 	choices = Catalog.available(room.rules)
+	if Gear.BARRIER in choices:
+		field = Field.new()
+		field.host(room,self)
 	flight.friendly_fire = room.friendly_fire
 	flight.event.connect(_event)
 	flight.damage.connect(_impact)
@@ -34,13 +39,21 @@ func _init(host) -> void:
 func obscured(a: Vector3, b: Vector3) -> bool:
 	return flight.obscured(a, b) or (previous_smoke.is_valid() and previous_smoke.call(a, b))
 
+func hit(contact: Dictionary, power: int) -> bool:
+	return field != null and field.hit(contact,power)
+
 func clear() -> void:
+	if field:
+		field.stop()
+		field = null
 	if room.pings.smoke == obscured:
 		room.set_smoke_test(previous_smoke)
 	reset_round()
 
 func reset_round() -> void:
 	flight.reset()
+	if field:
+		field.reset()
 	_next.clear()
 
 func _event(record: Dictionary) -> void:
@@ -100,11 +113,17 @@ func gather() -> void:
 		looks[f.slot] = -f.body.camera.global_basis.z
 
 func step() -> void:
-	if flight.active():
+	var deployed := field != null and field.active()
+	if deployed or flight.active():
 		gather()
+	if deployed:
+		field.step(boxes,teams)
+	if flight.active():
 		flight.step(room._space, room._shot_ray.collision_mask, boxes, teams, looks)
 
 func start(f) -> void:
+	if field:
+		f.body.world_mask(room._shot_ray.collision_mask)
 	var item: int = slots.get(f.slot, {}).get("kind", 0) if _keep else 0
 	slots[f.slot] = {"kind": item, "serial": 1}
 	_known.erase(f.slot)
@@ -112,6 +131,8 @@ func start(f) -> void:
 
 func forget(f) -> void:
 	flight.forget(f.slot)
+	if field:
+		field.forget(f.slot)
 	slots.erase(f.slot)
 	_known.erase(f.slot)
 	_next.erase(f.slot)
@@ -125,7 +146,10 @@ func sync() -> void:
 			continue
 		_known[f.slot] = peer
 		_report(f, Packet.CURRENT)
-		room.device_packet.emit(peer, Packet.pack(flight.snapshot()))
+		var records := flight.snapshot()
+		if field:
+			records.append_array(field.snapshot(f.team))
+		room.device_packet.emit(peer, Packet.pack(records))
 		var ticks := flight.flash_left(f.slot)
 		if ticks > 0:
 			room.device_packet.emit(peer, Packet.flash(ticks))
@@ -158,7 +182,11 @@ func _use(f, kind: int) -> bool:
 		return false
 	body.update_camera()
 	var dir: Vector3 = -body.camera.global_basis.z
-	if not flight.launch(kind, f.slot, body.eye(), dir, f.team):
+	if kind in [Gear.BARRIER, Gear.MINE]:
+		gather()
+		if not field or not field.place(f,dir,kind,boxes):
+			return false
+	elif not flight.launch(kind, f.slot, body.eye(), dir, f.team):
 		return false
 	_next[f.slot] = room.tick + 28
 	body.cooldown = 15

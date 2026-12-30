@@ -20,4 +20,7 @@ static func available(rules: Dictionary, practice := false) -> Array[int]:
 		return list
 	if practice or (not Rules.heads(rules) and (Rules.training(rules) or Rules.co_op(rules) or Rules.charge(rules) or rules.get("devices", false))):
 		list.assign([Gear.SMOKE, Gear.FRAG])
+		var scenario := Rules.scenario(rules)
+		if not practice and (scenario == Rules.SURVIVAL or (scenario == Rules.CLASSIC and (Rules.training(rules) or rules.get("devices", false)))):
+			list.append(Gear.BARRIER)
 	return list

@@ -43,7 +43,7 @@ func begin() -> void:
 	custom_score = true
 	own_departures = true
 	_solo = room.members.size() == 1
-	_ray.collision_mask = Layout.mask(Layout.LAB)
+	_ray.collision_mask = room._shot_ray.collision_mask
 	# No loot farming from an unlimited supply of enemy kits.
 	room.ground.enabled = false
 	status = {"stage": wave, "out": 0, "wounded": 0, "frozen": 0, "revives": {}}

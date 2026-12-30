@@ -152,12 +152,50 @@ func _barrier() -> void:
 	_lamp.material_override = lamp
 	_cube.clear()
 
+# A small contact shadow follows the exact footprint and rotates with the
+# collider, including on mobile renderers with world shadows disabled.
+func _contact() -> void:
+	var st := _begin()
+	var paint := _material()
+	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	st.set_material(paint)
+	var shade := Color(.015,.025,.04,.42)
+	var fade := Color(shade,0)
+	var n := 4 if kind == Gear.BARRIER else SIDES
+	var oval := Vector3(.89,0,.145) if kind == Gear.BARRIER else Vector3(.235,0,.235)
+	var outer := oval + Vector3(.13,0,.13)
+	var floor_at := Vector3.UP*.009
+	for i in n:
+		var a := Vector3.RIGHT.rotated(Vector3.UP,TAU*i/n)
+		var b := Vector3.RIGHT.rotated(Vector3.UP,TAU*(i+1)/n)
+		if kind == Gear.BARRIER:
+			a = [Vector3(-1,0,-1),Vector3(1,0,-1),Vector3(1,0,1),Vector3(-1,0,1)][i]
+			b = Vector3(-a.z,0,a.x)
+		var p := floor_at+a*oval
+		var q := floor_at+b*oval
+		var s := floor_at+b*outer
+		var t := floor_at+a*outer
+		st.set_color(shade)
+		st.add_vertex(floor_at)
+		st.add_vertex(p)
+		st.add_vertex(q)
+		st.add_vertex(p)
+		st.add_vertex(q)
+		st.set_color(fade)
+		st.add_vertex(s)
+		st.add_vertex(s)
+		st.add_vertex(t)
+		st.set_color(shade)
+		st.add_vertex(p)
+	_mesh(st).name = "Contact"
+
 func build(which: int, ticks: int, hp: int, audio: Audio.Sound) -> void:
 	kind = which
 	if kind == Gear.BARRIER:
 		_barrier()
 	else:
 		_mine()
+	_contact()
 	update_status(ticks,hp)
 	if audio and not audio.muted:
 		if kind == Gear.BARRIER:

@@ -706,6 +706,8 @@ func _next_command(f: Fighter, delta: float) -> Command:
 	var cmd := super._next_command(f, delta)
 	if cmd and variant:
 		variant.command(f, cmd)
+	if cmd and f.bot and devices and devices.field:
+		devices.field.steer(f.body, cmd)
 	if cmd and race.needed:
 		race.filter_trigger(f.slot, cmd, received)
 	return cmd

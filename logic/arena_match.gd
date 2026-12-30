@@ -99,6 +99,8 @@ var ground := FloorGear.new()
 var friendly_fire := false
 const Planks = preload("res://logic/wood_panel.gd")
 var _shot_ray := PhysicsRayQueryParameters3D.new()
+var _cover_hit := Callable()
+var _cover_damage: Dictionary[RID, int] = {}
 var _firing: Array[Fighter] = []
 
 func _ready() -> void:
@@ -448,7 +450,16 @@ func _fire(f: Fighter, active: Array) -> void:
 				var totals: Vector3i = damage.get(contact, Vector3i.ZERO)
 				totals[zone] += power
 				damage[contact] = totals
+		elif _cover_hit.is_valid() and hit.has("rid"):
+			var power := Ballistics.damage(body.weapon, nearest, HitZones.BODY)
+			_cover_damage[hit.rid] = _cover_damage.get(hit.rid, 0) + Planks.damage(hit, nearest, power)
 		ends.append(stop)
+	# Resolve all pellets before removing cover. The last pellet of one
+	# volley must not pass through the hole made by its first.
+	if not _cover_damage.is_empty():
+		for rid: RID in _cover_damage:
+			_cover_hit.call({"rid": rid}, _cover_damage[rid])
+		_cover_damage.clear()
 	_broadcast(Wire.shot(f.slot, start, ends, body.weapon, before))
 	for enemy: Fighter in damage:
 		var totals := damage[enemy]
