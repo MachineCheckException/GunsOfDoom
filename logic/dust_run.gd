@@ -16,6 +16,7 @@ const ArmoryPanel = preload("res://logic/armory_panel.gd")
 const DuelPanel = preload("res://logic/duel_panel.gd")
 const PartyScreen = preload("res://logic/party_screen.gd")
 const PartyRules = preload("res://logic/party_rules.gd")
+const ReturnWindow = preload("res://logic/return_window.gd")
 const Layout = preload("res://logic/arena_layout.gd")
 const FRIEND_SEARCH := -3
 const FrontMenu = preload("res://logic/front_menu.gd")
@@ -31,6 +32,7 @@ const TEAM_LABELS := ["КРАСНЫЕ", "ЖЁЛТЫЕ"]
 @onready var spawn: Marker3D = $Start
 @onready var duel: DuelPanel = $Interface/Deathmatch
 var arena := ArenaLink.new()
+var recovery := ReturnWindow.new()
 var layout := Layout.new()
 var race_step := 0
 var race_points := 0
@@ -633,6 +635,7 @@ func standings() -> void:
 func _room_updated(state: Dictionary) -> void:
 	if not friends:
 		return
+	recovery.clear()
 	if state.phase == PartyRules.LIVE:
 		race_step = PartyRules.race_step(state.rules)
 		if race_step:
@@ -662,6 +665,30 @@ func _room_updated(state: Dictionary) -> void:
 	if state.phase == PartyRules.COUNTDOWN and state.rules.mode == PartyRules.TEAMS:
 		Operator.prepare_teams()
 
+func _wait_to_return(now: int) -> void:
+	var remaining := recovery.remaining(now)
+	if remaining <= 0:
+		arena.leave()
+		_room_failed("RETURN EXPIRED")
+		return
+	if recovery.shown != remaining:
+		recovery.shown = remaining
+		party.wait_for("Восстанавливаем связь · %d с" % remaining)
+	if arena._peer == null and recovery.due(now):
+		arena.resume_friends(server_address, server_port, _nick, recovery.packet)
+
+func _interrupted() -> void:
+	var now := Time.get_ticks_msec()
+	if not recovery.active():
+		_clear_round()
+		_release_aim()
+		touch.release_all()
+		reset(Mode.FRIENDS)
+		_retry_default = false
+		connecting = true
+	recovery.start(arena.interrupted, now)
+	_wait_to_return(now)
+
 func _room_failed(reason: String) -> void:
 	var retry := _retry_default and connecting and reason in ["NO CONNECTION", "SERVER TIMED OUT", "SERVER UNAVAILABLE"]
 	_clear_match()
@@ -673,6 +700,7 @@ func _room_failed(reason: String) -> void:
 		return
 	var errors := {"MATCH IN PROGRESS": "Матч уже идёт. Дождитесь лобби",
 			"LOBBY FULL": "В лобби нет мест", "VERSION MISMATCH": "Обновите игру и сервер",
+			"RETURN EXPIRED": "Время возврата истекло. Войдите в лобби заново",
 			"BAD NAME": "Проверьте ник", "SERVER DISCONNECTED": "Связь с сервером потеряна"}
 	party.entry(not automated and DisplayServer.get_name() != "headless", errors.get(reason, "Сервер недоступен. Проверьте Wi-Fi"))
 
@@ -796,6 +824,9 @@ func _joined(slot: int) -> void:
 
 func _lost(reason: String) -> void:
 	if friends:
+		if (recovery.active() or not arena.interrupted.is_empty()) and reason in ["SERVER DISCONNECTED", "SERVER TIMED OUT", "NO CONNECTION"]:
+			_interrupted()
+			return
 		_room_failed(reason)
 		return
 	if not (online or connecting):
@@ -830,6 +861,7 @@ func leave_match() -> void:
 	toast("Свободная игра", 80)
 
 func _clear_match() -> void:
+	recovery.clear()
 	_cancel_search()
 	var was_online := online
 	var in_party := friends
@@ -1129,6 +1161,9 @@ func threat_direction() -> Vector2:
 	return Vector2(ahead.cross(incoming), -ahead.dot(incoming))
 
 func _physics_process(delta: float) -> void:
+	if recovery.active():
+		_wait_to_return(Time.get_ticks_msec())
+		return
 	if mode != Mode.PLAY and (not online or bot_mode):
 		return
 	var cmd := Command.new()

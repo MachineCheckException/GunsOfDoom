@@ -702,6 +702,8 @@ func _row(row: Dictionary, y: float, height: int) -> void:
 		px -= 1
 	caption(x, y, title, px, CHALK, LEFT, mine)
 	var status := "Ведущий" if host else ("Готов" if row.ready else "Не готов")
+	if row.get("away", false):
+		status = "Нет сети"
 	var ink := ORANGE if host else (BLUE if row.ready else LIGHT)
 	caption(222, y, status, 11, ink, RIGHT, host or row.ready)
 

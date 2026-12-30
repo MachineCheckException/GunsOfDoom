@@ -319,9 +319,9 @@ func _table(side: int, x: float, width: float) -> void:
 		if row.has("progress"):
 			caption(end, y, "%d/%d" % [row.progress, _state.rules.limit], 12, ORANGE, RIGHT, true)
 			end -= 48
-		if left:
-			end -= 32
-			caption(end + 32, y, "Вышел", 10, LIGHT, RIGHT)
+		if left or row.get("away", false):
+			end -= 40
+			caption(end + 40, y, "Вышел" if left else "Нет сети", 10, LIGHT, RIGHT)
 		elif _results and row.id != 0 and (row.ready or row.id == _state.host):
 			end -= 13
 			stroke(Vector2(end + 6, y), PackedVector2Array([Vector2(-4, 0), Vector2(-1, 3), Vector2(4, -3)]), BLUE, 1.5)

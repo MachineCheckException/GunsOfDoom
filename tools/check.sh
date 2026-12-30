@@ -52,7 +52,7 @@ run_check --headless --fixed-fps 70 --script res://tests/party_reservations.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_resume.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd
-for test in party_name room_access party_lobby party_board party_client long_duel race_client; do
+for test in party_name room_access party_lobby party_board party_client long_duel race_client auto_return; do
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --mute
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --touch --mute
 done

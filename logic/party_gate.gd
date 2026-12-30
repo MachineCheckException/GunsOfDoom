@@ -411,4 +411,5 @@ func _draw() -> void:
 	else:
 		caption(0, -34, "С друзьями", 23, CHALK, MID, true)
 		caption(0, 0, _message, 15, LIGHT, MID)
-	panel_button(CANCEL, "Выйти" if not _room.is_empty() else "Отменить", false, _buttons.held == 0)
+	var exit_match := not _room.is_empty() or _message.begins_with("Восстанавливаем")
+	panel_button(CANCEL, "Выйти" if exit_match else "Отменить", false, _buttons.held == 0)

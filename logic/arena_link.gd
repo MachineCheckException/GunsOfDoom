@@ -34,6 +34,7 @@ var room_state := {}
 var _nickname := ""
 var _proof := PackedByteArray()
 var _returning := PackedByteArray()
+var interrupted := PackedByteArray()
 var _member := 0
 var _room_assembly := Frame.Assembly.new()
 var _next_ping := 0
@@ -115,14 +116,15 @@ func room_action(what: String, args: Dictionary = {}) -> bool:
 func _exit_tree() -> void:
 	leave()
 
-func leave() -> void:
+func leave(deliberate := true) -> void:
+	interrupted = PackedByteArray()
 	if _peer:
 		var old := _peer
 		_peer = null
-		if old.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		if deliberate and old.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 			Wire.send(old, 1, Wire.packet(Wire.Kind.LEAVE, 1))
 			old.host.flush()
-		if _member and is_inside_tree() and old.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+		if deliberate and _member and is_inside_tree() and old.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 			# Keep ENet alive for the reliable LEAVE. Closing it in the same
 			# poll can make a deliberate exit look like a network outage.
 			_finish_leave(old)
@@ -175,8 +177,12 @@ func reset_prediction() -> void:
 	_prediction_start = _seq + 1
 
 func _fail(reason: String) -> void:
-	leave()
+	var dropped := reason in ["SERVER DISCONNECTED", "SERVER TIMED OUT", "NO CONNECTION"]
+	var confirmation := return_packet() if dropped else PackedByteArray()
+	leave(not dropped)
+	interrupted = confirmation
 	lost.emit(reason)
+	interrupted = PackedByteArray()
 
 func _physics_process(_delta: float) -> void:
 	var link := _peer
