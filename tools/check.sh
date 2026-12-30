@@ -48,6 +48,7 @@ run_check --headless --fixed-fps 70 --script res://tests/series_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/gun_race.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_layout.gd
+run_check --headless --fixed-fps 70 --script res://tests/range_drill.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_objectives.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_gray.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_routes.gd
