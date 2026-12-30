@@ -30,6 +30,9 @@ var _results: Array[Dictionary] = []
 var trade := preload("res://logic/weapon_trade.gd").new()
 const VariantRules = preload("res://logic/match_variant.gd")
 var variant: VariantRules
+signal device_packet(peer: int, data: PackedByteArray)
+const MatchDevices = preload("res://logic/match_devices.gd")
+var devices: MatchDevices
 var role_starts := {}
 var race := Race.new()
 var series := Series.new()
@@ -267,6 +270,8 @@ func _move_connection(old_peer: int, new_peer: int) -> void:
 		fighters.erase(old_peer)
 		fighters[new_peer] = f
 		f.id = new_peer
+		if devices:
+			devices._known.erase(f.slot)
 		if variant:
 			variant.press(f, false)
 			if new_peer < 0:
@@ -346,6 +351,8 @@ func depart(peer: int) -> void:
 
 func _depart_live(peer: int, member: Dictionary) -> void:
 	var f := fighters[peer]
+	if devices:
+		devices.forget(f)
 	if variant:
 		variant.press(f, false)
 		variant.leave(f, member)
@@ -405,7 +412,14 @@ func _fill_vacancies() -> void:
 		bot.body.credits = rules.cash
 		reserve.append(bot)
 
+func keep_devices(enabled: bool) -> void:
+	if devices:
+		devices._keep = enabled
+
 func _clear_fighters() -> void:
+	if devices:
+		devices.clear()
+		devices = null
 	trade.pending.clear()
 	_previous_hint.clear()
 	ground.clear()
@@ -457,6 +471,8 @@ func _launch() -> void:
 	_shot_ray.collision_mask = Layout.mask(layout.arena)
 	configure_bots(rules.get("skill", 1), layout.arena)
 	phase = Rules.LIVE
+	if not MatchDevices.Catalog.available(rules).is_empty():
+		devices = MatchDevices.new(self)
 	match Rules.scenario(rules):
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
 		Rules.SURVIVAL: variant = preload("res://logic/survival_match.gd").new(self)
@@ -524,6 +540,8 @@ func step(delta: float) -> void:
 		variant.before()
 	if not variant or not variant.done:
 		_advance(delta)
+	if devices and (not variant or not variant.done):
+		devices.step()
 	if variant and not variant.done:
 		variant.after()
 	if variant and variant.done:
@@ -576,6 +594,8 @@ func _leader() -> int:
 
 func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
 	super._start_life(f, index, position_at, yaw)
+	if devices:
+		devices.start(f)
 	if variant:
 		variant.press(f, false)
 	if variant and variant.kit(f):

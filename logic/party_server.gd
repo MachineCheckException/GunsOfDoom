@@ -16,6 +16,7 @@ var _random := Crypto.new()
 func bind_transport(peer: ENetMultiplayerPeer) -> void:
 	_channel = peer
 	changed.connect(_mark_dirty)
+	device_packet.connect(_private_packet)
 	private_hint.connect(func(id: int, text: String): _private_packet(id, Packet.notice(text)))
 
 func _mark_dirty() -> void:
@@ -133,6 +134,9 @@ func receive(id: int, data: PackedByteArray) -> void:
 			if data.size() == 1:
 				_last_seen[id] = Time.get_ticks_msec()
 				Wire.send(_channel, id, data)
+		Wire.Kind.DEVICE:
+			if phase == Rules.LIVE and devices and fighters.has(id):
+				devices.accept(fighters[id], data)
 		Packet.Kind.HOLD:
 			var f: Fighter = fighters.get(id)
 			if phase == Rules.LIVE and variant and f and data.size() == 6 and f.life == data.decode_u32(1) \
@@ -174,6 +178,8 @@ func publish() -> void:
 	if not trade.pending.is_empty() and tick % 7 == 0:
 		trade.expire(self, _private_packet)
 	if not _dirty:
+		if devices:
+			devices.sync()
 		return
 	_dirty = false
 	if members.is_empty():
@@ -184,6 +190,8 @@ func publish() -> void:
 		for id: int in members:
 			if id > 0:
 				Wire.send(_channel, id, data)
+	if devices:
+		devices.sync()
 	if allow_review and phase == Rules.LOBBY:
 		for id in members:
 			if id > 0 and members[id].id == host:

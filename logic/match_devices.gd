@@ -1,0 +1,177 @@
+extends RefCounted
+## Owned by a single authoritative match. Each command refers to an exact
+## life and slot revision. Projectiles survive respawn but never a change
+## of player identity. A returning connection receives a full field snapshot.
+const Catalog = preload("res://logic/device_catalog.gd")
+const Gear = Catalog.Gear
+const Packet = preload("res://logic/device_wire.gd")
+const Net = Packet.Net
+const Rules = Catalog.Rules
+const Runner = Net.Runner
+var room
+var flight := Gear.new()
+var previous_smoke := Callable()
+var choices: Array[int] = []
+var slots := {}
+var _known := {}
+var _next := {}
+var _keep := false
+var boxes := {}
+var teams := {}
+var looks := {}
+var actors := {}
+
+func _init(host) -> void:
+	room = host
+	choices = Catalog.available(room.rules)
+	flight.friendly_fire = room.friendly_fire
+	flight.event.connect(_event)
+	flight.damage.connect(_impact)
+	flight.blinded.connect(_flash)
+	previous_smoke = room.pings.smoke
+	room.set_smoke_test(obscured)
+
+func obscured(a: Vector3, b: Vector3) -> bool:
+	return flight.obscured(a, b) or (previous_smoke.is_valid() and previous_smoke.call(a, b))
+
+func clear() -> void:
+	if room.pings.smoke == obscured:
+		room.set_smoke_test(previous_smoke)
+	reset_round()
+
+func reset_round() -> void:
+	flight.reset()
+	_next.clear()
+
+func _event(record: Dictionary) -> void:
+	var packet := Packet.event(record)
+	for peer: int in room.members:
+		if peer > 0:
+			room.device_packet.emit(peer, packet)
+	if record.op == Gear.BOUNCE and record.kind == Gear.FRAG and record.vel.is_zero_approx():
+		room.bot_avoid(-1, record.pos, Gear.FRAG_RADIUS, float(record.ticks) / Gear.HZ)
+	if record.op == Gear.FIELD and record.kind == Gear.FIRE:
+		room.bot_avoid(-1, record.pos, Gear.FIRE_RADIUS, float(record.ticks) / Gear.HZ)
+
+func _flash(slot: int, ticks: int) -> void:
+	var f = actors.get(slot)
+	if f and f.id > 0:
+		room.device_packet.emit(f.id, Packet.flash(ticks))
+
+func _impact(owner: int, slot: int, amount: int, zone: int, at: Vector3, kind: int, _id: int) -> void:
+	var attacker = actors.get(owner)
+	var target = actors.get(slot)
+	if not attacker or not target or target.body.hp <= 0 or amount <= 0 or (room.variant and not room.variant.vulnerable(target)):
+		return
+	var self_hit := slot == owner
+	var ally: bool = attacker.team >= 0 and attacker.team == target.team
+	if ally and not self_hit and not flight.friendly_fire:
+		return
+	var previous: int = target.body.armor
+	var hit: int = target.body.take_hit(amount)
+	var shield := 0 if previous == 0 else (Net.SHIELD_HIT if target.body.armor else Net.SHIELD_BROKEN)
+	if not self_hit and not ally:
+		room._record_damage(attacker, target, hit)
+	var lethal: bool = not target.body.hp
+	room._broadcast(Net.hurt(slot, owner, hit, at, zone, lethal, shield))
+	if lethal:
+		if self_hit or ally:
+			room._die(target, null)
+		else:
+			target.cause_weapon = kind
+			target.cause_zone = zone
+			room._die(target, attacker)
+
+func gather() -> void:
+	boxes.clear()
+	actors.clear()
+	teams.clear()
+	looks.clear()
+	for f in room.fighters.values():
+		actors[f.slot] = f
+		if f.eliminated or f.body.hp <= 0:
+			continue
+		var point: Vector3 = f.body.position
+		boxes[f.slot] = Vector4(point.x, point.y, point.z, Runner.CROUCHED if f.body.crouched else Runner.STANDING)
+		teams[f.slot] = f.team
+		looks[f.slot] = -f.body.camera.global_basis.z
+
+func step() -> void:
+	if flight.active():
+		gather()
+		flight.step(room._space, room._shot_ray.collision_mask, boxes, teams, looks)
+
+func start(f) -> void:
+	var item: int = slots.get(f.slot, {}).get("kind", 0) if _keep else 0
+	slots[f.slot] = {"kind": item, "serial": 1}
+	_known.erase(f.slot)
+	_next.erase(f.slot)
+
+func forget(f) -> void:
+	flight.forget(f.slot)
+	slots.erase(f.slot)
+	_known.erase(f.slot)
+	_next.erase(f.slot)
+
+func sync() -> void:
+	for peer: int in room.members:
+		if peer <= 0:
+			continue
+		var f = room.fighters.get(peer)
+		if not f or _known.get(f.slot, -1) == peer or not slots.has(f.slot):
+			continue
+		_known[f.slot] = peer
+		_report(f, Packet.CURRENT)
+		room.device_packet.emit(peer, Packet.pack(flight.snapshot()))
+		var ticks := flight.flash_left(f.slot)
+		if ticks > 0:
+			room.device_packet.emit(peer, Packet.flash(ticks))
+
+func _report(f, reason: int, duration := 0) -> void:
+	if f.id > 0:
+		var s: Dictionary = slots[f.slot]
+		room.device_packet.emit(f.id, Packet.inventory(f.life, s.serial, s.kind, reason, duration))
+
+func _set_slot(f, kind: int, reason: int) -> void:
+	var s: Dictionary = slots[f.slot]
+	s.kind = kind
+	s.serial = s.serial % 65535 + 1
+	_report(f, reason)
+
+func _buy(f, kind: int) -> bool:
+	if not Rules.shop_enabled(room.rules) or (room.variant and not room.variant.shop(f)) or slots[f.slot].kind == kind:
+		return false
+	var cost := 0 if Rules.training(room.rules) else Catalog.price(kind)
+	if f.body.credits < cost:
+		return false
+	f.body.credits -= cost
+	_set_slot(f, kind, Packet.PURCHASED)
+	return true
+
+func _use(f, kind: int) -> bool:
+	var body: Runner = f.body
+	if slots[f.slot].kind != kind or room.tick < _next.get(f.slot, 0) or body.mantle.remaining \
+			or body.reload_ticks or body.salvo or body.swap > 0 or body.cooldown > 0:
+		return false
+	body.update_camera()
+	var dir: Vector3 = -body.camera.global_basis.z
+	if not flight.launch(kind, f.slot, body.eye(), dir, f.team):
+		return false
+	_next[f.slot] = room.tick + 28
+	body.cooldown = 15
+	_set_slot(f, kind if Rules.training(room.rules) else 0, Packet.CONSUMED)
+	return true
+
+func accept(f, data: PackedByteArray) -> bool:
+	if f.bot or f.id <= 0 or not slots.has(f.slot) or f.body.hp <= 0 or f.eliminated:
+		return false
+	var req := Packet.action(data, f.life)
+	if req.is_empty():
+		return false
+	if req.kind in choices and slots[f.slot].serial == req.serial:
+		if req.op == Packet.BUY and _buy(f, req.kind):
+			return true
+		if req.op == Packet.USE and not (room.variant and room.variant.frozen(f)) and _use(f, req.kind):
+			return true
+	_report(f, Packet.DECLINED)
+	return false

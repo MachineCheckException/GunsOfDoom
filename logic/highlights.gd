@@ -213,7 +213,9 @@ func _row(row: Dictionary, box: Rect2) -> void:
 		draw_rect(Rect2(box.position, Vector2(2, box.size.y)), ORANGE)
 	caption(x, y, killer, px, _color(row.killer) if weapon else LIGHT, LEFT, true)
 	x += measure(killer, px, true)
-	if weapon:
+	if weapon > Wire.Ballistics.WEAPON_COUNT:
+		preload("res://logic/gear_icons.gd").icon(self, weapon, Vector2(x + gap * 0.5, y), ORANGE, 0.58)
+	elif weapon:
 		var icon: Texture2D = Armory.PROFILES[weapon - 1]
 		var span := icon.get_size() * minf(25.0 / icon.get_width(), 12.0 / icon.get_height())
 		draw_texture_rect(icon, Rect2(Vector2(x + gap * 0.5, y) - span * 0.5, span), false)

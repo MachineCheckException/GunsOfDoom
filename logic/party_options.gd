@@ -16,18 +16,18 @@ const FIELDS := {
 	MATCH: ["arena", "mode", "size", "minutes", "limit"],
 	"bots_page": ["bots", "skill", "bot_limit"],
 	"guns": ["arsenal", "kit", "allowed_mask", "single_primary", "shields", "cash"],
-	"combat": ["headshots", "friendly_fire", "auto_fire"],
+	"combat": ["devices", "friendly_fire", "auto_fire", "headshots"],
 	"rounds": ["series"]
 }
 const TITLES := {"arena": "Карта", "mode": "Формат", "size": "Места", "minutes": "Время",
 	"limit": "Лимит убийств", "bots": "Свободные места", "skill": "Сложность", "bot_limit": "Максимум ботов",
 	"arsenal": "Выдача", "kit": "Оружие на старте", "allowed_mask": "Доступно оружия",
 	"single_primary": "Один основной ствол", "shields": "Щиты", "cash": "Очки на старте",
-	"headshots": "Только в голову", "friendly_fire": "Огонь по своим", "auto_fire": "Автоогонь",
+	"headshots": "Только в голову", "friendly_fire": "Огонь по своим", "auto_fire": "Автоогонь", "devices": "Снаряжение",
 	"series": "Формат серии"}
 const DEFAULTS := {"arena": 0, "skill": 1, "bot_limit": 0, "arsenal": 0, "kit": 1,
 	"allowed_mask": Guns.ALL_WEAPONS, "single_primary": false, "shields": true, "headshots": false,
-	"friendly_fire": false, "auto_fire": false, "series": 0}
+	"friendly_fire": false, "auto_fire": false, "series": 0, "devices": false}
 const ARSENAL := ["Магазин", "Фиксированный", "Набор оружия", "Тренировка"]
 const SERIES := {0: "Один матч", 2: "До двух побед", 3: "До трёх побед", ROTATION: "Смена пар"}
 const GROUPS := {"Все": Guns.ALL_WEAPONS, "Винтовки": [1, 4, 9, 11, 12], "Пистолеты": [5, 8, 13],
@@ -126,6 +126,8 @@ static func normalize(r: Dictionary) -> void:
 	else:
 		r.erase("single_primary")
 		r.erase("shields")
+	if arsenal in [FIXED, FREE] or r.get("headshots", false):
+		r.erase("devices")
 	if arsenal in [FIXED, FREE]:
 		r.cash = 0
 	if arsenal == FREE:
@@ -139,6 +141,7 @@ func _include(key: String) -> bool:
 		"bots": return _draft.mode == Rules.TEAMS or Rules.scenario(_draft) != Rules.CLASSIC
 		"bot_limit", "skill": return _draft.bots
 		"friendly_fire": return _draft.mode == Rules.TEAMS
+		"devices": return arsenal not in [FIXED, FREE] and not _draft.get("headshots", false)
 		"kit": return arsenal == FIXED
 		"allowed_mask": return arsenal == GROUP
 		"single_primary", "shields": return arsenal != FIXED and Rules.shop_enabled(_draft)

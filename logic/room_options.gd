@@ -3,8 +3,8 @@ extends RefCounted
 ## Each key has a fixed type and width. Input never supplies dictionary keys.
 const Guns = preload("res://logic/ballistics.gd")
 const FIELDS := ["arena", "skill", "bot_limit", "arsenal", "kit", "allowed_mask",
-	"single_primary", "shields", "headshots", "friendly_fire", "auto_fire", "series"]
-const FLAGS := ["single_primary", "shields", "headshots", "friendly_fire", "auto_fire"]
+	"single_primary", "shields", "headshots", "friendly_fire", "auto_fire", "series", "devices"]
+const FLAGS := ["single_primary", "shields", "headshots", "friendly_fire", "auto_fire", "devices"]
 const BASE := ["mode", "size", "bots", "minutes", "limit", "cash"]
 const CUSTOM := 254
 const ARENAS := ["Full", "Long", "Mid", "Tunnels", "Site B", "Перегрузка", "Смена", "Последний этаж", "После закрытия", "Сектор Н"]
@@ -27,6 +27,8 @@ static func valid(r: Dictionary, enabled: Array, count: int) -> bool:
 		return false
 	var arsenal: int = r.get("arsenal", 0)
 	if arsenal not in [0, 1, 2, 3] or (arsenal in [1, 3] and r.cash):
+		return false
+	if r.get("devices", false) and (arsenal == 1 or r.get("headshots", false)):
 		return false
 	if r.has("kit") and (arsenal != 1 or not Guns.valid_weapon(r.kit)):
 		return false

@@ -100,12 +100,16 @@ static func frag(at: int, victim: int, attacker: int, weapon: int, zone: int) ->
 	data[8] = zone
 	return data
 
+static func valid_cause(id: int) -> bool:
+	const Gear = preload("res://logic/ordnance.gd")
+	return Ballistics.valid_weapon(id) or id in [Gear.FRAG, Gear.KNIFE, Gear.MINE, Gear.FIRE]
+
 static func valid_frag(data: PackedByteArray, limit: int) -> bool:
 	if data.size() != 9 or data[0] != Kind.FRAG or data[5] >= limit or data[6] > limit or data[8] > 2:
 		return false
 	if data[6] == 0:
 		return data[7] == 0 and data[8] == 0
-	return Ballistics.valid_weapon(data[7])
+	return valid_cause(data[7])
 
 static func hello(team := -1) -> PackedByteArray:
 	var data := packet(Kind.HELLO, 6 if team < 0 else 7)

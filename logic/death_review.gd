@@ -75,7 +75,7 @@ func confirm(event: Dictionary, local: int, player: Callable) -> void:
 func details() -> String:
 	if fall:
 		return "Вы вышли за пределы арены"
-	var gun := Guns.weapon_name(weapon) if Guns.valid_weapon(weapon) else "Попадание"
+	var gun: String = Guns.weapon_name(weapon) if Guns.valid_weapon(weapon) else preload("res://logic/gear_icons.gd").NAMES.get(weapon, "Попадание")
 	var part := "в голову" if zone == Zones.HEAD else ("в ноги" if zone == Zones.LEGS else "в корпус")
 	return "%s   ·   %s" % [gun, part] + ("   ·   %d м" % distance if distance >= 0 else "")
 
