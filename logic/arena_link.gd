@@ -35,7 +35,7 @@ signal trade_received(terms: Dictionary)
 signal equipped(weapon: int)
 signal ground_list(items: Dictionary)
 signal elimination(tick: int, victim: int, attacker: int, weapon: int, zone: int)
-signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool, shield: int)
+signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool, shield: int, ally: int)
 
 var _peer: ENetMultiplayerPeer
 var _meter := Meter.new()
@@ -462,7 +462,8 @@ func _dispatch(data: PackedByteArray) -> void:
 				var p := Wire.vector(data, 4)
 				if p.is_finite() and p.length() < 250:
 					hurt.emit(data[1], data[2], data[3], p)
-					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4), data[16] >> 3)
+					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4),
+							(data[16] >> 3) & 3, int(bool(data[16] & Wire.FRIENDLY_HIT)))
 
 func hold(pressed: bool) -> void:
 	if _holding == pressed and (not pressed or _server_tick < _hold_tick):

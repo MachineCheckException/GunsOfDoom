@@ -32,8 +32,17 @@ func reset(hp := 100) -> void:
 	_joined_late = hp < 100
 	_friendly_hits.clear()
 
-func hit(run, victim: int, attacker: int, amount: int, source: Vector3, part: int, lethal: bool) -> bool:
-	var ally: bool = run.team_mode and victim != attacker and Wire.side(victim) == Wire.side(attacker)
+func hit(run, victim: int, attacker: int, amount: int, source: Vector3, part: int, lethal: bool, relation := -1) -> bool:
+	# Teams can change between the lethal hit and the next room snapshot.
+	# Prefer the relationship at impact, not the slot's starting team.
+	var ally := relation == 1
+	if relation < 0 and run.team_mode and victim != attacker:
+		var roles: Dictionary = run.arena.room_state.get("objective", {}) if run.friends else {}
+		if roles.get("sides", false):
+			var sides: int = roles.get("yellow", 0)
+			ally = ((sides >> victim) & 1) == ((sides >> attacker) & 1)
+		else:
+			ally = Wire.side(victim) == Wire.side(attacker)
 	if ally and lethal:
 		# A team kill carries no credited attacker in the following FRAG.
 		_friendly_hits[victim] = attacker

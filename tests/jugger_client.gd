@@ -37,7 +37,11 @@ func _run() -> void:
 	await _capture("owner")
 	var next: Run = others[0]
 	var candidate = room.variant.by_slot(next.local_slot)
-	room._die(room.variant.by_slot(owner.local_slot), candidate)
+	var heavy = room.variant.by_slot(owner.local_slot)
+	room._apply_hit(candidate, heavy, 18, 0, candidate.body.eye())
+	await _wait(8)
+	_check(next.review.dealt == 18 and owner.review.taken == 18, "damage against a dynamic enemy")
+	room._die(heavy, candidate)
 	await _wait(116)
 	_check(next.local_team == 1 and next.runner.hp == 300 and next.runner.steps.heavy, "new owner")
 	_check(owner.local_team == 0 and not owner.runner.steps.heavy, "hunter restored")

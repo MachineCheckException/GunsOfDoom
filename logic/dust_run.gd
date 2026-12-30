@@ -1453,10 +1453,10 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int, 
 	var eye := spectator.camera.global_position if spectator.active else runner.camera.global_position
 	trails.launch(muzzle, origin, ends, weapon, own, eye if team_mode or friends else Vector3.INF)
 
-func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false, shield := 0) -> void:
+func _hurt(victim: int, attacker: int, amount: int, source: Vector3, zone := HitZones.BODY, lethal := false, shield := 0, relation := -1) -> void:
 	if not online:
 		return
-	var ally := review.hit(self, victim, attacker, amount, source, zone, lethal)
+	var ally := review.hit(self, victim, attacker, amount, source, zone, lethal, relation)
 	if attacker == local_slot and ally:
 		# The server sends a friendly-fire warning. No hit reward or kill toast.
 		return

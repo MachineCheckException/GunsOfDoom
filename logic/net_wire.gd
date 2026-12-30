@@ -10,7 +10,7 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
-const REVISION := 21
+const REVISION := 22
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
@@ -27,6 +27,7 @@ const GEAR_BYTES := 10
 const CREDITS_SHIFT := Runner.GEAR_BITS - 48
 const SHIELD_HIT := 1
 const SHIELD_BROKEN := 2
+const FRIENDLY_HIT := 1 << 5
 const MAX_HP := 4095
 const PLAYER_BYTES := 50 + GEAR_BYTES + 9
 const TEAM_STATE_BYTES := 5 + TEAM_SLOTS * PLAYER_BYTES + 8
@@ -196,17 +197,17 @@ static func endpoints(data: PackedByteArray) -> PackedVector3Array:
 		ends.append(end)
 	return ends
 
-static func hurt(victim: int, attacker: int, amount: int, origin: Vector3, zone := 0, lethal := false, shield := 0) -> PackedByteArray:
+static func hurt(victim: int, attacker: int, amount: int, origin: Vector3, zone := 0, lethal := false, shield := 0, ally := false) -> PackedByteArray:
 	var data := packet(Kind.HURT, 17)
 	data[1] = victim
 	data[2] = attacker
 	data[3] = amount
 	_put_vector(data, 4, origin)
-	data[16] = zone | (int(lethal) << 2) | (shield << 3)
+	data[16] = zone | (int(lethal) << 2) | (shield << 3) | (FRIENDLY_HIT if ally else 0)
 	return data
 
 static func valid_hurt(amount: int, flags: int) -> bool:
-	return amount > 0 and amount <= 100 + Ballistics.MAX_SHIELD and (flags & 3) < 3 and (flags >> 3) <= SHIELD_BROKEN
+	return amount > 0 and amount <= 100 + Ballistics.MAX_SHIELD and (flags & 3) < 3 and ((flags & ~FRIENDLY_HIT) >> 3) <= SHIELD_BROKEN
 
 # Only the recipient gets this optional notification. The balance is always
 # read from snapshots, so older revision 9 clients can ignore this message.

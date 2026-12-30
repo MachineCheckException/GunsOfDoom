@@ -309,7 +309,7 @@ func _weapons(f: Server.Fighter) -> void:
 			# cooldown 43, every unlock, shield 50, spin 36 and max credits.
 			var fixture := PackedByteArray([0xde, 0x7b, 0xef, 0xc9, 0xeb, 0x2f, 0x93, 0xff, 0xff, 0x3f])
 			var gear_at := Frame.HEADER + Frame.BASE + 4
-			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 21 byte layout")
+			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 22 byte layout")
 			_corrupt_gear(full, false)
 			_corrupt_gear(packed, true)
 			raw[0] |= 48
@@ -361,6 +361,9 @@ func _events() -> void:
 		_check(not Wire.valid_frag(bad_record, 60), "invalid elimination")
 	var shot := Wire.shot(Wire.TEAM_SLOTS - 1, Vector3.ZERO, PackedVector3Array([Vector3.FORWARD]), Guns.RIVET)
 	_check(Wire.endpoints(shot) == PackedVector3Array([Vector3.FORWARD]), "RIVET endpoint")
+	var friendly := Wire.hurt(0, 1, 22, Vector3.ZERO, 1, true, Wire.SHIELD_BROKEN, true)
+	_check(Wire.valid_hurt(22, friendly[16]) and friendly[16] & Wire.FRIENDLY_HIT and ((friendly[16] >> 3) & 3) == Wire.SHIELD_BROKEN, "friendly shield hit")
+	_check(not Wire.valid_hurt(22, friendly[16] | 64) and not Wire.valid_hurt(22, friendly[16] | (3 << 3)), "unknown damage flags")
 	var hurt := Wire.hurt(0, Wire.TEAM_SLOTS - 1, 22, Vector3.ZERO)
 	var group := PackedByteArray([Wire.Kind.EVENTS, shot.size()])
 	group.append_array(shot)

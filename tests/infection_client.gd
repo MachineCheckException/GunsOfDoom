@@ -41,7 +41,11 @@ func _run() -> void:
 	await _wait()
 	var hunter = room.variant.by_slot(alpha.local_slot)
 	var first: Run = survivors.pop_front()
-	room._die(room.variant.by_slot(first.local_slot), hunter)
+	var foe = room.variant.by_slot(first.local_slot)
+	room._apply_hit(foe, hunter, 16, 0, foe.body.eye())
+	await _wait(8)
+	_check(first.review.dealt == 16 and alpha.review.taken == 16, "role sides override numeric slots")
+	room._die(foe, hunter)
 	await _wait(155)
 	_check(first.online and first.local_team == 1 and first.runner.hp == 125 and first.runner.weapon == Run.Ballistics.BLADE, "conversion in place")
 	for client: Run in party:

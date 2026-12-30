@@ -501,7 +501,7 @@ func _apply_hit(f: Fighter, enemy: Fighter, power: int, zone: int, start: Vector
 	if armor_before > 0:
 		shield = Wire.SHIELD_HIT if enemy.body.armor > 0 else Wire.SHIELD_BROKEN
 	var lethal := enemy.body.hp == 0
-	_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, zone, lethal, shield))
+	_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, zone, lethal, shield, allied))
 	if lethal and allied:
 		# No score, kill streak, weapon advance, damage credit or assist.
 		_die(enemy, null)

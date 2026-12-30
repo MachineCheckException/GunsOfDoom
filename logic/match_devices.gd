@@ -120,7 +120,7 @@ func _impact(owner: int, slot: int, amount: int, zone: int, at: Vector3, kind: i
 	if not self_hit and not ally:
 		room._record_damage(attacker, target, hit)
 	var lethal: bool = not target.body.hp
-	room._broadcast(Net.hurt(slot, owner, hit, at, zone, lethal, shield))
+	room._broadcast(Net.hurt(slot, owner, hit, at, zone, lethal, shield, ally and not self_hit))
 	if lethal:
 		if self_hit or ally:
 			room._die(target, null)
