@@ -38,6 +38,14 @@ var aim_blend := 0.0
 var _aim_progress := 0.0
 # A peer from before the optional aiming extension only knows hip rules.
 var aim_rules := true
+const SLIDE_TICKS := 32
+const SLIDE_LOCK := 84
+const SLIDE_STEER := 0.94 # radians per second
+var slide_ticks := 0
+var slide_wait := 0
+var _ran := false
+var _duck_down := false
+var _entry_speed := 0.0
 var crouched := false
 var _eye_height := EYE
 var _rise_offset := 0.0
@@ -95,6 +103,10 @@ func reset(spawn: Vector3) -> void:
 	_rise_offset = 0
 	_jump_buffer = 0
 	_ground_grace = 0
+	slide_ticks = 0
+	slide_wait = 0
+	_ran = false
+	_duck_down = false
 	_set_low(false)
 	super.reset(spawn)
 	weapon = equipped
@@ -436,13 +448,39 @@ func _step_rise(start: Transform3D, motion: Vector3) -> float:
 		return 0.0
 	return rise
 
+func _slide(cmd: Command) -> void:
+	slide_wait = maxi(0, slide_wait - 1)
+	if not is_on_floor() or cmd.jump:
+		slide_ticks = 0
+	elif _ran and cmd.crouch and not _duck_down and not slide_wait and not cmd.aim:
+		var speed := Vector2(velocity.x, velocity.z).length()
+		if speed >= RUN * 0.78:
+			_entry_speed = minf(speed, RUN)
+			slide_ticks = SLIDE_TICKS
+			slide_wait = SLIDE_LOCK
+	_ran = cmd.sprint and not cmd.crouch and not cmd.aim and is_on_floor()
+	if not cmd.synthetic:
+		_duck_down = cmd.crouch
+
+func _slide_step(planar: Vector3, goal: Vector3, delta: float) -> Vector3:
+	# Braking on contact is permanent. A wall, slope or repeated crouch
+	# cannot restore velocity lost earlier in the slide.
+	var speed := minf(planar.length(), lerpf(DUCK, _entry_speed, float(slide_ticks - 1) / (SLIDE_TICKS - 1)))
+	if not goal.is_zero_approx():
+		var turn := planar.signed_angle_to(goal, Vector3.UP)
+		planar = planar.rotated(Vector3.UP, clampf(turn, -SLIDE_STEER * delta, SLIDE_STEER * delta))
+	slide_ticks -= 1
+	return planar.normalized() * speed
+
 func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 	_advance_aim(cmd)
 	yaw = wrapf(yaw + cmd.look.x, -PI, PI)
 	pitch = clampf(pitch + cmd.look.y, -1.49, 1.49)
 	sway = lerpf(sway, clampf(cmd.look.x * 175.0 + cmd.move.y * 3.0, -11.0, 11.0), 0.28)
-	if cmd.crouch != crouched and (cmd.crouch or _can_stand()):
-		_set_low(cmd.crouch)
+	_slide(cmd)
+	var low := cmd.crouch or slide_ticks > 0
+	if low != crouched and (low or _can_stand()):
+		_set_low(low)
 	_eye_height = move_toward(_eye_height, LOW_EYE if crouched else EYE, delta * 5.1)
 	_rise_offset = move_toward(_rise_offset, 0, delta * 4.1)
 	_jump_buffer = 0.12 if cmd.jump else maxf(0, _jump_buffer - delta)
@@ -469,7 +507,7 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 		# A simultaneous stick and jump press should still push off from rest.
 		if jumping and not wish.is_zero_approx() and planar.length() < TAKEOFF_PUSH:
 			impulse = maxf(impulse, TAKEOFF_PUSH - planar.length())
-		planar = planar.move_toward(goal, impulse)
+		planar = _slide_step(planar, goal, delta) if slide_ticks else planar.move_toward(goal, impulse)
 		velocity.x = planar.x
 		velocity.z = planar.z
 	var from := position

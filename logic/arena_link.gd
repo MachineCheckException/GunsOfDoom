@@ -524,6 +524,7 @@ func reconcile(body: Runner, state: Dictionary) -> void:
 		var old := body.position
 		body.position = state.position
 		body.velocity = state.velocity
+		body.slide_ticks = 0
 		offset = body.position - old
 	else:
 		offset *= 0.38
