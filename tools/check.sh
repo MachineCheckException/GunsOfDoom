@@ -65,6 +65,7 @@ run_check --headless --fixed-fps 70 --script res://tests/skirmish.gd
 run_check --headless --fixed-fps 70 --script res://tests/match_honors.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/forge_document.gd
+run_check --headless --fixed-fps 70 --script res://tests/forge_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_mobility.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_drill.gd
