@@ -316,6 +316,8 @@ func _room_packet(data: PackedByteArray) -> void:
 			elif state.phase != Rules.LIVE:
 				_slot = -1
 				_team = -1
+			if _slot >= 0 and state.get("objective", {}).get("sides", false):
+				_team = int(bool(state.objective.yellow & (1 << _slot)))
 			room_updated.emit(state)
 			if starting and _slot >= 0:
 				joined.emit(_slot)
@@ -386,7 +388,10 @@ func _dispatch(data: PackedByteArray) -> void:
 			if group and Rules.single_primary(room_state.rules):
 				group |= Wire.Ballistics.BLADE_MASK
 			var roster := Frame.players(data, party, single, group) if data[0] == Wire.Kind.FRAME else Wire.players(data, party, single, group)
-			if party and _team < 0:
+			if party and room_state.get("objective", {}).get("sides", false):
+				for remote: Dictionary in roster:
+					remote.team = int(bool(room_state.objective.yellow & (1 << remote.slot)))
+			elif party and _team < 0:
 				# FFA uses the same slot width, with no allied side.
 				for remote: Dictionary in roster:
 					remote.team = -1

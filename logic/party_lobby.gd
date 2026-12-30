@@ -752,6 +752,8 @@ func _details(r: Dictionary) -> String:
 	var details := ["%d×%d" % [r.size, r.size] if r.mode == Rules.TEAMS else "Мест %d" % r.size]
 	if r.minutes:
 		details.append("%d мин" % r.minutes)
+	if Rules.infection(r):
+		return "3 мин  ·  8 с на разбег" + ("  ·  С ботами" if r.bots else "")
 	if Rules.scenario(r) == Rules.RELAY:
 		details.append("по очереди")
 	elif Rules.scenario(r) == Rules.HUNT:

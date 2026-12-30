@@ -39,6 +39,9 @@ const PRECISION := 17
 const MIRROR := 18
 const HUNT := 19
 const RELAY := 20
+const SURVIVAL := 21
+const INFECTION := 22
+const INFECTED_BOTS := 23
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -81,7 +84,11 @@ const CARDS := {
 	HUNT: {"title": "Охота за лидером", "summary": "3–8 · за лидера два очка", "arena": 5,
 		"mode": FFA, "size": 8, "minutes": 5, "limit": 20, "cash": 150, "min": 3, "single_primary": true},
 	RELAY: {"title": "Эстафета", "summary": "2×2 – 4×4 · два круга", "arena": 8,
-		"mode": TEAMS, "size": 4, "min": 4, "minutes": 0, "limit": 2, "weapon": 1, "single": true}
+		"mode": TEAMS, "size": 4, "min": 4, "minutes": 0, "limit": 2, "weapon": 1, "single": true},
+	INFECTION: {"title": "Заражение", "summary": "Site B · 4–10 · продержитесь", "arena": 4,
+		"mode": FFA, "size": 10, "min": 4, "minutes": 3, "limit": 0, "weapon": 1},
+	INFECTED_BOTS: {"title": "Заражение с ИИ", "summary": "Site B · 1–6 · продержитесь", "arena": 4,
+		"mode": FFA, "size": 6, "minutes": 3, "limit": 0, "weapon": 1, "bots": true}
 }
 
 static func presets() -> Array[int]:
@@ -116,7 +123,12 @@ static func poll_arenas(rules: Dictionary) -> Array[int]:
 static func training(r: Dictionary) -> bool:
 	return r.get("arsenal", 0) == 3
 
+static func infection(r: Dictionary) -> bool:
+	return scenario(r) in [INFECTION, INFECTED_BOTS]
+
 static func group_mask(r: Dictionary) -> int:
+	if infection(r):
+		return Options.Guns.STARTER_MASK | Options.Guns.BLADE_MASK | 1
 	if r.get("arsenal", 0) != 2:
 		return 0
 	return r.get("allowed_mask", Options.Guns.ALL_WEAPONS)

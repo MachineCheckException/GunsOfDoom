@@ -80,7 +80,7 @@ func _player(slot: int) -> Dictionary:
 	if _run.friends:
 		var row := Rules.by_slot(_run.arena.room_state, slot)
 		if not row.is_empty():
-			return {"id": row.id, "name": row.name, "team": team}
+			return {"id": row.id, "name": row.name, "team": row.get("team", team)}
 	var bot: bool = _run.bot_mode and slot != _run.local_slot
 	for peer: Dictionary in _run.peers:
 		if peer.slot == slot:

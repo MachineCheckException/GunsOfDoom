@@ -30,6 +30,7 @@ var _results: Array[Dictionary] = []
 var trade := preload("res://logic/weapon_trade.gd").new()
 const VariantRules = preload("res://logic/match_variant.gd")
 var variant: VariantRules
+var role_starts := {}
 var race := Race.new()
 var series := Series.new()
 var layout := Layout.new()
@@ -103,7 +104,7 @@ func _configure(next: Dictionary) -> void:
 
 func _has_opponents() -> bool:
 	if rules.mode == Rules.FFA:
-		return members.size() >= 2
+		return rules.bots or members.size() >= 2
 	if rules.bots:
 		return true
 	var present := 0
@@ -311,11 +312,14 @@ func depart(peer: int) -> void:
 		return
 	var member := members[peer]
 	reservations.erase(peer)
+	for previous: Dictionary in role_starts.values():
+		previous.erase(member.id)
 	members.erase(peer)
 	series.roster_changed(member.id, phase == Rules.LIVE)
 	humans = members.size()
 	if members.is_empty():
 		host = 0
+		role_starts.clear()
 		round_id = 0
 		rules = Rules.defaults()
 		series = Series.new()
@@ -353,6 +357,14 @@ func _depart_live(peer: int, member: Dictionary) -> void:
 			_fill_vacancies()
 
 func _fill_vacancies() -> void:
+	if rules.mode == Rules.FFA:
+		var taken := 0
+		for fighter: Fighter in fighters.values():
+			taken |= 1 << fighter.slot
+		for id in rules.size:
+			if not (taken & (1 << id)):
+				_create_fighter(-1 - id, id)
+		return
 	var budget: int = rules.get("bot_limit", 0) if rules.get("bot_limit", 0) else Rules.capacity(rules)
 	var occupied := 0
 	var counts := [0, 0]
@@ -436,6 +448,7 @@ func _launch() -> void:
 	phase = Rules.LIVE
 	match Rules.scenario(rules):
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
+		Rules.INFECTION, Rules.INFECTED_BOTS: variant = preload("res://logic/infection_match.gd").new(self)
 		Rules.RELAY: variant = preload("res://logic/relay_match.gd").new(self)
 		Rules.HUNT: variant = preload("res://logic/hunt_match.gd").new(self)
 	if variant:

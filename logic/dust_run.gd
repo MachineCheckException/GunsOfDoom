@@ -810,6 +810,10 @@ func _room_updated(state: Dictionary) -> void:
 	recovery.clear()
 	callouts.sync()
 	if state.phase == PartyRules.LIVE:
+		if state.get("objective", {}).get("sides", false):
+			local_team = arena._team
+			for member: Dictionary in peers:
+				member.team = int(bool(state.objective.yellow & (1 << member.slot)))
 		race_step = PartyRules.race_step(state.rules)
 		if race_step:
 			race_points = PartyRules.player(state, arena._member).get("progress", 0)
@@ -1227,6 +1231,8 @@ func _snapshot(states: Array) -> void:
 		note_time = 0
 		sound.play("blast")
 	runner.hp = current.hp
+	if friends:
+		runner.movement_scale = 1.15 / 1.08 if arena.room_state.get("objective", {}).get("melee", 0) & (1 << local_slot) else 1.0
 	if runner.hp <= 0:
 		runner.clear_aim()
 	var previous_gun := runner.weapon
@@ -1275,10 +1281,9 @@ func _sync_remote(state: Dictionary) -> void:
 		model.quality = options.values.quality
 		avatars[slot] = model
 		_steps[slot] = Footsteps.new()
-		if team_mode and state.team == local_team:
-			_steps[slot].gain_db = -8.0
 	var actor := avatars[slot]
 	var track := _steps[slot]
+	track.gain_db = -8.0 if team_mode and state.team == local_team else 0.0
 	var audible: bool = state.hp > 0 and not sound.muted
 	if audible and (team_mode or friends):
 		var distance := 16.0 if team_mode and state.team == local_team else 30.0
@@ -1443,6 +1448,12 @@ func step(cmd: Command, delta: float) -> void:
 		combat.tick(delta)
 		trails.tick(delta, spectator.camera if spectator.active else runner.camera)
 		return
+	if friends and local_slot >= 0 and arena.room_state.get("objective", {}).get("frozen", 0) & (1 << local_slot):
+		runner.velocity = Vector3.ZERO
+		runner.clear_aim()
+		arena.submit(Command.new(), runner)
+		trails.tick(delta, runner.camera)
+		return
 	runner.aim_rules = not online or bot_mode or arena.aim_enabled
 	if cmd.aim:
 		cmd.sprint = false
@@ -1451,6 +1462,9 @@ func step(cmd: Command, delta: float) -> void:
 	if mode == Mode.PLAY and options.values.assist:
 		assist.apply(self, cmd)
 	var pressed := cmd.shoot
+	if friends and PartyRules.infection(arena.room_state.get("rules", {})) and arena.room_state.get("objective", {}).get("frozen", 0):
+		pressed = false
+		cmd.shoot = false
 	if friends and arena.release_required:
 		arena.release_required = pressed
 		cmd.shoot = false

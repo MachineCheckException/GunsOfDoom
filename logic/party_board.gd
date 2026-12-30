@@ -132,7 +132,7 @@ func update_state(state: Dictionary) -> void:
 		_host = false
 		_reset()
 		return
-	_teams = _state.rules.mode == Rules.TEAMS
+	_teams = _state.rules.mode == Rules.TEAMS or Rules.infection(_state.rules)
 	_results = _state.phase == Rules.RESULTS
 	if reset and _results:
 		_played_arena = Rules.arena_title(Rules.arena(_state.rules))
@@ -141,7 +141,7 @@ func update_state(state: Dictionary) -> void:
 	_ready_count = 0
 	_humans = 0
 	for row: Dictionary in _state.players:
-		_groups[Wire.side(row.slot) if _teams else 0].append(row)
+		_groups[row.get("team", Wire.side(row.slot)) if _teams else 0].append(row)
 		if row.id != 0 and not row.get("left", false):
 			_humans += 1
 			if row.ready or row.id == _state.host:
@@ -149,7 +149,7 @@ func update_state(state: Dictionary) -> void:
 	_mine = Rules.player(_state, _state.you)
 	for group: Array in _groups:
 		group.sort_custom(_before)
-	var side := Wire.side(_mine.slot) if _teams and not _mine.is_empty() else 0
+	var side: int = _mine.get("team", Wire.side(_mine.slot)) if _teams and not _mine.is_empty() else 0
 	_my_index = _groups[side].find(_mine)
 	var count := maxi(_groups[0].size(), _groups[1].size())
 	pages = maxi(1, ceili(float(count) / ROWS))
@@ -305,6 +305,8 @@ func _title() -> String:
 		return "Командный бой" if _teams else "Каждый за себя"
 	if _state.winner == -1:
 		return "Ничья"
+	if Rules.infection(_state.rules):
+		return "Люди выжили" if _state.winner == 0 else "Победили заражённые"
 	if _teams:
 		return "Победили красные" if _state.winner == 0 else "Победили жёлтые"
 	var winner := Rules.by_slot(_state, _state.winner)
@@ -375,8 +377,9 @@ func _table(side: int, x: float, width: float) -> void:
 		team_mark(Vector2(x + 12, 48), side, color, 0.9)
 		var score := str(_state.red if side == 0 else _state.yellow)
 		var score_px := _font_size(score, names - 72, 18, true)
-		var label_px := _font_size(TEAM_NAMES[side], names - 31 - measure(score, score_px, true), 13, true)
-		caption(x + 25, 48, TEAM_NAMES[side], label_px, color, LEFT, true)
+		var team_label: String = ["Люди", "Заражённые"][side] if Rules.infection(_state.rules) else TEAM_NAMES[side]
+		var label_px := _font_size(team_label, names - 31 - measure(score, score_px, true), 13, true)
+		caption(x + 25, 48, team_label, label_px, color, LEFT, true)
 		caption(x + names - 2, 48, score, score_px, CHALK, RIGHT, true)
 	else:
 		draw_rect(Rect2(x, 36, width, 24), PLATE)
