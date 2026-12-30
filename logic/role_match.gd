@@ -1,7 +1,7 @@
 extends "res://logic/match_variant.gd"
 ## Slots remain stable while sides change. An identity can migrate to a new
 ## ENet peer without stealing another player's place in the rotation.
-func opening_role() -> int:
+func opening_role(preferred := 0) -> int:
 	var card := Rules.scenario(room.rules)
 	var record: Dictionary = room.role_starts.get(card, {})
 	var options := {}
@@ -20,8 +20,8 @@ func opening_role() -> int:
 			minimum = times
 		if times == minimum:
 			candidates.append(id)
-	var selected: int = candidates[room._rng.randi_range(0, candidates.size() - 1)]
-	record[selected] = minimum + 1
+	var selected: int = preferred if options.has(preferred) else candidates[room._rng.randi_range(0, candidates.size() - 1)]
+	record[selected] = record.get(selected, 0) + 1
 	room.role_starts[card] = record
 	return options[selected]
 

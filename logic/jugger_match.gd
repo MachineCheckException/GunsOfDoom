@@ -8,10 +8,12 @@ var tenure := {}
 var delay := 0
 var progress := 0
 var notice_until := 0
+var following_race := false
 
 func begin() -> void:
 	custom_score = true
-	var selected := opening_role()
+	following_race = room.race_champion > 0
+	var selected := opening_role(room.race_champion)
 	status = {"sides": true, "star": selected, "yellow": 1 << selected,
 			"points": {}, "title": "до 12", "progress": 0, "total": AWARD}
 
@@ -19,7 +21,7 @@ func joined() -> void:
 	for f in room.fighters.values():
 		status.points[f.slot] = 0
 		tenure[f.slot] = 0
-	_notice("Джаггернаут — " + name_of(status.star))
+	_notice(("Победитель гонки — " if following_race else "Джаггернаут — ") + name_of(status.star))
 
 func _notice(text: String) -> void:
 	status.detail = text

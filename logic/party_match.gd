@@ -33,6 +33,9 @@ const Tournament = preload("res://logic/tournament_match.gd")
 var variant: VariantRules
 signal device_packet(peer: int, data: PackedByteArray)
 var role_starts := {}
+# Member identity survives seat changes and a reserved reconnect. A later
+# entrant must never inherit the previous race winner's opening turn.
+var race_champion := 0
 var race := Race.new()
 var series := Series.new()
 var layout := Layout.new()
@@ -328,6 +331,8 @@ func depart(peer: int) -> void:
 		return
 	var member := members[peer]
 	reservations.erase(peer)
+	if race_champion == member.id:
+		race_champion = 0
 	for previous: Dictionary in role_starts.values():
 		previous.erase(member.id)
 	members.erase(peer)
@@ -491,6 +496,7 @@ func _launch() -> void:
 		Rules.HUNT: variant = preload("res://logic/hunt_match.gd").new(self)
 	if variant:
 		variant.begin()
+	race_champion = 0
 	score_on_kill = not (variant and variant.custom_score)
 	for peer in members:
 		var slot: int = members[peer].slot
@@ -508,6 +514,11 @@ func _finish(reason: int, winner: int) -> void:
 	series.record(Rules.arena(rules), winner, members)
 	if race.needed:
 		race.finish(tick)
+		if reason in [Rules.TIME, Rules.LIMIT] and winner >= 0:
+			for member: Dictionary in members.values():
+				if member.slot == winner:
+					race_champion = member.id
+					break
 	_results = _rows()
 	_reset_votes()
 	_clear_fighters()

@@ -59,6 +59,7 @@ run_check --headless --fixed-fps 70 --script res://tests/tournament_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/mission_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/series_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/gun_race.gd
+run_check --headless --fixed-fps 70 --script res://tests/race_champion.gd
 run_check --headless --fixed-fps 70 --script res://tests/chamber.gd
 run_check --headless --fixed-fps 70 --script res://tests/short_modes.gd
 run_check --headless --fixed-fps 70 --script res://tests/roles.gd
