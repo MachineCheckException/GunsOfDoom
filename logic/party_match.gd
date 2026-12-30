@@ -409,6 +409,8 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 		issued = race.weapon(f.slot)
 	if issued:
 		f.body.equip_fixed(issued, not Rules.single_weapon(rules))
+	elif Rules.single_primary(rules):
+		f.body.equip_slots()
 
 func _fire(f: Fighter, active: Array) -> void:
 	if race.winner < 0:
@@ -437,7 +439,17 @@ func _reward(f: Fighter, reason: int) -> void:
 		super._reward(f, reason)
 
 func buy(f: Fighter, data: PackedByteArray) -> bool:
-	return Rules.shop_enabled(rules) and super.buy(f, data)
+	if phase != Rules.LIVE or not Rules.shop_enabled(rules):
+		return false
+	if not Rules.single_primary(rules):
+		return super.buy(f, data)
+	# A delayed confirmation can never donate the replacement bought
+	# since the original card was shown, even if the life is unchanged.
+	if f.bot or f.id <= 0 or data.size() != 7 or data[0] != Wire.Kind.BUY or data.decode_u32(1) != f.life:
+		return false
+	if data[6] != f.body.replacement(data[5]):
+		return false
+	return f.body.purchase(data[5])
 
 func _spawn(f: Fighter) -> void:
 	if layout.arena != Layout.FULL:

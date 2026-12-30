@@ -1,0 +1,65 @@
+extends "res://tests/party_client.gd"
+## Slotted kit through the real menu, including server-side stale confirmations.
+const Guns = Run.Ballistics
+const Shop = preload("res://logic/armory_panel.gd")
+
+func _tap_shop(box: Rect2) -> void:
+	box.position += (a.armory.size / 2.0).round()
+	_tap(a, box)
+
+func _run() -> void:
+	var space := _space()
+	space.add_child(server)
+	space.add_child(finder)
+	_check(server.listen(HOST, PORT) == OK and finder.advertise(PORT, HOST, DISCOVERY) == OK, "bind")
+	a = _client(true)
+	b = _client()
+	await _wait(5)
+	await _enter(a, "Смена")
+	await _enter(b, "Напарник")
+	await _card(a, Rules.PAIRS)
+	await _lobby(b, "primary")
+	await _lobby(a, "primary")
+	await _wait(228)
+	var room := server.party
+	var f := room.fighters[a.arena._peer.get_unique_id()]
+	_check(a.runner.has_weapon(Guns.BLADE) and a.runner.weapon == Guns.PISTOL and a.runner.credits == 150, "kit")
+	_check(not room.buy(f, Server.Wire.buy(f.life, 3, 0)), "price")
+	a.open_armory()
+	_tap_shop(a.armory.weapon_button(1))
+	await _wait(25)
+	_check(a.runner.weapon == 1 and a.runner.credits == 0 and f.body.single_primary, "receipt")
+	f.body.credits = 450
+	await _wait()
+	_check(not room.buy(f, Server.Wire.buy(f.life, 3)) and not room.buy(f, Server.Wire.buy(f.life, 3, 0)), "cannot skip confirmation")
+	a.open_armory()
+	_tap_shop(a.armory.weapon_button(3))
+	await _wait()
+	await _capture("replace")
+	_check(a.armory._pending == 3 and f.body.credits == 450, "no early debit")
+	a.navigate_back()
+	_check(a.armory.visible and a.armory._pending == Shop.NONE, "back cancels confirmation")
+	_tap_shop(a.armory.weapon_button(3))
+	_tap_shop(a.armory.control(Shop.CONFIRM))
+	await _wait(26)
+	_check(a.runner.weapon == 3 and f.body.weapon == 3 and a.runner.credits == 250, "new primary after confirmation")
+	_check(a.runner.owned_mask == (4 | Guns.STARTER_MASK | Guns.BLADE_MASK), "exactly one primary retained")
+	_check(not room.buy(f, Server.Wire.buy(f.life, 2, 1)) and f.body.credits == 250, "reject stale replacement")
+	a.previous_weapon()
+	await _wait(18)
+	_check(a.runner.weapon == Guns.PISTOL, "sidearm")
+	a.select_weapon(Guns.BLADE)
+	await _wait(19)
+	_check(a.runner.weapon == Guns.BLADE and f.body.weapon == Guns.BLADE, "melee")
+	await _capture("knife")
+	var life := f.life
+	room._die(f, null)
+	await _wait(186)
+	_check(a.runner.weapon == Guns.PISTOL and a.runner.owned_mask == (Guns.STARTER_MASK | Guns.BLADE_MASK), "starter kit restored")
+	_check(not room.buy(f, Server.Wire.buy(life, 1, 0)), "previous life")
+	a.leave_match()
+	b.leave_match()
+	await _wait()
+	if not failed:
+		print("PASS: slotted weapons, confirmed replacement, stale order, melee and respawn, touch=", a.mobile)
+	quit(int(failed))

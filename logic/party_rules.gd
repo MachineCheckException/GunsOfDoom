@@ -24,6 +24,7 @@ const QUICK_RACE := 4
 const TERMINAL_BRAWL := 5
 const SHIFT := 6
 const ROOF_KNIVES := 7
+const PAIRS := 8
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -40,7 +41,9 @@ const CARDS := {
 	SHIFT: {"title": "Смена", "summary": "Завод · команды 3×3 · магазин", "arena": 6,
 		"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 25, "cash": 400},
 	ROOF_KNIVES: {"title": "На острие", "summary": "Крыши · только BLADE", "arena": 7,
-		"weapon": 7, "mode": FFA, "size": 6, "minutes": 3, "limit": 10, "single": true}
+		"weapon": 7, "mode": FFA, "size": 6, "minutes": 3, "limit": 10, "single": true},
+	PAIRS: {"title": "Пары", "summary": "Site B · 2×2 · один основной", "arena": 4,
+		"mode": TEAMS, "size": 2, "minutes": 5, "limit": 25, "cash": 150, "single_primary": true}
 }
 
 static func presets() -> Array[int]:
@@ -66,6 +69,9 @@ static func single_weapon(r: Dictionary) -> bool:
 
 static func swap_sides(r: Dictionary) -> bool:
 	return scenario(r) in [LONG_DUEL, SNIPERS]
+
+static func single_primary(r: Dictionary) -> bool:
+	return CARDS.get(scenario(r), {}).get("single_primary", r.get("single_primary", false))
 
 static func shop_enabled(r: Dictionary) -> bool:
 	return fixed_weapon(r) == 0

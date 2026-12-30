@@ -180,10 +180,12 @@ static func valid_income(data: PackedByteArray) -> bool:
 		Ballistics.Income.RESPAWN: return data[2] <= maxi(Ballistics.RESPAWN_MIN, Ballistics.RESPAWN_REWARD)
 	return false
 
-static func buy(life: int, weapon: int) -> PackedByteArray:
+static func buy(life: int, weapon: int, replacing := -1) -> PackedByteArray:
 	var data := packet(Kind.BUY, 6)
 	data.encode_u32(1, life)
 	data[5] = weapon
+	if replacing >= 0:
+		data.append(replacing)
 	return data
 
 # A shield can break between two snapshots. A receipt still confirms

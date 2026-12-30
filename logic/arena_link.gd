@@ -379,12 +379,12 @@ func _dispatch(data: PackedByteArray) -> void:
 					hurt.emit(data[1], data[2], data[3], p)
 					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4), data[16] >> 3)
 
-func buy_weapon(which: int) -> bool:
+func buy_weapon(which: int, replacing := -1) -> bool:
 	if not _peer or _slot < 0 or _life == 0 or not Wire.Ballistics.valid_item(which):
 		return false
 	if _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return false
-	var request := Wire.buy(_life, which)
+	var request := Wire.buy(_life, which, replacing)
 	_meter.outgoing += request.size()
 	Wire.send(_peer, 1, request)
 	_peer.host.flush()

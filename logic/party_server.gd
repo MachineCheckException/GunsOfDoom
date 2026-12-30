@@ -143,7 +143,7 @@ func receive(id: int, data: PackedByteArray) -> void:
 				_inputs(fighters[id], data)
 				_last_seen[id] = Time.get_ticks_msec()
 		Wire.Kind.BUY:
-			if phase == Rules.LIVE and fighters.has(id) and data.size() == 6 and Ballistics.valid_item(data[5]):
+			if phase == Rules.LIVE and fighters.has(id) and data.size() in [6, 7] and Ballistics.valid_item(data[5]):
 				Wire.send(_channel, id, Wire.receipt(data, buy(fighters[id], data)))
 
 func check_timeouts(cutoff: int, expired: Array[int]) -> void:

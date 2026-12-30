@@ -46,6 +46,8 @@ const RAMP_STEP := 6
 const RAMP_MAX := 36
 const STARTER_MASK := 1 << (PISTOL - 1)
 const ALL_WEAPONS := (1 << WEAPON_COUNT) - 1
+const BLADE_MASK := 1 << (BLADE - 1)
+const SHOP_MASK := ALL_WEAPONS & ~BLADE_MASK & ~(1 << (HAMMER - 1))
 enum Income { KILL, ASSIST, RESPAWN }
 const KILL_REWARD := 150
 const ASSIST_REWARD := 75

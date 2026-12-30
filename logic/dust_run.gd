@@ -486,7 +486,9 @@ func request_reload() -> void:
 
 func _sync_armory() -> void:
 	armory.free_roam = not online
-	armory.allowed_mask = Ballistics.ALL_WEAPONS & ~(1 << (Ballistics.BLADE - 1)) & ~(1 << (Ballistics.HAMMER - 1))
+	armory.allowed_mask = Ballistics.SHOP_MASK
+	armory.single_primary = friends and PartyRules.single_primary(arena.room_state.get("rules", {}))
+	runner.single_primary = armory.single_primary
 	armory.left_handed = mobile and touch.stick_home.x >= touch.center.x
 	armory.current_weapon = runner.weapon
 	armory.credits = runner.credits
@@ -553,7 +555,8 @@ func select_weapon(which: int) -> void:
 		return
 	if _awaiting_weapon or runner.credits < Ballistics.price(which):
 		return
-	var sent := bot_match.buy(bot_match.fighters[1], ArenaLink.Wire.buy(life, which)) if bot_mode else arena.buy_weapon(which)
+	var replacing := runner.replacement(which) if armory.single_primary else -1
+	var sent := bot_match.buy(bot_match.fighters[1], ArenaLink.Wire.buy(life, which)) if bot_mode else arena.buy_weapon(which, replacing)
 	_close_armory()
 	if sent:
 		_awaiting_weapon = which

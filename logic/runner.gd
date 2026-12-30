@@ -20,6 +20,7 @@ var ballistics := Ballistics.new()
 var credits := 0
 var owned_mask := Ballistics.ALL_WEAPONS
 var previous := 0
+var single_primary := false
 var magazines := PackedInt32Array()
 var reload_ticks := 0
 var spin := 0
@@ -104,6 +105,7 @@ func reset_inventory(free_roam := false) -> void:
 
 func lose_loadout() -> void:
 	previous = 0
+	single_primary = false
 	clear_aim()
 	owned_mask = Ballistics.STARTER_MASK
 	weapon = Ballistics.PISTOL
@@ -179,6 +181,42 @@ func restore_gear(state: Dictionary) -> void:
 func has_weapon(which: int) -> bool:
 	return Ballistics.valid_weapon(which) and bool(owned_mask & (1 << (which - 1)))
 
+func equip_slots() -> void:
+	single_primary = true
+	owned_mask |= Ballistics.BLADE_MASK
+
+func in_slot(kind: int) -> int:
+	if has_weapon(weapon) and Ballistics.slot(weapon) == kind:
+		return weapon
+	for id in range(1, Ballistics.WEAPON_COUNT + 1):
+		if has_weapon(id) and Ballistics.slot(id) == kind:
+			return id
+	return 0
+
+func replacement(which: int) -> int:
+	if single_primary and Ballistics.valid_weapon(which):
+		return in_slot(Ballistics.slot(which))
+	return 0
+
+# Install rounds and ownership as one operation. An incoming firearm can
+# replace the one being reloaded, but cannot clear its recovery timer.
+func take_weapon(which: int, rounds: int) -> void:
+	var old := replacement(which)
+	if old:
+		owned_mask &= ~(1 << (old - 1))
+		magazines[old - 1] = Ballistics.capacity(old)
+		if previous == old:
+			previous = 0
+	owned_mask |= 1 << (which - 1)
+	magazines[which - 1] = rounds
+	if old and old == weapon:
+		clear_aim()
+		reload_ticks = 0
+		spin = 0
+		weapon = which
+		ballistics.profile = which
+		cooldown = maxi(cooldown, SWAP_TICKS)
+
 func purchase(which: int, free := false) -> bool:
 	if hp <= 0 or not Ballistics.valid_item(which) or has_weapon(which) or which in [Ballistics.BLADE, Ballistics.HAMMER]:
 		return false
@@ -190,7 +228,7 @@ func purchase(which: int, free := false) -> bool:
 	if shield > 0:
 		armor = shield
 	else:
-		owned_mask |= 1 << (which - 1)
+		take_weapon(which, Ballistics.capacity(which))
 	return true
 
 # Shield points absorb damage before health. Return only actual damage,

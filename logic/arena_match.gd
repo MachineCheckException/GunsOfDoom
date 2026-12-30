@@ -225,7 +225,7 @@ func _move(f: Fighter, delta: float) -> bool:
 			if body.purchase(primary):
 				cmd.switch_to = primary
 				cmd.shoot = false
-		elif body.has_weapon(1) and not body.has_weapon(2):
+		elif not body.single_primary and body.has_weapon(1) and not body.has_weapon(2):
 			body.purchase(2)
 	body.run_tick(cmd, delta, _sound)
 	# Only the server grants recovery, and only for a tick it actually
