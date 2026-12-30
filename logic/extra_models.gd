@@ -10,6 +10,7 @@ const GUNS := [
 	preload("res://art/arsenal/fang.glb"),
 	preload("res://art/arsenal/whisper.glb"),
 	preload("res://art/arsenal/twin.glb"),
+	preload("res://art/arsenal/bolt.glb"),
 ]
 const ICONS := [
 	preload("res://art/ui/weapons/blade.png"),
@@ -19,6 +20,7 @@ const ICONS := [
 	preload("res://art/ui/weapons/fang.png"),
 	preload("res://art/ui/weapons/whisper.png"),
 	preload("res://art/ui/weapons/twin.png"),
+	preload("res://art/ui/weapons/bolt.png"),
 ]
 const MUZZLES := [
 	Vector3(0, 0.167, -0.231),
@@ -28,6 +30,7 @@ const MUZZLES := [
 	Vector3(0, 0.006, -0.767),
 	Vector3(0, 0.004, -0.506),
 	Vector3(0.125, 0.012, -0.171),
+	Vector3(0, 0.040, -0.583),
 ]
 const SIGHT_RESTS := [
 	Vector3(0, -0.160, -0.349),
@@ -37,8 +40,9 @@ const SIGHT_RESTS := [
 	Vector3(0, -0.113, -0.413),
 	Vector3(0, -0.088, -0.337),
 	Vector3(0, -0.111, -0.389),
+	Vector3(0, -0.106, -0.381),
 ]
-const SIGHT_PITCH := [0.0, 0.022, 0.007, 0.012, 0.005, 0.005, 0.0]
+const SIGHT_PITCH := [0.0, 0.022, 0.007, 0.012, 0.005, 0.005, 0.0, 0.014]
 const MAG_GRIPS := [
 	Vector3.ZERO,
 	Vector3(-0.034, 0, -0.058),
@@ -47,6 +51,7 @@ const MAG_GRIPS := [
 	Vector3(0, -0.108, -0.146),
 	Vector3(0, -0.146, -0.148),
 	Vector3(0.125, -0.164, 0.045),
+	Vector3(0, 0.040, -0.151),
 ]
 const BOLT_GRIPS := [
 	Vector3.ZERO,
@@ -56,8 +61,9 @@ const BOLT_GRIPS := [
 	Vector3(-0.096, -0.011, 0.025),
 	Vector3(-0.068, 0.011, -0.014),
 	Vector3(0.112, 0.024, 0.034),
+	Vector3(-0.045, 0.037, -0.118),
 ]
-const BOLT_TRAVEL := [0.0, 0.022, 0.079, 0.036, 0.103, 0.052, 0.040]
+const BOLT_TRAVEL := [0.0, 0.022, 0.079, 0.036, 0.103, 0.052, 0.040, 0.269]
 const PINS := [
 	Vector3(0, 0.167, -0.231),
 	Vector3(0, 0.079, -0.211),
@@ -66,6 +72,7 @@ const PINS := [
 	Vector3(0, 0.092, -0.511),
 	Vector3(0, 0.072, -0.315),
 	Vector3(0.125, 0.046, -0.122),
+	Vector3(0, 0.0845, -0.435),
 ]
 const HIP_OFFSETS := [
 	Vector3(-0.003, 0.110, 0.036),
@@ -75,6 +82,7 @@ const HIP_OFFSETS := [
 	Vector3(0.013, -0.016, -0.035),
 	Vector3(-0.019, 0.029, 0.021),
 	Vector3(-0.211, 0.055, 0.049),
+	Vector3(-0.041, 0.008, -0.026),
 ]
 const HIP_ANGLES := [
 	Vector3(-0.117, 0.300, 0.248),
@@ -84,6 +92,7 @@ const HIP_ANGLES := [
 	Vector3(0.003, -0.002, -0.015),
 	Vector3(-0.007, 0.038, -0.021),
 	Vector3(0.026, -0.070, 0.047),
+	Vector3(-0.009, -0.004, 0.017),
 ]
 
 # The imported operator's right hand already wraps this grip. Build the matching
