@@ -453,6 +453,9 @@ func return_to_title() -> void:
 	reset(Mode.TITLE)
 
 func _use_context(kind: StringName, id: int) -> void:
+	if kind == &"knife":
+		equipment.collect_knife(id)
+		return
 	if mode != Mode.PLAY or not online or runner.hp <= 0 or connecting:
 		return
 	if kind == &"objective":
@@ -473,8 +476,10 @@ func _nearby() -> void:
 	if online and mode == Mode.PLAY and not connecting and runner.hp > 0:
 		if friends and preload("res://logic/objective_action.gd").prompt(self, action):
 			return
-		if trade_hint.prompt(self, action) or ground_view.prompt(runner, arena._server_tick, action):
+		if trade_hint.prompt(self, action) or equipment.knife_prompt(action) or ground_view.prompt(runner, arena._server_tick, action):
 			return
+	elif range_session.active and equipment.knife_prompt(action):
+		return
 	action.dismiss()
 
 func _input(event: InputEvent) -> void:

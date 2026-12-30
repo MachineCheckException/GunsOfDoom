@@ -69,6 +69,7 @@ var _rounds := 0
 var _misses := 0
 
 func _init() -> void:
+	ordnance.recover_knives = true
 	ordnance.damage.connect(_flight_hit)
 	ordnance.blinded.connect(_flash_hit)
 	ordnance.event.connect(_flight_event)

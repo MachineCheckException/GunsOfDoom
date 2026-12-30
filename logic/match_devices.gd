@@ -36,6 +36,7 @@ func _init(host, in_party := true) -> void:
 	if Gear.BARRIER in choices:
 		field = Field.new()
 		field.host(room,self)
+	flight.recover_knives = true
 	flight.cover.connect(hit)
 	flight.blinded.connect(_flash)
 	flight.flash_view = _flash_view
@@ -141,7 +142,7 @@ func gather() -> void:
 
 func step() -> void:
 	var deployed := field != null and field.active()
-	if flight.count() or (deployed and field.needs_targets()):
+	if flight.needs_targets() or (deployed and field.needs_targets()):
 		gather()
 	if deployed:
 		field.step(boxes,teams)
@@ -196,6 +197,8 @@ func _set_slot(f, kind: int, reason: int) -> void:
 func _buy(f, kind: int) -> bool:
 	if not Rules.shop_enabled(room.rules) or (room.variant and not room.variant.shop(f)) or slots[f.slot].kind == kind:
 		return false
+	if kind == Gear.KNIFE and flight.outstanding_knife(f.slot):
+		return false
 	if kind == Gear.MINE and (not field or not field.can_deploy(kind, f.slot)):
 		return false
 	var cost := 0 if Rules.training(room.rules) else Catalog.price(kind)
@@ -220,7 +223,16 @@ func _use(f, kind: int) -> bool:
 		return false
 	_next[f.slot] = room.tick + 28
 	body.cooldown = 15
-	_set_slot(f, kind if Rules.training(room.rules) else 0, Packet.CONSUMED)
+	_set_slot(f, kind if kind != Gear.KNIFE and Rules.training(room.rules) else 0, Packet.CONSUMED)
+	return true
+
+func _collect_knife(f, id: int) -> bool:
+	var body: Runner = f.body
+	if slots[f.slot].kind or body.mantle.remaining or (room.variant and room.variant.frozen(f)):
+		return false
+	if not flight.take_knife(id, f.slot, body.position, body.eye(), room._space, body.collision_mask):
+		return false
+	_set_slot(f, Gear.KNIFE, Packet.RECOVERED)
 	return true
 
 func accept(f, data: PackedByteArray) -> bool:
@@ -230,6 +242,8 @@ func accept(f, data: PackedByteArray) -> bool:
 	if req.is_empty():
 		return false
 	if req.kind in choices and slots[f.slot].serial == req.serial:
+		if req.op == Packet.RECLAIM and req.kind == Gear.KNIFE and _collect_knife(f, req.id):
+			return true
 		if req.op == Packet.BUY and _buy(f, req.kind):
 			return true
 		if req.op == Packet.USE and not (room.variant and room.variant.frozen(f)) and _use(f, req.kind):

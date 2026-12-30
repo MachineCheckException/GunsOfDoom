@@ -24,6 +24,8 @@ const HAMMER_SPEED := 24.0
 const HAMMER_RADIUS := 3.0
 const HAMMER_DAMAGE := 80
 const KNIFE_SPEED := 25.0
+const KNIFE_WINDOW := HZ * 30
+const KNIFE_REACH := 1.5
 const THROW_SPEED := 16.0
 const FRAG_FUSE := 175
 const FRAG_RADIUS := 4.0
@@ -69,6 +71,9 @@ class Round:
 		return {"op": op, "id": id, "kind": kind, "owner": owner,
 				"pos": pos, "vel": vel, "ticks": ticks}
 
+# Simulations without inventory can still consume the terminal END.
+# In a room and at the range retain the exact id for a single collection.
+var recover_knives := false
 var friendly_fire := false
 var _live: Dictionary[int, Round] = {}
 var _smoke: Dictionary[int, Vector3] = {}
@@ -134,6 +139,41 @@ func active() -> bool:
 
 func count() -> int:
 	return _live.size()
+
+func needs_targets() -> bool:
+	for id: int in _live:
+		var r := _live[id]
+		if not r.field or r.kind == FIRE:
+			return true
+	return false
+
+func outstanding_knife(owner: int) -> int:
+	for id: int in _live:
+		var r := _live[id]
+		if r.kind == KNIFE and r.owner == owner:
+			return id
+	return 0
+
+static func knife_reachable(point: Vector3, feet: Vector3, eye: Vector3,
+		space: PhysicsDirectSpaceState3D, mask: int) -> bool:
+	if feet.distance_squared_to(point) > KNIFE_REACH * KNIFE_REACH or absf(feet.y - point.y) > .75:
+		return false
+	var ray := PhysicsRayQueryParameters3D.create(eye, point + Vector3.UP * .12, mask)
+	return space.intersect_ray(ray).is_empty()
+
+func take_knife(id: int, claimant: int, feet: Vector3, eye: Vector3,
+		space: PhysicsDirectSpaceState3D, mask: int) -> bool:
+	var r: Round = _live.get(id)
+	if not r or not r.field or r.kind != KNIFE or claimant < 0:
+		return false
+	if claimant != r.owner and outstanding_knife(claimant):
+		return false
+	if not knife_reachable(r.pos, feet, eye, space, mask):
+		return false
+	# Remove the item before emitting CLEAR. Even synchronous listeners
+	# cannot claim it twice, and no request selects a substitute id.
+	_clear(r)
+	return true
 
 func can_launch(kind: int, owner: int) -> bool:
 	if owner < 0 or speed(kind) <= 0 or _live.size() >= CAP:
@@ -275,8 +315,11 @@ func trip_mine(space: PhysicsDirectSpaceState3D, mask: int, owner: int, team: in
 
 func _end(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary,
 		slot: int, zone: int) -> void:
-	if not _live.erase(r.id):
+	var keep := r.kind == KNIFE and recover_knives
+	if not _live.has(r.id):
 		return
+	if not keep:
+		_live.erase(r.id)
 	r.ticks = 0
 	if r.kind == HAMMER:
 		_blast(space, r, boxes, teams, HAMMER_RADIUS, HAMMER_DAMAGE, slot)
@@ -286,13 +329,23 @@ func _end(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: 
 			if power > 0:
 				damage.emit(r.owner, slot, power, zone, r.pos, r.kind, r.id)
 		if r.kind == KNIFE:
-			# One END owns the pickup, even when the knife hit a player. A
-			# logout, out-of-bounds flight or missing floor produces CLEAR.
+			# A damage callback can close the round or remove a player.
+			if keep and not _live.has(r.id):
+				return
 			var floor_hit := _wall(space, r.pos, r.pos + Vector3.DOWN * 32)
 			if floor_hit.is_empty() or floor_hit.normal.y < .5:
-				event.emit(r.record(CLEAR))
+				if keep:
+					_clear(r)
+				else:
+					event.emit(r.record(CLEAR))
 				return
 			r.pos = floor_hit.position
+			if keep:
+				r.field = true
+				r.vel = Vector3.ZERO
+				r.ticks = KNIFE_WINDOW
+				event.emit(r.record(FIELD))
+				return
 	event.emit(r.record(END))
 
 func _flight(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:

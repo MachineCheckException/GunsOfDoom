@@ -114,14 +114,14 @@ func trail(kind: int, head: Vector3, dir: Vector3, travelled: float) -> void:
 	if dist < .3:
 		return
 	var tint: Color = Shapes.COLORS[kind]
-	var slow := kind not in [Gear.HAMMER,Gear.BOLT]
+	var slow := kind not in [Gear.HAMMER,Gear.BOLT,Gear.KNIFE]
 	var width := .022 if slow else .044
 	width = maxf(width,minf(dist,35)*.0042)
 	var len := .40 if slow else (1.7 if kind == Gear.BOLT else 1.22)
 	var tail := head - dir*minf(minf(len,dist*.6),travelled)
 	tint.a = .53 if slow else .93
 	_streak(tail,head,tint,width)
-	if kind in [Gear.HAMMER,Gear.BOLT] or dist > 5.0:
+	if not slow or dist > 5.0:
 		_glow(head-dir*.08,tint,width*1.52)
 
 func finish(delta: float, soft_flash := false) -> void:

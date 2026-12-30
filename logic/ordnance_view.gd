@@ -20,6 +20,7 @@ class Prop:
 	var remaining := 0.0
 	var ticks := 0
 	var heard := false
+	var owner := -1
 	var body: MeshInstance3D
 
 var quality := 1
@@ -34,6 +35,7 @@ var _retired: Dictionary[int, bool] = {}
 var _models: Dictionary[int, Mesh] = {}
 var _fringe: ArrayMesh
 var _cloud: SphereMesh
+var _ring: ArrayMesh
 var _veil := 0.0
 var _ray := PhysicsRayQueryParameters3D.new()
 var _dirty := false
@@ -119,15 +121,46 @@ func obscured(a: Vector3, b: Vector3) -> bool:
 			return true
 	return false
 
+func outstanding_knife(owner: int) -> int:
+	for id: int in _props:
+		var r := _props[id]
+		if r.kind == Gear.KNIFE and r.owner == owner:
+			return id
+	return 0
+
+func nearest_knife(owner: int, feet: Vector3, eye: Vector3, layers: int) -> int:
+	var mine := outstanding_knife(owner)
+	var nearest := INF
+	var which := 0
+	for id: int in _props:
+		var r := _props[id]
+		if r.op != Gear.FIELD or r.kind != Gear.KNIFE or (mine and mine != id):
+			continue
+		var d := feet.distance_squared_to(r.pos)
+		if d < nearest and Gear.knife_reachable(r.pos, feet, eye, get_world_3d().direct_space_state, layers):
+			nearest = d
+			which = id
+	return which
+
 func _new_body(r: Prop) -> MeshInstance3D:
 	var prop := MeshInstance3D.new()
 	prop.name = "Gear%d" % r.id
 	prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	prop.position = r.pos
-	if r.op != Gear.FIELD:
+	if r.op != Gear.FIELD or r.kind == Gear.KNIFE:
 		if not _models.has(r.kind):
 			_models[r.kind] = Shapes.flight(r.kind)
 		prop.mesh = _models[r.kind]
+		if r.op == Gear.FIELD:
+			if not _ring:
+				_ring = Shapes.knife_ring()
+			prop.position += Vector3.UP * .15
+			prop.basis = Basis(Vector3.UP,r.id*.73) * Basis(Vector3.RIGHT,-1.28)
+			var marker := MeshInstance3D.new()
+			marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			marker.mesh = _ring
+			marker.transform = prop.transform.affine_inverse() * Transform3D(Basis.IDENTITY, r.pos + Vector3.UP * .018)
+			prop.add_child(marker)
 	elif r.kind == Gear.SMOKE:
 		if not _cloud:
 			_cloud = Shapes.smoke()
@@ -178,7 +211,7 @@ func _accept(record: Dictionary, silent: bool) -> void:
 			if trails:
 				trails.impact(kind,pos,id,quality)
 		return
-	if ticks <= 0 or (op == Gear.FIELD and kind not in [Gear.SMOKE,Gear.FIRE]):
+	if ticks <= 0 or (op == Gear.FIELD and kind not in [Gear.SMOKE,Gear.FIRE,Gear.KNIFE]):
 		return
 	var current: Prop = _props.get(id)
 	if current:
@@ -194,6 +227,7 @@ func _accept(record: Dictionary, silent: bool) -> void:
 	if not current:
 		current = Prop.new()
 		current.id = id
+		current.owner = record.get("owner",-1)
 		current.kind = kind
 		current.pos = pos
 		current.op = op
@@ -211,6 +245,8 @@ func _accept(record: Dictionary, silent: bool) -> void:
 	_pose(current)
 	if not silent:
 		Audio.cue(_sound,record)
+		if op == Gear.FIELD and kind == Gear.KNIFE and trails:
+			trails.impact(kind,pos,id,quality)
 
 func _pose(r: Prop) -> void:
 	if r.op == Gear.FIELD:

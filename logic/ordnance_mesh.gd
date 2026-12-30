@@ -90,6 +90,26 @@ static func flight(kind: int) -> ArrayMesh:
 				_quad(st, a-u-v, a-u+v, a+u+v, a+u-v, WHITE)
 	return st.commit()
 
+# A broken amber ring sits just above the floor. All resting blades
+# share one mesh with normal depth testing, including the four steel tabs.
+static func knife_ring() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.vertex_color_use_as_albedo = true
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	st.set_material(material)
+	for i in 32:
+		if i % 8 in [1,7]:
+			continue
+		var a := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 32)
+		var b := Vector3.RIGHT.rotated(Vector3.UP, (i + 1) * TAU / 32)
+		var tab := i % 8 == 0
+		var inner := .135 if tab else .189
+		_quad(st, a * .208, b * .208, b * inner, a * inner, WHITE if tab else Color("ff9b41"))
+	return st.commit()
+
 static func smoke() -> SphereMesh:
 	var cloud := SphereMesh.new()
 	cloud.radius = Gear.SMOKE_RADIUS

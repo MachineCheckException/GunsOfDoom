@@ -18,9 +18,23 @@ static func request(op: int, life: int, serial: int, kind: int) -> PackedByteArr
 	data[8] = kind
 	return data
 
+static func knife_request(life: int, serial: int, id: int) -> PackedByteArray:
+	if id <= 0 or id > 65535:
+		return PackedByteArray()
+	var data := request(RECLAIM, life, serial, Gear.KNIFE)
+	data.resize(11)
+	data.encode_u16(9, id)
+	return data
+
 static func action(data: PackedByteArray, life: int) -> Dictionary:
-	if data.size() != 9 or data[0] != Net.Kind.DEVICE or data[1] not in [BUY, USE, RECLAIM] \
+	if data.size() not in [9,11] or data[0] != Net.Kind.DEVICE or data[1] not in [BUY, USE, RECLAIM] \
 			or data.decode_u32(2) != life or not life or data[8] < Gear.FRAG or data[8] > Gear.BARRIER:
+		return {}
+	if data[1] == RECLAIM and data[8] == Gear.KNIFE:
+		if data.size() != 11 or not data.decode_u16(9):
+			return {}
+		return {"op": RECLAIM, "serial":data.decode_u16(6), "kind":Gear.KNIFE, "id":data.decode_u16(9)}
+	if data.size() != 9:
 		return {}
 	return {"op": data[1], "serial": data.decode_u16(6), "kind": data[8]}
 
