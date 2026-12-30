@@ -66,6 +66,8 @@ class Fighter:
 	var life_start := 0
 	var respawn := 0.0
 	var eliminated := false
+	var cause_weapon := 0
+	var cause_zone := 0
 	var last_spawn := -1
 	var last_packet := 0
 	var ack := 0
@@ -159,6 +161,8 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 	f.last_packet = Time.get_ticks_msec()
 	f.respawn = 0
 	f.eliminated = false
+	f.cause_weapon = 0
+	f.cause_zone = 0
 	f.idle = 10
 	f.skipped = 0
 	f.recover_until = 0
@@ -332,6 +336,8 @@ func _die(victim: Fighter, attacker: Fighter) -> void:
 	if attacker and (attacker == victim or fighters.get(attacker.id) != attacker \
 			or (attacker.team >= 0 and attacker.team == victim.team)):
 		return
+	var weapon := victim.cause_weapon if victim.cause_weapon else (attacker.body.weapon if attacker else 0)
+	_broadcast(Wire.frag(tick, victim.slot, attacker.slot if attacker else -1, weapon, victim.cause_zone))
 	var helpers := victim.contributors
 	victim.contributors = 0
 	victim.respawn_bonus = attacker != null
@@ -435,6 +441,8 @@ func _apply_hit(f: Fighter, enemy: Fighter, power: int, zone: int, start: Vector
 	var lethal := enemy.body.hp == 0
 	_broadcast(Wire.hurt(enemy.slot, f.slot, amount, start, zone, lethal, shield))
 	if lethal:
+		enemy.cause_weapon = f.body.weapon
+		enemy.cause_zone = zone
 		_die(enemy, f)
 
 static func cylinder_distance(origin: Vector3, dir: Vector3, target: Vector4) -> float:

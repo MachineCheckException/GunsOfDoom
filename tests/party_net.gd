@@ -20,6 +20,7 @@ class Phone extends Link:
 	var warning := ""
 	var shots := 0
 	var hits := 0
+	var frags := []
 	var frames := 0
 	var paid := false
 	var last_round := 0
@@ -32,6 +33,7 @@ class Phone extends Link:
 		room_notice.connect(func(text): warning = text)
 		volley.connect(func(_who, _start, _ends, _weapon): shots += 1)
 		hurt.connect(func(_vic, _att, _value, _pos): hits += 1)
+		elimination.connect(func(at, v, k, w, z): frags.append([at, v, k, w, z]))
 		receipt.connect(func(_item, ok): paid = ok)
 		income.connect(func(reason, value): payments.append(Vector2i(reason, value)))
 		snapshot.connect(func(states):
@@ -181,10 +183,12 @@ func _run() -> void:
 			break
 		a.submit(fire, shooter.body)
 	await _wait()
-	_check(duel.hits == 0 and duel.shots == 0 and duel.roster.size() == 1, "isolated duel")
+	_check(duel.frags.is_empty() and duel.hits == 0 and duel.shots == 0 and duel.roster.size() == 1, "isolated duel")
 	for p: Phone in [a, b, c]:
 		_check(p.phase() == Rules.RESULTS and p.room_state.reason == Rules.LIMIT and p.room_state.winner == shooter.slot, "winner by limit")
 		_check(p.shots == 12 and p.hits == 12, "last shot before results %d/%d" % [p.shots, p.hits])
+		_check(p.frags.size() == 1 and p.frags[0][0] > 0 and p.frags[0].slice(1) == [victim.slot, shooter.slot, Guns.PISTOL, 0],
+			"authoritative kill arrives exactly once before results")
 		var line := Rules.player(p.room_state, a._member)
 		_check(line.kills == 10 and line.damage == 100 and Rules.by_slot(p.room_state, victim.slot).deaths == 1, "real damage and final scoreboard")
 	_check(not b.buy_weapon(1) and not a.room_state.can_start and room.fighters.is_empty(), "frozen results")

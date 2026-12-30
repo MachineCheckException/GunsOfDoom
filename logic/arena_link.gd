@@ -29,6 +29,7 @@ signal income(reason: int, amount: int)
 signal hurt(victim: int, attacker: int, amount: int, source: Vector3)
 signal equipped(weapon: int)
 signal ground_list(items: Dictionary)
+signal elimination(tick: int, victim: int, attacker: int, weapon: int, zone: int)
 signal impact(victim: int, attacker: int, amount: int, source: Vector3, zone: int, lethal: bool, shield: int)
 
 var _peer: ENetMultiplayerPeer
@@ -326,7 +327,7 @@ func _receive(data: PackedByteArray) -> void:
 			_room_packet(data)
 			return
 		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.SHOT,
-				Wire.Kind.HURT, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
+				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
 	if data[0] == Wire.Kind.GROUND:
 		if _slot >= 0 and (_team >= 0 or _member):
@@ -418,6 +419,9 @@ func _dispatch(data: PackedByteArray) -> void:
 			if _slot >= 0 and data.size() == 7 and data.decode_u32(1) == _life \
 					and Wire.Ballistics.valid_item(data[5]) and data[6] <= 1:
 				receipt.emit(data[5], bool(data[6]))
+		Wire.Kind.FRAG:
+			if _slot >= 0 and Wire.valid_frag(data, limit) and data.decode_u32(1) >= room_state.get("start_tick", 0):
+				elimination.emit(data.decode_u32(1), data[5], data[6] - 1, data[7], data[8])
 		Wire.Kind.HURT:
 			if _slot >= 0 and data.size() == 17 and data[1] < limit and data[2] < limit \
 					and Wire.valid_hurt(data[3], data[16]):

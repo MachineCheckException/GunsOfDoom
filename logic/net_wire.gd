@@ -6,7 +6,7 @@ const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 
 enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
-	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME, REFRESH, REPAIR, GROUND, TAKE, EQUIPPED }
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME, REFRESH, REPAIR, GROUND, TAKE, EQUIPPED, FRAG }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
@@ -71,9 +71,12 @@ static func events(data: PackedByteArray) -> Array[PackedByteArray]:
 	while index < data.size():
 		var length := data[index]
 		index += 1
-		if length < 16 or index + length > data.size():
+		if length < 9 or index + length > data.size():
 			return []
-		if data[index] == Kind.HURT:
+		if data[index] == Kind.FRAG:
+			if length != 9 or not valid_frag(data.slice(index, index + length), TEAM_SLOTS):
+				return []
+		elif data[index] == Kind.HURT:
 			if length != 17 or not valid_hurt(data[index + 3], data[index + 16]):
 				return []
 		elif data[index] == Kind.SHOT:
@@ -85,6 +88,24 @@ static func events(data: PackedByteArray) -> Array[PackedByteArray]:
 		result.append(data.slice(index, index + length))
 		index += length
 	return result
+
+# Reliable, ordered after HURT. The room clock measures multi-kills even on a
+# jittery connection. No position or input from another player is included.
+static func frag(at: int, victim: int, attacker: int, weapon: int, zone: int) -> PackedByteArray:
+	var data := packet(Kind.FRAG, 9)
+	data.encode_u32(1, at)
+	data[5] = victim
+	data[6] = attacker + 1
+	data[7] = weapon
+	data[8] = zone
+	return data
+
+static func valid_frag(data: PackedByteArray, limit: int) -> bool:
+	if data.size() != 9 or data[0] != Kind.FRAG or data[5] >= limit or data[6] > limit or data[8] > 2:
+		return false
+	if data[6] == 0:
+		return data[7] == 0 and data[8] == 0
+	return Ballistics.valid_weapon(data[7])
 
 static func hello(team := -1) -> PackedByteArray:
 	var data := packet(Kind.HELLO, 6 if team < 0 else 7)

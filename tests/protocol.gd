@@ -353,6 +353,12 @@ func _corrupt_gear(data: PackedByteArray, compact: bool) -> void:
 		_check((Frame.players(bad) if compact else Wire.players(bad)).is_empty(), "invalid gear at %d" % field[0])
 
 func _events() -> void:
+	var record := Wire.frag(471, 59, 0, Wire.Ballistics.PIKE, 1)
+	var fall := Wire.frag(551, 0, -1, 0, 0)
+	_check(Wire.valid_frag(record, 60) and not Wire.valid_frag(record, 2) and Wire.valid_frag(fall, 2), "frag limits")
+	for bad_record in [Wire.frag(100, 0, -1, 1, 0), Wire.frag(100, 0, 1, 0, 0),
+			Wire.frag(100, 0, 1, 5, 3), Wire.frag(100, 0, 60, 5, 0), record.slice(0, 8)]:
+		_check(not Wire.valid_frag(bad_record, 60), "invalid elimination")
 	var shot := Wire.shot(Wire.TEAM_SLOTS - 1, Vector3.ZERO, PackedVector3Array([Vector3.FORWARD]), Guns.RIVET)
 	_check(Wire.endpoints(shot) == PackedVector3Array([Vector3.FORWARD]), "RIVET endpoint")
 	var hurt := Wire.hurt(0, Wire.TEAM_SLOTS - 1, 22, Vector3.ZERO)
@@ -361,6 +367,12 @@ func _events() -> void:
 	group.append(hurt.size())
 	group.append_array(hurt)
 	_check(Wire.events(group) == [shot, hurt], "ordered events from last team slot")
+	var batch := group.duplicate()
+	batch.append(record.size())
+	batch.append_array(record)
+	_check(Wire.events(batch) == [shot, hurt, record], "lethal impact precedes notification")
+	batch[-1] = 4
+	_check(Wire.events(batch).is_empty(), "invalid frag cannot leak a partial group")
 	_check(Wire.events(group.slice(0, group.size() - 1)).is_empty(), "partial event group")
 	var bad := group.duplicate()
 	bad[2] = Wire.Kind.EVENTS

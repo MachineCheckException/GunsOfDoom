@@ -235,7 +235,7 @@ func _broadcast_to(data: PackedByteArray, reliable: bool, room: Dictionary) -> v
 
 func _bundle(data: PackedByteArray, reliable: bool, batch: PackedByteArray, room: Dictionary) -> void:
 	# Flush each room independently so a volley never crosses matches.
-	if not reliable or data[0] not in [Wire.Kind.SHOT, Wire.Kind.HURT]:
+	if not reliable or data[0] not in [Wire.Kind.SHOT, Wire.Kind.HURT, Wire.Kind.FRAG]:
 		_flush(batch, room)
 		_broadcast_to(data, reliable, room)
 		return
