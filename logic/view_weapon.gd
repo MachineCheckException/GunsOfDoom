@@ -309,7 +309,9 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		_shot_at = seconds
 		_eject_brass(seconds, runner.velocity)
 	if progress > 0.0:
-		_reload(progress)
+		var cells = runner.get("magazines")
+		var rounds: int = cells[_shown - 1] if cells != null and cells.size() >= _shown else -1
+		_reload(progress, rounds)
 	if pistol or heavy:
 		var age := seconds - _shot_at
 		if age < 0.0 or age > 0.103:
@@ -416,17 +418,25 @@ func _sight(aim: float, kick: float, stroke: float) -> void:
 		position.z = draw.z
 	rotation = rotation.lerp(Vector3(pitch, 0.0, 0.0), t) + Vector3(0.0, 0.0, -0.074) * arc
 
-static func reload_lift(t: float) -> float:
+static func reload_lift(t: float, retained := false) -> float:
+	if retained:
+		return 0.86 * smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.69, 1.0, t))
 	return smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.79, 1.0, t))
 
-static func pull(t: float) -> float:
+static func pull(t: float, retained := false) -> float:
+	if retained:
+		return 0.0
 	return smoothstep(0.725, 0.80, t) * (1.0 - smoothstep(0.806, 0.86, t))
 
 static func _pivot(anchor: Vector3, destination: Vector3, angles: Vector3) -> Transform3D:
 	var turn := Basis.from_euler(angles)
 	return Transform3D(turn, destination - turn * anchor)
 
-static func departing_cell(id: int, t: float) -> Transform3D:
+static func departing_cell(id: int, t: float, retained := false) -> Transform3D:
+	# Keep hold of the partly filled magazine all the way down to the belt.
+	# An empty magazine tumbles out of the support hand instead.
+	if retained and t > 0.285:
+		return departing_cell(id, 0.285).interpolate_with(arriving_cell(id, 0.35), smoothstep(0.285, 0.35, t))
 	var anchor: Vector3 = MAG_GRIPS[id - 1]
 	var released := smoothstep(0.18, 0.285, t)
 	var drop := clampf((t - 0.285) / 0.17, 0, 1)
@@ -462,7 +472,7 @@ static func arriving_cell(id: int, t: float) -> Transform3D:
 		shift = Vector3(-0.176, -0.236, 0.080) * reach + Vector3(0, -0.127, -0.018) * seat
 	return _pivot(anchor, anchor + shift, Vector3(0.23, -0.14, 0.17) * reach)
 
-func _reload(t: float) -> void:
+func _reload(t: float, rounds: int) -> void:
 	# All parts sample the same authoritative reload phase. Reconciliation,
 	# cancellation, respawn or a skipped frame never leave a loose prop.
 	_reloading = true
@@ -477,15 +487,16 @@ func _reload(t: float) -> void:
 			_load_hand(_motion.grip, _motion.wrist, reload_lift(t))
 		return
 	var index := _shown - 1
-	var lift := reload_lift(t)
+	var retained := rounds > 0
+	var lift := reload_lift(t, retained)
 	var seat := smoothstep(0.54, 0.60, t) * (1.0 - smoothstep(0.60, 0.68, t))
-	var rack := pull(t)
+	var rack := pull(t, retained)
 	var twirl := sin(PI * smoothstep(0.18, 0.63, t))
 	position += Vector3(0.042, 0.107, -0.091) * lift
 	if _shown == Ballistics.PISTOL:
 		# Expose the magazine well, then lower the slide under the sight
 		# line so the support arm doesn't sweep across the target.
-		var level := smoothstep(0.60, 0.725, t) * (1.0 - smoothstep(0.816, 0.978, t))
+		var level := 0.0 if retained else smoothstep(0.60, 0.725, t) * (1.0 - smoothstep(0.816, 0.978, t))
 		position += Vector3(-0.004, 0.051, -0.080) * lift + Vector3(0.017, -0.107, -0.020) * level
 		rotation += Vector3(0.045, 0.125, -0.135) * lift
 		rotation.z += 0.25 * level
@@ -525,21 +536,22 @@ func _reload(t: float) -> void:
 		var feed := smoothstep(0.53, 0.60, t)
 		var batch := Vector3(-0.13, -0.37, 0.095) * gather * (1.0 - present)
 		batch += Vector3(0, -0.05, 0.061) * (1.0 - feed)
+		var single := rounds == Ballistics.capacity(_shown) - 1
 		for i in 2:
 			var shell := _loading[i]
-			shell.visible = t >= 0.30 and t < 0.60
+			shell.visible = (i == 0 or not single) and t >= 0.30 and t < 0.60
 			shell.rotation.x = PI * 0.5
-			shell.position = anchor + batch + Vector3((i - 0.5) * 0.029, 0.041, 0)
+			shell.position = anchor + batch + Vector3(0.0 if single else (i - 0.5) * 0.029, 0.041, 0)
 		target += batch
 		tilt = Vector3(0.52, -0.08, 0.075)
 	elif t >= 0.18 and t < 0.60:
-		var spent := departing_cell(_shown, t)
+		var spent := departing_cell(_shown, t, retained)
 		var fresh := arriving_cell(_shown, t)
-		_magazine.visible = t < 0.455
+		_magazine.visible = t < (0.35 if retained else 0.455)
 		_magazine.transform = spent
 		_spare.visible = t >= 0.35
 		_spare.transform = fresh
-		if t < 0.285:
+		if t < 0.285 or (retained and t < 0.35):
 			target = spent * anchor
 		elif t < 0.35:
 			target = (spent * anchor).lerp(fresh * anchor, smoothstep(0.285, 0.35, t))
@@ -550,8 +562,10 @@ func _reload(t: float) -> void:
 		_magazine.transform = Transform3D.IDENTITY
 		_spare.hide()
 	var reach := smoothstep(0.035, 0.18, t)
-	var latch := smoothstep(0.61, 0.725, t)
-	var back := smoothstep(0.85, 0.978, t)
+	# With a chambered round the hand seats the fresh magazine and returns
+	# directly to the fore-end. Only the empty path visits the handle.
+	var latch := 0.0 if retained else smoothstep(0.61, 0.725, t)
+	var back := smoothstep(0.65, 0.92, t) if retained else smoothstep(0.85, 0.978, t)
 	_bolt.position.z = BOLT_TRAVEL[index] * rack
 	var handle: Vector3 = (home if _shown == 2 else BOLT_GRIPS[index]) + Vector3.BACK * _bolt.position.z
 	if _shown == Motion.FANG:

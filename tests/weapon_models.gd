@@ -105,7 +105,8 @@ func _rivet() -> void:
 
 func _cycle(id: int) -> void:
 	player.weapon = id
-	player.magazines[id - 1] = 4
+	# A dry reload includes the full charging stroke.
+	player.magazines[id - 1] = 0
 	player.muzzle = 1.0
 	hands.pose(player, 0.0, 0, 0)
 	_check(hands._shown == id and hands._weapons[id - 1].visible, "equipped")

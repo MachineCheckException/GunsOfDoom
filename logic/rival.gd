@@ -91,6 +91,7 @@ var _bolt: Node3D
 var _pulse_frame: MeshInstance3D
 var _pulse_original: Mesh
 var _reload_ticks := 0.0
+var _retained := false
 var _shadow: MeshInstance3D
 var _marker: Sprite3D
 var _badge := -1
@@ -403,6 +404,9 @@ func sync(state: Dictionary, local_team: int = -1, collision_mask := 1) -> void:
 	if weapon >= Extra.FIRST:
 		_action_pose.supply(state.get("ammo", -1))
 	_reload_ticks = state.get("reload_ticks", 0) if alive else 0
+	# Compact bot frames omit the remaining ammo. Keep the full animation
+	# for them without adding another field to the network snapshot.
+	_retained = _reload_ticks > 0 and state.get("ammo", -1) > 0
 	wounded = alive and state.get("wounded", false)
 	if heavy != state.get("heavy", false):
 		heavy = not heavy
@@ -537,7 +541,7 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	var reload := 0.0
 	if _reload_ticks > 0 and weapon != Motion.BLADE:
 		reload = 1.0 - _reload_ticks / Ballistics.reload_duration(weapon)
-	var lift_weapon := Equipment.reload_lift(reload)
+	var lift_weapon := Equipment.reload_lift(reload, _retained)
 	var height := 0.889 + breath - 0.596*crouch - _motion*(0.012+0.062*lift)
 	var hips := Vector3(0.018*_motion*cycle, lerpf(height, 0.172, collapse), 0.092*crouch)
 	_hips.rotation = Vector3(collapse * PI * 0.5, 0, 0)
@@ -630,7 +634,7 @@ func _action(t: float) -> void:
 			_follow_load(t)
 		return
 	if weapon == 2:
-		_pump.position.z = Equipment.BOLT_TRAVEL[1] * Equipment.pull(t) if t > 0 \
+		_pump.position.z = Equipment.BOLT_TRAVEL[1] * Equipment.pull(t, _retained) if t > 0 \
 				else 0.122 * maxf(0.0, 1.0 - absf(_since_fire - 0.34) * 6.8)
 		return
 	if weapon == 1:
@@ -651,7 +655,7 @@ func _action(t: float) -> void:
 			_bolt.show()
 	if not _magazine:
 		return
-	_bolt.position.z = Equipment.BOLT_TRAVEL[weapon - 1] * Equipment.pull(t)
+	_bolt.position.z = Equipment.BOLT_TRAVEL[weapon - 1] * Equipment.pull(t, _retained)
 	if weapon == Ballistics.PISTOL:
 		_bolt.position.z = maxf(_bolt.position.z, Equipment.slide_travel(_since_fire))
 	elif weapon == Ballistics.RIVET:
@@ -659,11 +663,11 @@ func _action(t: float) -> void:
 		_load_box(t)
 	elif weapon in [Motion.TRIDENT, Motion.FANG, Motion.WHISPER]:
 		if weapon == Motion.FANG:
-			_bolt.rotation.z = -0.26 * Equipment.pull(t)
+			_bolt.rotation.z = -0.26 * Equipment.pull(t, _retained)
 		_load_box(t)
 	_magazine.visible = t < 0.32 or t > 0.41
 	if t >= 0.18 and t < 0.35:
-		_magazine.transform = Equipment.departing_cell(weapon, t)
+		_magazine.transform = Equipment.departing_cell(weapon, t, _retained)
 	elif t >= 0.35 and t < 0.60:
 		_magazine.transform = Equipment.arriving_cell(weapon, t)
 	else:
@@ -688,7 +692,11 @@ func _load_box(t: float) -> void:
 	var a := -1
 	var b := Grip.SEATED
 	var mix := smoothstep(0.035, 0.18, t)
-	if t >= 0.86:
+	if _retained and t >= 0.60:
+		a = Grip.SEATED
+		b = -1
+		mix = smoothstep(0.65, 0.92, t)
+	elif t >= 0.86:
 		a = Grip.HANDLE
 		b = -1
 		mix = smoothstep(0.86, 0.978, t)

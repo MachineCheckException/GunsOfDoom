@@ -384,9 +384,9 @@ func tick_reload(requested: bool, sound: Sound = null) -> void:
 			sound.play("release")
 		elif elapsed == roundi(total * 0.60):
 			sound.play("insert")
-		elif elapsed == roundi(total * 0.80):
+		elif elapsed == roundi(total * 0.80) and not ammo():
 			sound.play("rack")
-		elif elapsed == roundi(total * 0.86):
+		elif elapsed == roundi(total * (0.86 if not ammo() or weapon in [Ballistics.JUDGE, Ballistics.DOUBLE] else 0.66)):
 			sound.play("latch")
 
 # Charge only for rounds actually fired. Waiting for the bolt between
