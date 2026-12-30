@@ -41,6 +41,8 @@ var _steel := ShaderMaterial.new()
 var _fabric := ShaderMaterial.new()
 var _fire := ShaderMaterial.new()
 var _light := 0.0
+var _flash_frame := -1
+var _flash_tick := -1
 var _operator := -1
 var _team := -1
 var _shown := 0
@@ -200,6 +202,7 @@ func muzzle_position(rounds_before := -1) -> Vector3:
 	return _bursts[0].global_position
 
 func _select(id: int) -> void:
+	_flash_frame = -1
 	_reset_action()
 	_shot_at = -1.0
 	_last_power = 0.0
@@ -332,7 +335,21 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	for spent in _brass:
 		if spent.born >= 0.0:
 			_fly_brass(spent, seconds)
-	_flash(0.0 if runner.get("soft_flash") else power, twin, seconds, aim)
+	# Catch-up may consume an entire muzzle flash before the next draw.
+	# Hold only the visual for that frame, never the light, shot or recoil.
+	var shown_power := power
+	if runner.get("soft_flash"):
+		_flash_frame = -1
+		shown_power = 0.0
+	elif power >= .99 and prior < .99:
+		_flash_frame = Engine.get_process_frames()
+		_flash_tick = Engine.get_physics_frames()
+	elif _flash_frame >= 0:
+		if Engine.get_process_frames() != _flash_frame:
+			_flash_frame = -1
+		elif Engine.get_physics_frames() > _flash_tick:
+			shown_power = 1.0
+	_flash(shown_power, twin, seconds, aim)
 
 func _extra_pose(runner, seconds: float, power: float, kick: float, progress: float) -> void:
 	var index := _shown - Extra.FIRST
