@@ -1,7 +1,7 @@
 extends RefCounted
 ## Rules shared by the host controls, the packet reader and the match authority.
 const Options = preload("res://logic/room_options.gd")
-const OPTIONS := ["arena", "single_primary", "shields", "arsenal", "kit", "allowed_mask", "move", "series", "poll", "skill", "bot_limit"]
+const OPTIONS := ["arena", "single_primary", "shields", "arsenal", "kit", "allowed_mask", "move", "series", "poll", "skill", "bot_limit", "headshots"]
 const LOBBY := 0
 const COUNTDOWN := 1
 const LIVE := 2
@@ -34,6 +34,8 @@ const WEEKEND_FIVE := 12
 const SNIPER_PAIRS := 13
 const CHAMBER := 14
 const CHAMBER_MID := 15
+const HEADS := 16
+const PRECISION := 17
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -66,7 +68,11 @@ const CARDS := {
 	CHAMBER: {"title": "Один патрон", "summary": "Тоннели · 3 жизни · DART + нож", "arena": 3,
 		"weapon": 5, "mode": FFA, "size": 4, "min": 2, "minutes": 3, "limit": 0},
 	CHAMBER_MID: {"title": "Один патрон · 6", "summary": "Mid · 3 жизни · DART + нож", "arena": 2,
-		"weapon": 5, "mode": FFA, "size": 6, "min": 2, "minutes": 3, "limit": 0}
+		"weapon": 5, "mode": FFA, "size": 6, "min": 2, "minutes": 3, "limit": 0},
+	HEADS: {"title": "Только в голову", "summary": "Mid · PULSE · до 10", "arena": 2,
+		"mode": FFA, "size": 6, "min": 2, "minutes": 5, "limit": 10, "weapon": 1, "single": true},
+	PRECISION: {"title": "Один точный", "summary": "Mid · JUDGE · в голову", "arena": 2,
+		"mode": FFA, "size": 6, "min": 2, "minutes": 5, "limit": 10, "weapon": 8, "single": true}
 }
 
 static func presets() -> Array[int]:
@@ -130,6 +136,9 @@ static func fixed_weapon(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("weapon", 0)
 
 const LIVES := 3
+
+static func heads(r: Dictionary) -> bool:
+	return scenario(r) in [HEADS, PRECISION] or r.get("headshots", false)
 
 static func chamber(r: Dictionary) -> bool:
 	return scenario(r) in [CHAMBER, CHAMBER_MID]

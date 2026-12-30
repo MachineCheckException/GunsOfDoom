@@ -16,6 +16,7 @@ var _random := Crypto.new()
 func bind_transport(peer: ENetMultiplayerPeer) -> void:
 	_channel = peer
 	changed.connect(_mark_dirty)
+	private_hint.connect(func(id: int, text: String): _private_packet(id, Packet.notice(text)))
 
 func _mark_dirty() -> void:
 	_dirty = true
@@ -143,7 +144,7 @@ func receive(id: int, data: PackedByteArray) -> void:
 				_inputs(fighters[id], data)
 				_last_seen[id] = Time.get_ticks_msec()
 		Wire.Kind.TRADE:
-			if not trade.request(self, id, data, _trade_packet) and data.size() in [10, 13]:
+			if not trade.request(self, id, data, _private_packet) and data.size() in [10, 13]:
 				Wire.send(_channel, id, Packet.notice("Условия обмена изменились"))
 		Wire.Kind.BUY:
 			if phase == Rules.LIVE and fighters.has(id) and data.size() in [6, 7] and Ballistics.valid_item(data[5]):
@@ -160,13 +161,13 @@ func check_timeouts(cutoff: int, expired: Array[int]) -> void:
 		if _last_seen[id] < cutoff:
 			expired.append(id)
 
-func _trade_packet(peer: int, data: PackedByteArray) -> void:
+func _private_packet(peer: int, data: PackedByteArray) -> void:
 	if peer > 0 and members.has(peer):
 		Wire.send(_channel, peer, data)
 
 func publish() -> void:
 	if not trade.pending.is_empty() and tick % 7 == 0:
-		trade.expire(self, _trade_packet)
+		trade.expire(self, _private_packet)
 	if not _dirty:
 		return
 	_dirty = false

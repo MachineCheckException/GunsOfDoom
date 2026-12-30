@@ -1,0 +1,79 @@
+extends SceneTree
+## Deterministic fixtures shared by the short party rules. They go through
+## the lobby and the same shot resolver as an ENet session.
+const Match = preload("res://logic/party_match.gd")
+const Packet = preload("res://logic/party_wire.gd")
+const Rules = Packet.Rules
+const Wire = Packet.Wire
+const Guns = Wire.Ballistics
+const DT := 1.0 / Wire.HZ
+var room := Match.new()
+var checks := 0
+var failed := false
+var events: Array[PackedByteArray] = []
+var notices := []
+
+func _initialize() -> void:
+	root.add_child(room)
+	room.private_hint.connect(func(p, t): notices.append([p, t]))
+	room.outgoing.connect(func(data, _reliable): events.append(data))
+	_run.call_deferred()
+
+func check(ok: bool, why: String) -> void:
+	checks += 1
+	if not ok:
+		printerr("FAIL short modes: ", why)
+		failed = true
+
+func begin(r: Dictionary, count := 2) -> void:
+	for p in room.members.keys():
+		room.depart(p)
+	room.admit(1, "Ведущий")
+	check(room.act(1, "config", r).is_empty(), "rules")
+	for p in range(2, count + 1):
+		check(room.admit(p, "P%d" % p) > 0, "join")
+		room.act(p, "ready", {"ready": true})
+	check(room.act(1, "start", {}).is_empty(), "start")
+	room.tick = room.start_tick
+	room.step(DT)
+	check(room.phase == Rules.LIVE, "live")
+	notices.clear()
+	events.clear()
+
+func shoot(a: Match.Fighter, b: Match.Fighter, pitch: float, distance := 4.0) -> void:
+	room.tick += 100
+	a.view_tick = room.tick
+	a.body.position = Vector3(0, 60, 0)
+	a.body.yaw = 0.0
+	a.body.pitch = pitch
+	a.body.cooldown = 0
+	a.body.ballistics.reset()
+	a.body.ballistics.profile = a.body.weapon
+	b.body.position = a.body.position + Vector3.RIGHT * distance
+	b.history.record(room.tick, b.body.position, false)
+	events.clear()
+	room._fire(a, [a, b])
+
+func _heads() -> void:
+	for card in [Rules.HEADS, Rules.PRECISION]:
+		begin(Rules.preset(card))
+		var a := room.fighters[1]
+		var b := room.fighters[2]
+		for angle in [-0.16, -0.32]:
+			shoot(a, b, angle)
+			check(b.body.hp == 100 and not a.damage and not a.body.credits and not b.contributors, "forbidden body zone")
+			check(events.size() == 1 and events[0][0] == Wire.Kind.SHOT and notices.back()[0] == 1, "private hint instead of hit")
+		shoot(a, b, 0.0)
+		check(b.body.hp == (45 if card == Rules.HEADS else 0), "head damage")
+		check(notices.size() == 2 and a.damage == 100 - b.body.hp, "score real hits only")
+		if b.body.hp == 0:
+			check(events[-1][0] == Wire.Kind.FRAG and events[-1][8] == 1, "headshot award")
+	var custom := Rules.defaults().merged({"headshots": true})
+	check(Rules.valid(custom), "optional headshots")
+	check(not Rules.valid(custom.merged({"arsenal": 1, "kit": Guns.BLADE})), "reject incompatible knife")
+
+func _run() -> void:
+	_heads()
+	if not failed:
+		print("PASS short modes checks=", checks)
+	quit(int(failed))

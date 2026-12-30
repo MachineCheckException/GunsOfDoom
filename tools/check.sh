@@ -47,6 +47,7 @@ run_check --headless --fixed-fps 70 --script res://tests/series_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/series_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/gun_race.gd
 run_check --headless --fixed-fps 70 --script res://tests/chamber.gd
+run_check --headless --fixed-fps 70 --script res://tests/short_modes.gd
 run_check --headless --fixed-fps 70 --script res://tests/frag_history.gd
 run_check --headless --fixed-fps 70 --script res://tests/match_honors.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd

@@ -3,6 +3,10 @@ extends "res://logic/team_match.gd"
 ## seat changes, and only the seat number appears in combat snapshots.
 signal changed
 signal disconnected_member(reason: String)
+signal private_hint(peer: int, message: String)
+var _missed_head := false
+var _struck_head := false
+var _previous_hint := {}
 const RETURN_MS := 20000
 const RESERVED_BASE := -1000
 const Rules = preload("res://logic/party_rules.gd")
@@ -367,6 +371,7 @@ func _fill_vacancies() -> void:
 
 func _clear_fighters() -> void:
 	trade.pending.clear()
+	_previous_hint.clear()
 	ground.clear()
 	if layout.arena != Layout.FULL:
 		layout.configure(Layout.FULL, false)
@@ -535,9 +540,19 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 
 func _fire(f: Fighter, active: Array) -> void:
 	if race.winner < 0:
+		_missed_head = false
+		_struck_head = false
 		super._fire(f, active)
+		if _missed_head and not _struck_head and f.id > 0 and tick >= _previous_hint.get(f.slot, 0):
+			private_hint.emit(f.id, "Здесь нужен выстрел в голову")
+			_previous_hint[f.slot] = tick + int(Wire.HZ)
 
 func _direct_damage(_attacker: Fighter, _target: Fighter, _zone: int, power: int) -> int:
+	if Rules.heads(rules):
+		if _zone != HitZones.HEAD:
+			_missed_head = true
+			return 0
+		_struck_head = true
 	return 100 if Rules.chamber(rules) and power > 0 else power
 
 func _die(victim: Fighter, attacker: Fighter) -> void:

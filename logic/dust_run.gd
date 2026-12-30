@@ -187,7 +187,11 @@ func _ready() -> void:
 	party.requested.connect(_find_friends)
 	party.action.connect(_room_action)
 	arena.room_updated.connect(_room_updated)
-	arena.room_notice.connect(party.notice)
+	arena.room_notice.connect(func(message: String):
+		if online and friends and mode == Mode.PLAY:
+			toast(message, 65)
+		else:
+			party.notice(message))
 	arena.awaiting_host.connect(func(): party.wait_for("Ожидаем решения ведущего…"))
 	arena.applications.connect(party.lobby.set_requests)
 	_title_camera.name = "TitleView"
