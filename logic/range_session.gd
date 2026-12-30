@@ -5,6 +5,7 @@ const FirstPerson = preload("res://logic/first_person.gd")
 const Runner = preload("res://logic/runner.gd")
 const Rules = preload("res://logic/ballistics.gd")
 const Zones = preload("res://logic/hit_zones.gd")
+const Detail = preload("res://logic/arena_detail.gd")
 const Data = preload("res://logic/arena_range.gd")
 const Drill = preload("res://logic/range_drill.gd")
 const Target = preload("res://logic/range_target.gd")
@@ -31,6 +32,13 @@ var _saved_environment: Environment
 var _lighting: Environment
 var _world: World3D
 var _previous_distance := Data.DEFAULT_DISTANCE
+var _gallery: Detail
+var _quality := 1
+
+func set_quality(level: int) -> void:
+	_quality = level
+	if _gallery:
+		_gallery.set_quality(level)
 
 func start(runner: Runner, interface: CanvasLayer, draw := true) -> void:
 	if active:
@@ -44,10 +52,11 @@ func start(runner: Runner, interface: CanvasLayer, draw := true) -> void:
 	_structure = (load("res://art/range/structure.tscn") as PackedScene).instantiate()
 	_structure.collision_layer = MASK
 	if draw:
-		var gallery := (load("res://scenes/range.tscn") as PackedScene).instantiate()
-		_structure.add_child(gallery)
+		_gallery = (load("res://scenes/range.tscn") as PackedScene).instantiate()
+		_gallery.set_quality(_quality)
+		_structure.add_child(_gallery)
 		_saved_environment = _world.environment
-		_lighting = gallery.get_meta("environment")
+		_lighting = _gallery.get_meta("environment")
 		_world.environment = _lighting
 	add_child(_structure)
 	drill = Drill.new()
@@ -97,6 +106,7 @@ func _release_world() -> void:
 	_runner = null
 	_saved_environment = null
 	_lighting = null
+	_gallery = null
 	_world = null
 	_host = null
 	wood = null

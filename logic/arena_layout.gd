@@ -4,6 +4,7 @@ extends Node3D
 const Runner = preload("res://logic/runner.gd")
 const Wood = preload("res://logic/wood_panel.gd")
 const Plan = preload("res://logic/arena_plan.gd")
+const Detail = preload("res://logic/arena_detail.gd")
 const Zones = preload("res://logic/compact_zones.gd")
 const FULL := 0
 const LONG := 1
@@ -58,6 +59,13 @@ var overview: Texture2D
 var _world: World3D
 var _previous_environment: Environment
 var _map_environment: Environment
+var _model: Detail
+var _quality := 1
+
+func set_quality(level: int) -> void:
+	_quality = level
+	if _model:
+		_model.set_quality(level)
 
 static func objectives(id: int) -> Dictionary:
 	return Goals.read(OBJECTIVES.get(id, {}))
@@ -84,6 +92,7 @@ func _restore_environment() -> void:
 func configure(id: int, draw: bool) -> void:
 	_restore_environment()
 	overview = null
+	_model = null
 	wood = null
 	if _body:
 		remove_child(_body)
@@ -116,12 +125,13 @@ func configure(id: int, draw: bool) -> void:
 			wood = Wood.mount(_body, Wood.FACTORY, PI * .5, mask(id), draw)
 		if draw:
 			var visual: PackedScene = load("res://scenes/%s.tscn" % folder)
-			var model := visual.instantiate()
-			_body.add_child(model)
+			_model = visual.instantiate()
+			_model.set_quality(_quality)
+			_body.add_child(_model)
 			overview = load("res://art/%s/overview.res" % folder)
 			_world = get_world_3d()
 			_previous_environment = _world.environment
-			_map_environment = model.get_meta("environment")
+			_map_environment = _model.get_meta("environment")
 			_world.environment = _map_environment
 		add_child(_body)
 		return

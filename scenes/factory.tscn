@@ -2,8 +2,11 @@
 
 [ext_resource type="ArrayMesh" path="res://art/factory/geometry.res" id="1_foundry"]
 [ext_resource type="Environment" path="res://art/factory/sky.tres" id="2_air"]
+[ext_resource type="Script" path="res://logic/arena_detail.gd" id="3_detail"]
 
 [node name="Factory" type="Node3D"]
+script = ExtResource("3_detail")
+geometry = NodePath("MachineHall")
 metadata/environment = ExtResource("2_air")
 
 [node name="MachineHall" type="MeshInstance3D" parent="."]

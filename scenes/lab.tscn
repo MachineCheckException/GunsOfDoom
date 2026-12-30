@@ -2,8 +2,11 @@
 
 [ext_resource type="ArrayMesh" path="res://art/lab/geometry.res" id="1_lab"]
 [ext_resource type="Environment" path="res://art/lab/sky.tres" id="2_indoor"]
+[ext_resource type="Script" path="res://logic/arena_detail.gd" id="3_detail"]
 
 [node name="SectorH" type="Node3D"]
+script = ExtResource("3_detail")
+geometry = NodePath("Containment")
 metadata/environment = ExtResource("2_indoor")
 
 [node name="Containment" type="MeshInstance3D" parent="."]

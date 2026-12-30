@@ -106,7 +106,10 @@ func _finish() -> void:
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.vertex_color_use_as_albedo = true
 		material.vertex_color_is_srgb = true
-		material.albedo_texture = load(out + ("deck.res" if kind == "deck" else "wear.res"))
+		# The arena scene supplies the deck per client and per quality
+		# level. A dependency here would pull both textures into Low.
+		if kind == "enamel":
+			material.albedo_texture = load(out + "wear.res")
 		material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		var mpath := out + kind + ".tres"
 		assert(ResourceSaver.save(material, mpath) == OK)

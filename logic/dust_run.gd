@@ -274,6 +274,8 @@ func _exit_tree() -> void:
 		get_viewport().msaa_3d = _previous_msaa
 
 func set_quality(level: int) -> void:
+	layout.set_quality(level)
+	range_session.set_quality(level)
 	get_viewport().msaa_3d = Viewport.MSAA_2X if level == Options.Quality.HIGH else Viewport.MSAA_DISABLED
 	equipment.view.quality = level
 	trails.quality = level
