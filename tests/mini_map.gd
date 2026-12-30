@@ -13,14 +13,14 @@ func _kind(frame: Dictionary, kind: int) -> int:
 func _projection(mini: Mini) -> void:
 	for arena in range(Layout.FULL, Layout.LAB + 1):
 		run.layout.configure(arena, true)
-		run.runner.position = Vector3(-9.92, 0, -26.91) if not Layout.original(arena) else Vector3(3.43, 0, -2.91)
+		run.runner.position = Vector3(-9.92, 0, -26.91) if arena == Layout.FULL else run.layout.feet(0)
 		mini.update_plan()
 		var crop: Rect2 = mini.frame.crop
 		var dimension: Vector2 = mini.frame.plan.get_size()
 		var uv := run.layout.map_uv(run.runner.position)
 		var offset := ((uv * dimension - crop.get_center()) / crop.size * Mini.WINDOW).abs()
 		_check(offset.x < 0.51 and offset.y < 0.51, "projection arena %d" % arena)
-		_check(mini.frame.plan == (run.layout.overview if Layout.original(arena) else Mini.PLAN), "correct plan")
+		_check(mini.frame.plan == (run.layout.overview if arena != Layout.FULL else Mini.PLAN), "correct plan")
 	run.layout.configure(Layout.FULL, false)
 	run.runner.position = run.spawn.position
 	run._refresh_camera()

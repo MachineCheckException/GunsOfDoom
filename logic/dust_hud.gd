@@ -670,7 +670,7 @@ func _pause() -> void:
 func _location(p: Vector3) -> String:
 	if session.range_session.active:
 		return "Рубеж 01"
-	if Run.Layout.original(session.layout.arena):
+	if session.layout.arena != Run.Layout.FULL:
 		return session.layout.zone(p)
 	# The bridge to A spans the lower passage through CT spawn.
 	if p.z < -46.0:

@@ -3,6 +3,8 @@ extends Node3D
 ## compact-room runner and its traces include that layout’s barrier layer.
 const Runner = preload("res://logic/runner.gd")
 const Wood = preload("res://logic/wood_panel.gd")
+const Plan = preload("res://logic/arena_plan.gd")
+const Zones = preload("res://logic/compact_zones.gd")
 const FULL := 0
 const LONG := 1
 const MID := 2
@@ -136,6 +138,7 @@ func configure(id: int, draw: bool) -> void:
 	for item: Array in data.COVER:
 		_box(item[0], item[1] - 2, item[2], draw, false)
 	if draw:
+		overview = load(Plan.COMPACT % Plan.TAGS[id])
 		_batch(_panels, "res://art/dust_ii/textures/de_dust2_material_17.png", Color.WHITE)
 		_batch(_rails, "res://art/dust_ii/textures/de_dust2_material_21.png", Color(0.55, 0.52, 0.5))
 	add_child(_body)
@@ -186,24 +189,28 @@ func _batch(instances: Array[Transform3D], texture: String, tint: Color) -> void
 	instances.clear()
 
 func title() -> String:
-	return DATA[arena].TITLE if original(arena) else "Dust II"
+	return DATA[arena].TITLE if original(arena) else Plan.TITLES[arena]
 
 func zone(point: Vector3) -> String:
+	match arena:
+		LONG: return Zones.long_a(point)
+		MID: return Zones.mid(point)
+		TUNNELS: return Zones.tunnels(point)
+		SITE_B: return Zones.site_b(point)
 	return DATA[arena].zone(point) if original(arena) else ""
 
 func sites() -> Dictionary[String, Vector3]:
 	var points: Dictionary[String, Vector3] = {}
 	if original(arena):
 		points.assign(DATA[arena].SITES)
+	elif arena == SITE_B:
+		points["B"] = DATA[arena].SITE
 	return points
 
 func map_uv(point: Vector3) -> Vector2:
-	# models/arenas/paint.py centres the plan inside a 24 px border.
-	if not original(arena):
+	if arena == FULL:
 		return (Vector2(128, 169) + Vector2(point.x, point.z) * 1.8) / Vector2(224, 220)
-	var dimensions: Vector2 = DATA[arena].BOUNDS.size / UNITS
-	var scale_px := minf(624.0 / dimensions.x, 612.0 / dimensions.y)
-	return Vector2(0.5, 0.5) + Vector2(point.x, point.z) * scale_px / Vector2(672, 660)
+	return Plan.project(DATA[arena].BOUNDS,point)/Plan.SIZE
 
 # Match the authoritative fall threshold. Interior shafts stay inside
 # the horizontal bounds until the player's body drops into the kill zone.
