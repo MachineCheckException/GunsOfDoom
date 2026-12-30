@@ -27,6 +27,11 @@ const TERMINAL_BRAWL := 5
 const SHIFT := 6
 const ROOF_KNIVES := 7
 const PAIRS := 8
+const WARMUP := 9
+const TRIO := 10
+const WEEKEND := 11
+const WEEKEND_FIVE := 12
+const SNIPER_PAIRS := 13
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -45,7 +50,17 @@ const CARDS := {
 	ROOF_KNIVES: {"title": "На острие", "summary": "Крыши · только BLADE", "arena": 7,
 		"weapon": 7, "mode": FFA, "size": 6, "minutes": 3, "limit": 10, "single": true},
 	PAIRS: {"title": "Пары", "summary": "Site B · 2×2 · один основной", "arena": 4,
-		"mode": TEAMS, "size": 2, "minutes": 5, "limit": 25, "cash": 150, "single_primary": true}
+		"mode": TEAMS, "size": 2, "minutes": 5, "limit": 25, "cash": 150, "single_primary": true},
+	WARMUP: {"title": "Разминка", "summary": "Mid · PULSE · до 20 за 3 минуты", "arena": 2,
+		"weapon": 1, "mode": FFA, "size": 6, "minutes": 3, "limit": 20},
+	TRIO: {"title": "Вечер втроём", "summary": "Mid · гонка по 1 убийству", "arena": 2,
+		"weapon": 1, "mode": FFA, "size": 3, "minutes": 5, "limit": 6, "single": true, "race": 1, "min": 3},
+	WEEKEND: {"title": "Выходной", "summary": "Full · 3×3 · 400 очков и боты", "arena": 0,
+		"mode": TEAMS, "size": 3, "minutes": 10, "limit": 50, "cash": 400, "bots": true},
+	WEEKEND_FIVE: {"title": "Выходной 5×5", "summary": "Full · 400 очков и боты", "arena": 0,
+		"mode": TEAMS, "size": 5, "minutes": 10, "limit": 50, "cash": 400, "bots": true},
+	SNIPER_PAIRS: {"title": "Снайперские пары", "summary": "Long · до 2×2 · только PIKE", "arena": 1,
+		"weapon": 4, "mode": TEAMS, "size": 2, "minutes": 5, "limit": 10, "single": true}
 }
 
 static func presets() -> Array[int]:
@@ -104,7 +119,10 @@ static func single_weapon(r: Dictionary) -> bool:
 	return r.get("arsenal", 0) == 1 or CARDS.get(scenario(r), {}).get("single", false)
 
 static func swap_sides(r: Dictionary) -> bool:
-	return scenario(r) in [LONG_DUEL, SNIPERS]
+	return scenario(r) in [LONG_DUEL, SNIPERS, SNIPER_PAIRS]
+
+static func minimum(r: Dictionary) -> int:
+	return CARDS.get(scenario(r), {}).get("min", 1)
 
 static func single_primary(r: Dictionary) -> bool:
 	return CARDS.get(scenario(r), {}).get("single_primary", r.get("single_primary", false))

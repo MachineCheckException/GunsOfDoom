@@ -107,6 +107,8 @@ func _start_hint() -> String:
 		return "Ждём возврата игроков"
 	if members.is_empty():
 		return "Нет игроков"
+	if members.size() < Rules.minimum(rules):
+		return "Нужно игроков: %d" % Rules.minimum(rules)
 	if not _has_opponents():
 		return "Нужны два игрока" if rules.mode == Rules.FFA else "Нужен игрок в каждой команде"
 	for member: Dictionary in members.values():
