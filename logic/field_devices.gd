@@ -286,9 +286,9 @@ func _finish(d: Device, op: int) -> void:
 	if d.owner >= 0:
 		event.emit(d.record(op))
 
-func _refresh(d: Device) -> void:
+func _refresh(d: Device, silent := false) -> void:
 	if d.model:
-		d.model.update_status(d.ticks,d.hp)
+		d.model.update_status(d.ticks,d.hp,null if silent else sound)
 	if d.owner >= 0:
 		event.emit(d.record(Gear.FIELD))
 
@@ -397,7 +397,7 @@ func _apply(row: Dictionary, silent: bool) -> bool:
 	if d:
 		d.hp = mini(d.hp,int(row.vel.y))
 		d.ticks = mini(d.ticks,row.ticks)
-		_refresh(d)
+		_refresh(d,silent)
 		return true
 	if count() >= Gear.CAP:
 		return false

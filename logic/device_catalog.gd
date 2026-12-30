@@ -23,4 +23,6 @@ static func available(rules: Dictionary, practice := false) -> Array[int]:
 		var scenario := Rules.scenario(rules)
 		if not practice and (scenario == Rules.SURVIVAL or (scenario == Rules.CLASSIC and (Rules.training(rules) or rules.get("devices", false)))):
 			list.append(Gear.BARRIER)
+			if scenario == Rules.SURVIVAL:
+				list.append(Gear.MINE)
 	return list

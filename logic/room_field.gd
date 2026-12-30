@@ -11,6 +11,26 @@ const Packet = preload("res://logic/device_wire.gd")
 
 var _obstacle := KinematicCollision3D.new()
 var _previous_mask := 0
+var _plates := 0
+
+func _mount(d: Device, silent: bool) -> void:
+	super._mount(d,silent)
+	if d.kind == MINE:
+		_plates += 1
+
+func _unmount(d: Device) -> void:
+	if d.kind == MINE:
+		_plates -= 1
+	super._unmount(d)
+
+# Cover ages without any actor data. Mines start using the targets on
+# the exact tick when the last step of their arming delay elapses.
+func needs_targets() -> bool:
+	if _plates:
+		for id: int in _live:
+			if _live[id].kind == MINE and _live[id].ticks <= 2:
+				return true
+	return false
 
 static func spawns(layout: Layout, rules: Dictionary) -> PackedVector3Array:
 	var points := PackedVector3Array()
@@ -35,7 +55,7 @@ static func spawns(layout: Layout, rules: Dictionary) -> PackedVector3Array:
 
 func start(layout: Layout, rules: Dictionary, draw: bool) -> int:
 	var mask := Layout.mask(layout.arena) | PRIVATE_LAYER
-	configure(mask,draw,spawns(layout,rules),false,PRIVATE_LAYER)
+	configure(mask,draw,spawns(layout,rules),Rules.scenario(rules) == Rules.SURVIVAL,PRIVATE_LAYER)
 	return mask
 
 func host(room, devices) -> void:
@@ -70,7 +90,7 @@ func place(f, dir: Vector3, item: int, boxes: Dictionary) -> bool:
 # Route graphs deliberately never learn the live locations of devices. Change
 # only movement, and only when a normal body sweep actually meets the panel.
 func steer(body: Runner, cmd) -> void:
-	if not active() or body.mantle.remaining or cmd.move.is_zero_approx():
+	if count() == _plates or body.mantle.remaining or cmd.move.is_zero_approx():
 		return
 	var facing := Vector2.from_angle(body.yaw + cmd.look.x)
 	var wish: Vector2 = cmd.move.rotated(body.yaw + cmd.look.x).normalized()

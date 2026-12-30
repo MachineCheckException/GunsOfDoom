@@ -114,7 +114,7 @@ func gather() -> void:
 
 func step() -> void:
 	var deployed := field != null and field.active()
-	if deployed or flight.active():
+	if flight.active() or (deployed and field.needs_targets()):
 		gather()
 	if deployed:
 		field.step(boxes,teams)
@@ -167,6 +167,8 @@ func _set_slot(f, kind: int, reason: int) -> void:
 
 func _buy(f, kind: int) -> bool:
 	if not Rules.shop_enabled(room.rules) or (room.variant and not room.variant.shop(f)) or slots[f.slot].kind == kind:
+		return false
+	if kind == Gear.MINE and (not field or not field.can_deploy(kind, f.slot)):
 		return false
 	var cost := 0 if Rules.training(room.rules) else Catalog.price(kind)
 	if f.body.credits < cost:

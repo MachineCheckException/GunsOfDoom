@@ -203,7 +203,7 @@ func build(which: int, ticks: int, hp: int, audio: Audio.Sound) -> void:
 		else:
 			Audio._emit(audio,Audio.BOUNCE,global_position,12,-10)
 
-func update_status(ticks: int, hp: int) -> void:
+func update_status(ticks: int, hp: int, audio: Audio.Sound = null) -> void:
 	if kind == Gear.BARRIER:
 		var ratio := clampf(hp / float(Devices.BARRIER_HP),.001,1)
 		var expiring := ticks <= Devices.BARRIER_WARNING
@@ -211,6 +211,8 @@ func update_status(ticks: int, hp: int) -> void:
 		_lamp.material_override.albedo_color = ALERT if ratio <= .25 else (PAINT if ratio <= .5 else PILOT)
 		set_process(expiring)
 		return
+	if not armed and ticks <= 1 and audio and not audio.muted:
+		Audio._emit(audio,LOCK,global_position,12,-12)
 	armed = ticks <= 1
 	_lamp.material_override.albedo_color = ALERT if armed else PAINT
 	set_process(not armed)
