@@ -119,13 +119,13 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 		return "Вы не в комнате"
 	var member := members[peer]
 	var owner: bool = member.id == host
-	if what in ["config", "start", "lobby"] and not owner:
+	if what in ["config", "start", "lobby", "move"] and not owner:
 		return "Только для ведущего"
 	if what != "leave":
 		var required := Rules.RESULTS if what in ["again", "lobby"] else Rules.LOBBY
 		if phase != required:
 			return "Действие недоступно"
-	if what not in ["config", "team", "ready"] and not args.is_empty():
+	if what not in ["config", "team", "ready", "move"] and not args.is_empty():
 		return "Неверная команда"
 	match what:
 		"config":
@@ -136,6 +136,24 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 			if args == rules:
 				return ""
 			_configure(args)
+		"move":
+			if rules.mode != Rules.TEAMS or args.size() != 2 or not (args.get("id") is int) \
+					or not (args.get("team") is int) or args.team not in [0, 1] or args.id == host:
+				return "Выберите игрока"
+			var target := {}
+			for row: Dictionary in members.values():
+				if row.id == args.id and not row.away:
+					target = row
+					break
+			if target.is_empty():
+				return "Игрок вышел"
+			if Wire.side(target.slot) == args.team:
+				return ""
+			var seat := _free_slot(args.team)
+			if seat < 0:
+				return "Команда заполнена"
+			target.slot = seat
+			target.ready = false
 		"team":
 			if rules.mode != Rules.TEAMS or args.size() != 1 or not (args.get("team") is int) or args.team not in [0, 1]:
 				return "Неверная команда"

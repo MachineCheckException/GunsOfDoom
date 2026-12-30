@@ -15,6 +15,9 @@ const LABELS := {"mode": "Режим", "size": "Формат", "bots": "Боты
 	"limit": "Лимит убийств", "cash": "Очки на старте"}
 const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "presets", "leave", "options"]
 const INTERNET_KEYS := KEYS + ["copy", "requests"]
+const GUESTS := ["guest0", "guest1", "guest2"]
+const TEAM_HOST_KEYS := KEYS + GUESTS
+const ONLINE_HOST_KEYS := INTERNET_KEYS + GUESTS
 const ANSWERS := ["allow0", "deny0", "allow1", "deny1", "allow2", "deny2"]
 const REVIEW_KEYS := ["back", "approval"] + ANSWERS + ["prev", "next"]
 const REQUEST_ROWS := 3
@@ -45,6 +48,8 @@ var _requests: Array[Dictionary] = []
 var _reviewing := false
 var _request_page := 0
 var _lifetime := 0.0
+var _drop_side := -1
+var _dragging := false
 
 func _ready() -> void:
 	add_child(options)
@@ -72,6 +77,7 @@ func _layout() -> void:
 	_origin = (safe.get_center() - PANEL * _scale * 0.5).round()
 	options.place(_origin, _scale)
 	_buttons.reset()
+	_drop_side = -1
 	if not visible:
 		_page = 0
 		options.hide()
@@ -90,7 +96,8 @@ func update_state(state: Dictionary) -> void:
 		view.approval = state.get("approval", false) == true
 	if _state == view:
 		return
-	var reset_page: bool = view.is_empty() or _state.is_empty() or view.you != _state.you or view.rules.mode != _state.rules.mode
+	var reset_page: bool = view.is_empty() or _state.is_empty() or view.you != _state.you \
+			or view.rules.mode != _state.rules.mode or view.host != _state.host
 	var changed_player: bool = view.get("you") != _state.get("you")
 	_state = view.duplicate(true)
 	_me = Rules.player(_state, _state.get("you", 0))
@@ -109,6 +116,7 @@ func update_state(state: Dictionary) -> void:
 	else:
 		options.sync(_state.rules, _host(), _others.size() + 1)
 	# A release must never turn a guest's ready press into a host's start.
+	_drop_side = -1
 	var focus := _buttons.focus
 	if changed_player or not _host() or _invite.is_empty():
 		if _reviewing:
@@ -188,8 +196,13 @@ func _host() -> bool:
 func _teams() -> bool:
 	return not _state.is_empty() and _state.rules.mode == Rules.TEAMS
 
+func _can_move() -> bool:
+	return "move" in Rules.OPTIONS and _host() and _teams()
+
 func _per_page() -> int:
 	# Keep the local player's row visible on every page.
+	if _can_move():
+		return GUESTS.size()
 	return 5 if _teams() else 7
 
 func _pages() -> int:
@@ -200,6 +213,8 @@ func _keys() -> Array:
 		return REVIEW_KEYS
 	if _choosing:
 		return PICKER
+	if _can_move():
+		return TEAM_HOST_KEYS if _invite.is_empty() else ONLINE_HOST_KEYS
 	return KEYS if _invite.is_empty() else INTERNET_KEYS
 
 func _preset_pages() -> int:
@@ -266,6 +281,10 @@ func _rect(key: String) -> Rect2:
 			if _teams():
 				return Rect2(LEFT_EDGE + 111 * TEAM_KEYS.find(key), 39, 107, 34)
 		_:
+			if key in GUESTS and _can_move():
+				var i := GUESTS.find(key)
+				if _page * _per_page() + i < _others.size():
+					return _guest_rect(i)
 			if _state.is_empty() or Rules.scenario(_state.rules) != Rules.CLASSIC:
 				return Rect2()
 			if key == "cash" and _state.rules.get("arsenal") in [Options.FIXED, Options.FREE]:
@@ -283,6 +302,8 @@ func button(key: String) -> Rect2:
 	return Rect2(_origin + box.position * _scale, box.size * _scale) if box.has_area() else Rect2()
 
 func _enabled(key: String) -> bool:
+	if key in GUESTS:
+		return _rect(key).has_area() and not _guest(key).get("away", false)
 	return not _state.is_empty() and _rect(key).has_area() and (_host() or key not in FIELDS)
 
 func _target(pos: Vector2) -> int:
@@ -426,6 +447,9 @@ func _activate(key: String, step := 1) -> void:
 	if _choosing:
 		_choose(key)
 		return
+	if key in GUESTS:
+		_move_guest(key, 1 - Wire.side(_guest(key).slot))
+		return
 	match key:
 		"options":
 			_buttons.reset()
@@ -514,10 +538,63 @@ func _key(event: InputEventKey) -> void:
 			var step := -1 if code == KEY_LEFT else 1
 			if key in FIELDS:
 				_activate(key, step)
+			elif key in GUESTS:
+				_move_guest(key, 0 if step < 0 else 1)
 			elif key in TEAM_KEYS:
 				_activate("red" if step < 0 else "yellow")
 			else:
 				_activate("prev" if step < 0 else "next")
+
+func _guest(key: String) -> Dictionary:
+	return _others[_page * _per_page() + GUESTS.find(key)]
+
+func _guest_rect(index: int) -> Rect2:
+	var rows := mini(_per_page(), _others.size() - _page * _per_page())
+	var height := 35 if rows < 3 else 24
+	return Rect2(LEFT_EDGE, 96 + index * height, COLUMN, height)
+
+func _move_guest(key: String, side: int) -> void:
+	if not _can_move() or not _enabled(key):
+		return
+	var guest := _guest(key)
+	if Wire.side(guest.slot) == side:
+		return
+	if _counts[side] >= _state.rules.size:
+		notice("В этой команде нет мест")
+	else:
+		action.emit("move", {"id": guest.id, "team": side})
+
+# Mouse release on a team header is a drag. A click on a guest's name,
+# including a single tap, means the opposite side.
+func _drag_guest(event: InputEvent, keys: Array) -> bool:
+	if _buttons._pointer != Menu.Buttons.MOUSE or _buttons.held < 0 or _buttons.held >= keys.size():
+		return false
+	var key: String = keys[_buttons.held]
+	if key not in GUESTS or not (event is InputEventMouseMotion or event is InputEventMouseButton):
+		return false
+	if event is InputEventMouseButton and (event.button_index != MOUSE_BUTTON_LEFT or event.pressed):
+		return false
+	var side := -1
+	for i in TEAM_KEYS.size():
+		if button(TEAM_KEYS[i]).has_point(event.position):
+			side = i
+	if event is InputEventMouseMotion:
+		if not button(key).has_point(event.position):
+			_dragging = true
+		if _drop_side != side:
+			_drop_side = side
+			queue_redraw()
+	elif side >= 0 or _dragging:
+		_dragging = false
+		_drop_side = -1
+		_buttons.reset()
+		queue_redraw()
+		if side >= 0 and not event.canceled:
+			_move_guest(key, side)
+	else:
+		_drop_side = -1
+		return false
+	return true
 
 func handle(event: InputEvent) -> void:
 	if not visible or _state.is_empty():
@@ -533,6 +610,11 @@ func handle(event: InputEvent) -> void:
 			_activate("prev" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "next")
 			return
 	var keys := _keys()
+	if _drag_guest(event, keys):
+		return
+	if event is InputEventMouseButton and event.pressed and _buttons._pointer == Menu.Buttons.NONE:
+		_drop_side = -1
+		_dragging = false
 	var index := _buttons.handle(event, self, _target, keys.size())
 	if index >= 0:
 		_activate(keys[index % keys.size()], -1 if index >= keys.size() else 1)
@@ -741,29 +823,40 @@ func _sides() -> void:
 		var ink := COAL if mine else CHALK
 		var fill := color if mine else (PRESSED if _focused(key) else PLATE)
 		draw_rect(rect, fill.lightened(0.15) if _held(key) or (mine and _focused(key)) else fill)
+		if _drop_side == side and _buttons._pointer == Menu.Buttons.MOUSE:
+			draw_rect(rect.grow(-1), CHALK, false, 2)
 		team_mark(Vector2(x + 13, y), side, COAL if mine else color, 0.85)
 		caption(x + 26, y, SIDE[side], 12, ink, LEFT, true)
 		caption(rect.end.x - 6, y, "%d/%d" % [_counts[side], _state.rules.size], 10, ink, RIGHT, true)
 
-func _row(row: Dictionary, y: float, height: int) -> void:
+func _row(row: Dictionary, y: float, height: int, key := "") -> void:
 	var mine: bool = row.id == _state.you
 	var host: bool = row.id == _state.host
 	var side := Wire.side(row.slot)
 	if mine:
 		draw_rect(Rect2(LEFT_EDGE, y - height * 0.5, COLUMN, height), Color(CHALK, 0.075))
+	elif not key.is_empty() and _focused(key):
+		draw_rect(_rect(key), PRESSED if _held(key) else PLATE)
 	if _teams():
 		team_mark(Vector2(23, y), side, Duel.TEAM_COLORS[side], 0.68)
 	var title: String = row.name + (" (вы)" if mine else "")
 	var x := 36 if _teams() else 16
 	var px := 12
-	while px > 9 and measure(title, px, mine) > 168 - x:
+	var name_end := 154 if not key.is_empty() else 168
+	while px > 9 and measure(title, px, mine) > name_end - x:
 		px -= 1
 	caption(x, y, title, px, CHALK, LEFT, mine)
 	var status := "Ведущий" if host else ("Готов" if row.ready else "Не готов")
 	if row.get("away", false):
 		status = "Нет сети"
 	var ink := ORANGE if host else (BLUE if row.ready else LIGHT)
-	caption(222, y, status, 11, ink, RIGHT, host or row.ready)
+	var movable := not key.is_empty() and _enabled(key)
+	if movable:
+		if _focused(key):
+			status = "В жёлтые" if side == 0 else "В красные"
+			ink = ORANGE
+		_arrow(Vector2(221, y), 1, LIGHT)
+	caption(212 if movable else 222, y, status, 11, ink, RIGHT, host or row.ready)
 
 func _footer() -> void:
 	panel_button(_rect("leave"), "Выйти", false, _focused("leave"), 13)
@@ -831,11 +924,17 @@ func _draw() -> void:
 		_sides()
 	var first := _page * _per_page()
 	var rows := mini(_per_page(), _others.size() - first)
-	var height := mini(20, (90 if _teams() else 126) / (rows + 1))
 	_lobby_buttons()
-	var y := (77 if _teams() else 37) + height * 0.5
-	_row(_me, y, height)
-	for i in rows:
-		_row(_others[first + i], y + (i + 1) * height, height)
+	if _can_move():
+		_row(_me, 85, 18)
+		for i in rows:
+			var box := _guest_rect(i)
+			_row(_others[first + i], box.get_center().y, int(box.size.y), GUESTS[i])
+	else:
+		var height := mini(20, (90 if _teams() else 126) / (rows + 1))
+		var y := (77 if _teams() else 37) + height * 0.5
+		_row(_me, y, height)
+		for i in rows:
+			_row(_others[first + i], y + (i + 1) * height, height)
 	_settings()
 	_footer()

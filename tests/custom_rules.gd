@@ -48,6 +48,15 @@ func invalid(args: Dictionary) -> void:
 func _run() -> void:
 	room.admit(1, "Хост")
 	room.admit(2, "Гость")
+	room.act(2, "ready", {"ready": true})
+	var order := {"id": 2, "team": 0}
+	var move := Packet.action("move", order, room.state())
+	check(Packet.request(move, room.round_id, room.phase).get("args") == order, "transfer packet")
+	check(not room.act(2, "move", order).is_empty() and room.members[2].ready, "only host")
+	check(room.act(1, "move", order).is_empty() and not room.members[2].ready and Wire.side(room.members[2].slot) == 0, "host transfer")
+	for bad in [{"id": 1, "team": 1}, {"id": 4, "team": 0}, {"id": 2, "team": 2}]:
+		check(not room.act(1, "move", bad).is_empty(), "illegal transfer")
+	check(room.act(1, "move", {"id": 2, "team": 1}).is_empty(), "transfer back")
 	for arena in Rules.Options.SIZES.size():
 		if Rules.arena_capacity(arena) >= 2:
 			exercise({"arena": arena, "size": 1, "bots": false, "single_primary": true, "shields": false, "limit": 20})

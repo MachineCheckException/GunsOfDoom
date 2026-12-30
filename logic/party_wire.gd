@@ -10,7 +10,7 @@ const PROOF_BYTES := 16
 const VERSION := 7
 const MAX_REQUESTS := 12
 const AWAY := 128
-const COMMANDS := ["config", "team", "ready", "start", "again", "lobby", "approval", "answer"]
+const COMMANDS := ["config", "team", "ready", "start", "again", "lobby", "approval", "answer", "move"]
 const MAX_NICK_BYTES := 2 * Rules.MAX_NAME
 const MAX_TEXT := 144
 const HEADER := 37
@@ -130,6 +130,12 @@ static func action(what: String, args: Dictionary, state: Dictionary) -> PackedB
 				return PackedByteArray()
 			data.resize(14)
 			_put_rules(data, 7, args)
+		"move":
+			if args.size() != 2 or not (args.get("id") is int) or args.id < 1 or args.id > Wire.TEAM_SLOTS \
+					or not (args.get("team") is int) or args.team not in [0, 1]:
+				return PackedByteArray()
+			data.append(args.id)
+			data.append(args.team)
 		"team":
 			if args.get("team") not in [0, 1]:
 				return PackedByteArray()
@@ -172,6 +178,10 @@ static func request(data: PackedByteArray, round_id: int, phase: int) -> Diction
 			if data.size() != 10 or not data.decode_u16(7) or data[9] > 1:
 				return {}
 			args = {"id": data.decode_u16(7), "allow": bool(data[9])}
+		"move":
+			if data.size() != 9 or not data[7] or data[7] > Wire.TEAM_SLOTS or data[8] > 1:
+				return {}
+			args = {"id": data[7], "team": data[8]}
 		"team", "ready":
 			if data.size() != 8 or data[7] > 1:
 				return {}
