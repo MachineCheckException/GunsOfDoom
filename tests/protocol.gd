@@ -309,7 +309,7 @@ func _weapons(f: Server.Fighter) -> void:
 			# cooldown 43, every unlock, shield 50, spin 36 and max credits.
 			var fixture := PackedByteArray([0xde, 0x7b, 0xef, 0xc9, 0xeb, 0x2f, 0x93, 0xff, 0xff, 0x3f])
 			var gear_at := Frame.HEADER + Frame.BASE + 4
-			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 11 byte layout")
+			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 12 byte layout")
 			_corrupt_gear(full, false)
 			_corrupt_gear(packed, true)
 			raw[0] |= 48
