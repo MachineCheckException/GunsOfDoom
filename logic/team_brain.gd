@@ -378,6 +378,8 @@ func _destination(actor: Runner, enemies: Array[Runner]) -> Vector3:
 	_pilot.fixed_goal = false
 	_pilot.directed = task.time > 0.0 and not ((_focus or (_last_seen.is_finite() and _pursuit > 0.0))
 			and (melee_only or actor.weapon == Runner.Ballistics.BLADE or task.role in [&"attack", &"mark"]))
+	if task.role == &"attack" and _heard.is_finite() and not _glance:
+		_pilot.directed = false
 	if _pilot.directed:
 		_pilot.fixed_goal = true
 		return task.point
@@ -477,10 +479,10 @@ func _follow_order(actor: Runner, cmd: Command, delta: float) -> void:
 		cmd.sprint = false
 		cmd.jump = false
 		if not _focus:
-			if task.watch.is_finite():
-				_watch(actor, cmd, task.watch, delta)
-			elif _heard.is_finite():
+			if _heard.is_finite() and not _glance:
 				_watch(actor, cmd, _heard, delta)
+			elif task.watch.is_finite():
+				_watch(actor, cmd, task.watch, delta)
 			else:
 				cmd.look.x = 0.0
 				_pilot.heading = Vector2.from_angle(actor.yaw)
