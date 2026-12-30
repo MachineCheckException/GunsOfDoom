@@ -259,6 +259,9 @@ var _side := 1.0
 var _stagger := 0.0
 var _shift := 0.0
 var _nearby: Array[Runner] = []
+var _shelter := Vector3.INF
+var _duck := false
+var _searched := false
 
 func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> void:
 	task.reset()
@@ -296,6 +299,9 @@ func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> vo
 	_expire()
 	_glance_delay = 0.0
 	_shift = 0
+	_shelter = Vector3.INF
+	_searched = false
+	_duck = false
 	_scan = slot % SCAN_TICKS
 	_side = 1.0 if member % 2 == 0 else -1.0
 	var wave := floori(float(member) / LANES.size())
@@ -555,6 +561,57 @@ func _local_move(cmd: Command, direction: Vector2) -> void:
 	cmd.move = Vector2(_pilot.heading.dot(direction), _pilot.heading.cross(direction))
 	cmd.sprint = true
 
+func _sheltered(actor: Runner, threat: Vector3, offset: Vector3) -> bool:
+	var space := actor.get_world_3d().direct_space_state
+	var point := actor.position + offset
+	# Check the edge facing the open lane as well as the centre. A thin
+	# post hiding only the crosshair is not sufficient shelter.
+	var edge := point - offset.normalized() * 0.28
+	if _pilot._clear(space, threat, edge + Vector3.UP * 1.06) \
+			or _pilot._clear(space, threat, point + Vector3.UP * 0.57):
+		return false
+	if not offset.is_zero_approx():
+		for ally in _nearby:
+			if ally.hp > 0 and ally.position.distance_squared_to(point) < 1.0:
+				return false
+		if not _pilot._straight(space, actor.position, point) or actor.test_move(actor.global_transform, offset):
+			return false
+	_duck = _pilot._clear(space, threat, edge + Vector3.UP * Runner.EYE)
+	_shelter = point
+	return true
+
+func _seek_shelter(actor: Runner, threat: Vector3) -> void:
+	# Probe once when reloading in contact. Retain a world-space position
+	# after breaking sight, never a hidden enemy's current position.
+	_searched = true
+	if _sheltered(actor, threat, Vector3.ZERO):
+		return
+	var toward := threat - actor.position
+	var flank := Vector3(-toward.z, 0, toward.x).normalized() * _side
+	for distance: float in [1.15, 2.2, 3.25]:
+		if _sheltered(actor, threat, flank * distance) or _sheltered(actor, threat, -flank * distance):
+			return
+
+func _reload_move(actor: Runner, cmd: Command, delta: float) -> void:
+	if task.remaining > 0.0 or task.role in [&"use", &"move", &"carry", &"flank"]:
+		_shelter = Vector3.INF
+		return
+	if not _searched and _focus and _pilot._reaction <= 0.0 and actor.is_on_floor():
+		_seek_shelter(actor, _focus.eye())
+	if not _shelter.is_finite():
+		return
+	if not _focus and _last_seen.is_finite():
+		_watch(actor, cmd, _last_seen, delta)
+	cmd.jump = false
+	var motion := _shelter - actor.position
+	if motion.length_squared() <= 0.04:
+		cmd.move = Vector2.ZERO
+		cmd.sprint = false
+		# Brake before ducking. A sprint straight into crouch starts a slide.
+		cmd.crouch = _duck and actor.velocity.length_squared() < 0.2
+	else:
+		_local_move(cmd, Vector2(motion.x, motion.z).limit_length(0.9) / 0.9)
+
 func _follow_order(actor: Runner, cmd: Command, delta: float) -> void:
 	if task.arrived(actor.position):
 		cmd.move = Vector2.ZERO
@@ -688,6 +745,9 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 	_stagger -= delta
 	_shift -= delta
 	_glance_delay -= delta
+	if _searched and not actor.reload_ticks:
+		_searched = false
+		_shelter = Vector3.INF
 	if _pursuit > 0.0:
 		_pursuit -= delta
 		_audibility = maxf(0.0, _audibility - 0.78 * delta)
@@ -712,7 +772,8 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 	var goal := _destination(actor, enemies)
 	if not goal.is_finite():
 		return cmd
-	if not _focus and _pursuit > 0 and not _glance and not _pilot.directed and task.remaining <= 0.0:
+	if not _focus and _pursuit > 0 and not _glance and not _pilot.directed and task.remaining <= 0.0 \
+			and not _shelter.is_finite():
 		# Turn to investigate a sound before continuing down the old route.
 		# Seeing the target still requires a fresh scan and reaction time.
 		var turn := wrapf(atan2(goal.z - actor.position.z, goal.x - actor.position.x) - actor.yaw, -PI, PI)
@@ -768,6 +829,8 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		_follow_order(actor, cmd, delta)
 	if _focus and actor.weapon == Runner.Ballistics.BLADE:
 		_close_in(actor, cmd)
+	if (cmd.reload or actor.reload_ticks) and _pilot.skill >= Skill.STANDARD and not actor.one_round:
+		_reload_move(actor, cmd, delta)
 	if task.remaining > 0.0:
 		_avoid(actor, cmd)
 	return cmd
