@@ -1,11 +1,7 @@
 extends RefCounted
 ## Draw the same glyph on the item, in the HUD editor and in a shop row.
 const Gear = preload("res://logic/ordnance.gd")
-const NAMES := {
-	Gear.FRAG: "Осколочная", Gear.SMOKE: "Дымовая", Gear.FLASH: "Световая",
-	Gear.MEDKIT: "Аптечка", Gear.FIRE: "Зажигательная", Gear.KNIFE: "Нож",
-	Gear.MINE: "Мина", Gear.BARRIER: "Барьер"
-}
+static var NAMES := Gear.Items.labels(Gear.Items.DEVICES, "id", "name", Gear.Items.DEVICE_BASE)
 const DARK := Color("161e25")
 const LIGHT := Color("fffaf0")
 const ACTIVE := Color("ffae55")

@@ -1,15 +1,16 @@
 extends RefCounted
 ## Sight displacement, bloom and pellet directions shared by server and client.
 ## Yaw and pitch input stay independent, so pulling down can counter a burst.
+const Items = preload("res://logic/item_catalog.gd")
 const BURST_DRIFT := [0.09, -0.07, 0.13, 0.17, 0.25, 0.12, -0.19, -0.32, -0.27, -0.14, 0.22, 0.36]
-const PULSE_COOLDOWN := 10
-const SCATTER_COOLDOWN := 43
-const PIKE_COOLDOWN := 31
-const SCATTER_PELLETS := 9
-const PULSE_DAMAGE := 22
-const SCATTER_DAMAGE := 16
-const PULSE_RANGE := 180.0
-const SCATTER_RANGE := 15.0
+const PULSE_COOLDOWN := Items.PULSE.interval
+const SCATTER_COOLDOWN := Items.SCATTER.interval
+const PIKE_COOLDOWN := Items.PIKE.interval
+const SCATTER_PELLETS := Items.SCATTER.pellets
+const PULSE_DAMAGE := Items.PULSE.damage[0]
+const SCATTER_DAMAGE := Items.SCATTER.damage[0]
+const PULSE_RANGE := Items.PULSE.reach
+const SCATTER_RANGE := Items.SCATTER.reach
 const FULL_DAMAGE_RANGE := 5.0
 const PELLET_CONE := 0.092
 const DOUBLE_CONE := 0.117
@@ -19,64 +20,67 @@ const RESET_TIME := 0.40
 const BURST_DEGREES := 3.15
 const RUN_DEGREES := 3.50
 const JUMP_DEGREES := 5.45
-const PIKE := 4
+const PIKE := Items.PIKE.id
 const PIKE_HIP_DEGREES := 10.5
 const PIKE_SETTLE_TIME := 0.60
-const PISTOL := 5
-const RIVET := 6
+const PISTOL := Items.DART.id
+const RIVET := Items.RIVET.id
 # Item ids are part of the network protocol. Shields never alias weapons
 # when another part of the catalogue becomes playable.
-const BLADE := 7
-const JUDGE := 8
-const TRIDENT := 9
-const SALVO_GAP := 5 # 70 ms at 70 Hz
-const DOUBLE := 10
-const DOUBLE_PELLETS := 8
-const FANG := 11
-const WHISPER := 12
-const TWIN := 13
-const BOLT := 14
-const HAMMER := 15
+const BLADE := Items.BLADE.id
+const JUDGE := Items.JUDGE.id
+const TRIDENT := Items.TRIDENT.id
+const SALVO_GAP := Items.TRIDENT.gap
+const SALVO_SIZE := Items.TRIDENT.burst
+const DOUBLE := Items.DOUBLE.id
+const DOUBLE_PELLETS := Items.DOUBLE.pellets
+const FANG := Items.FANG.id
+const WHISPER := Items.WHISPER.id
+const TWIN := Items.TWIN.id
+const BOLT := Items.BOLT.id
+const HAMMER := Items.HAMMER.id
 const WEAPON_COUNT := HAMMER
-const LIGHT_SHIELD := 16
-const HEAVY_SHIELD := 17
+const LIGHT_SHIELD := Items.LIGHT_SHIELD.id
+const HEAVY_SHIELD := Items.HEAVY_SHIELD.id
 const ITEM_COUNT := HEAVY_SHIELD
-const MAX_SHIELD := 50
-const MAG_SIZE := 30
-const BOX_SIZE := 100
+const MAX_SHIELD := Items.HEAVY_SHIELD.armor
+const MAG_SIZE := Items.PULSE.capacity
+const BOX_SIZE := Items.RIVET.capacity
 # Two rounds per gear. Starting cold, the seventh shot reaches full rate.
-const RAMP_STEP := 6
-const RAMP_MAX := 36
+const RAMP_STEP := Items.RIVET.ramp_step
+const RAMP_MAX := Items.RIVET.ramp_max
 const STARTER_MASK := 1 << (PISTOL - 1)
 const ALL_WEAPONS := (1 << WEAPON_COUNT) - 1
 const BLADE_MASK := 1 << (BLADE - 1)
 # The last weapon on the ordinary kit list. HAMMER is a fixed kit only.
 const GROUP_COUNT := BOLT
-const GROUP_MASK := ALL_WEAPONS & ~(1 << (HAMMER - 1))
-const SHOP_MASK := GROUP_MASK & ~BLADE_MASK
+static var GROUP_MASK := Items.mask(Items.Access.GROUP)
+static var SHOP_MASK := Items.mask(Items.Access.SHOP)
 enum Income { KILL, ASSIST, RESPAWN }
 const KILL_REWARD := 150
 const ASSIST_REWARD := 75
 const RESPAWN_REWARD := 75
 const MAX_CREDITS := (1 << 22) - 1
-# IDs are shared by the authoritative match, input, HUD and the two rigs.
-const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET", "BLADE", "JUDGE", "TRIDENT", "DOUBLE", "FANG", "WHISPER", "TWIN", "BOLT", "HAMMER"]
-const PRICES := [150, 100, 200, 350, 0, 400, 0, 175, 250, 175, 275, 250, 200, 300, 0, 75, 125]
-const RESPAWN_MIN: int = PRICES[0] # PULSE
-# Zoom is optical magnification, relative to the 65-degree hip camera.
-# Settle time, movement and accuracy all use the same weapon index.
+# Legacy dense columns stay indexable for physics and rendering.
+const RESPAWN_MIN: int = Items.PULSE.price
 const SCOPE_IN := 0.80
-const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16, 1.38, 1.0, 1.33, 1.38, 1.14, 1.58, 1.26, 1.0, 1.72, 1.0]
-const AIM_TICKS := [12, 14, 9, 18, 8, 16, 1, 11, 12, 10, 12, 9, 1, 12, 1]
-const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55, 2.25, 7.6, 3.8, 3.4, 3.6, 3.4, 4.0, 4.55, 3.4, 3.0]
-const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72, 0.48, 1.0, 0.48, 0.45, 0.79, 0.45, 0.66, 1.0, 0.36, 1.0]
-const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8, 0.59, 1.0, 0.76, 0.76, 0.83, 0.76, 0.75, 1.0, 0.76, 1.0]
-const RELOAD_TICKS := [126, 168, 98, 147, 70, 245, 0, 147, 126, 147, 126, 105, 133, 112, 196]
-const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17, 8, 39, 34, 21, 14, 18, 6, 5, 18, 34]
-const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0, 110.0, 1.6, 72.0, 105.0, 10.0, 105.0, 44.0, 36.0, 135.0, 130.0]
-const KICK := [1.0, 1.6, 0.61, 1.8, 0.52, 1.22, 0.28, 1.5, 0.84, 1.82, 0.94, 0.66, 0.71, 0.84, 2.05]
-# Per projectile, in HitZones order: torso, head, legs.
-const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6], [18, 40, 12], [45, 45, 45], [42, 100, 29], [19, 47, 13], [15, 19, 10], [36, 85, 24], [18, 36, 12], [16, 30, 11], [80, 120, 55], [80, 80, 80]]
+static var NAMES := Items.column("name")
+static var PRICES := Items.column("price", Items.INVENTORY)
+static var ZOOM := Items.column("zoom")
+static var AIM_TICKS := Items.column("aim_ticks")
+static var AIM_SPEED := Items.column("aim_speed")
+static var AIM_SPREAD := Items.column("aim_spread")
+static var AIM_KICK := Items.column("aim_kick")
+static var RELOAD_TICKS := Items.column("reload")
+static var FIRE_TICKS := Items.column("interval")
+static var REACH := Items.column("reach")
+static var KICK := Items.column("kick")
+static var DAMAGE := Items.column("damage")
+static var _slots := Items.column("slot")
+static var _capacities := Items.column("capacity")
+static var _triggers := Items.column("trigger")
+static var _delivery := Items.column("delivery")
+static var _pellets := Items.column("pellets")
 
 # Keep a firing sequence while a weapon is holstered. Otherwise a quick
 # double swap grants a free recovery to PIKE or a fresh three-shot burst.
@@ -177,27 +181,22 @@ var _air := false
 var _low := false
 var _rng := RandomNumberGenerator.new()
 
-enum Slot { PRIMARY, SIDEARM, MELEE }
+const Slot := Items.Slot
 
 static func slot(weapon: int) -> int:
-	# Stable catalogue ids, including those still restricted to custom rooms.
-	if weapon in [PISTOL, JUDGE, TWIN]:
-		return Slot.SIDEARM
-	return Slot.MELEE if weapon == BLADE else Slot.PRIMARY
+	return _slots[weapon - 1] if valid_weapon(weapon) else Slot.PRIMARY
 
 static func valid_weapon(weapon: int) -> bool:
 	return weapon >= 1 and weapon <= WEAPON_COUNT
 
 static func valid_item(which: int) -> bool:
-	return valid_weapon(which) or which in [LIGHT_SHIELD, HEAVY_SHIELD]
+	return which >= 1 and which <= ITEM_COUNT
 
 static func shield_capacity(which: int) -> int:
-	return 25 if which == LIGHT_SHIELD else (MAX_SHIELD if which == HEAVY_SHIELD else 0)
+	return Items.INVENTORY[which - 1].armor if which in [LIGHT_SHIELD, HEAVY_SHIELD] else 0
 
 static func item_name(which: int) -> String:
-	if valid_weapon(which):
-		return weapon_name(which)
-	return "ЛЁГКИЙ ЩИТ" if which == LIGHT_SHIELD else "ТЯЖЁЛЫЙ ЩИТ"
+	return Items.INVENTORY[which - 1].name if valid_item(which) else ""
 
 static func weapon_name(weapon: int) -> String:
 	return NAMES[weapon - 1]
@@ -212,26 +211,16 @@ static func reload_duration(weapon: int) -> int:
 	return RELOAD_TICKS[weapon - 1]
 
 static func needs_release(weapon: int) -> bool:
-	return weapon in [JUDGE, TRIDENT, DOUBLE, FANG, BOLT, HAMMER]
+	return valid_weapon(weapon) and _triggers[weapon - 1] != Items.Trigger.AUTO
 
 static func supports_aim(weapon: int) -> bool:
-	return weapon not in [BLADE, TWIN, HAMMER]
+	return valid_weapon(weapon) and ZOOM[weapon - 1] > 1.0
 
 static func in_flight(weapon: int) -> bool:
-	return weapon in [BOLT, HAMMER]
+	return valid_weapon(weapon) and _delivery[weapon - 1] == Items.Delivery.PROJECTILE
 
 static func capacity(weapon: int) -> int:
-	if weapon in [WHISPER, TWIN]:
-		return 24
-	if weapon == FANG:
-		return 12
-	if weapon == DOUBLE:
-		return 2
-	if weapon == JUDGE:
-		return 6
-	if weapon in [BLADE, BOLT, HAMMER]:
-		return 1
-	return BOX_SIZE if weapon == RIVET else MAG_SIZE
+	return _capacities[weapon - 1] if valid_weapon(weapon) else 0
 
 static func cooldown_ticks(weapon: int, spin := 0) -> int:
 	if weapon == RIVET:
@@ -239,7 +228,7 @@ static func cooldown_ticks(weapon: int, spin := 0) -> int:
 	return FIRE_TICKS[weapon - 1]
 
 static func projectile_count(weapon: int) -> int:
-	return SCATTER_PELLETS if weapon == 2 else (DOUBLE_PELLETS if weapon == DOUBLE else 1)
+	return _pellets[weapon - 1] if valid_weapon(weapon) else 1
 
 static func base_damage(weapon: int) -> int:
 	return DAMAGE[weapon - 1][0]

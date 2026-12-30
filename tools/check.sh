@@ -152,6 +152,7 @@ run_check --headless --fixed-fps 70 --script res://tests/weapon_balance.gd
 run_check --headless --fixed-fps 70 --script res://tests/hit_zones.gd
 run_check --headless --fixed-fps 70 --script res://tests/cover_peek.gd
 run_check --headless --fixed-fps 70 --script res://tests/loadout.gd
+run_check --headless --fixed-fps 70 --script res://tests/item_catalog.gd
 run_check --headless --fixed-fps 70 --script res://tests/blade.gd
 run_check --headless --fixed-fps 70 --script res://tests/ground.gd
 run_check --headless --fixed-fps 70 --script res://tests/ground_order.gd

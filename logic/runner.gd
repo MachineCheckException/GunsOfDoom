@@ -269,10 +269,10 @@ func take_weapon(which: int, rounds: int) -> void:
 		cooldown = maxi(cooldown, SWAP_TICKS)
 
 func purchase(which: int, free := false) -> bool:
-	if hp <= 0 or not Ballistics.valid_item(which) or has_weapon(which) or which in [Ballistics.BLADE, Ballistics.HAMMER]:
+	if hp <= 0 or not Ballistics.valid_item(which) or has_weapon(which):
 		return false
 	var shield := Ballistics.shield_capacity(which)
-	if (shield and not shields) or (not shield and not (shop_mask & (1 << (which - 1)))):
+	if (shield and not shields) or (not shield and not (shop_mask & Ballistics.SHOP_MASK & (1 << (which - 1)))):
 		return false
 	var cost := 0 if free or training else Ballistics.price(which)
 	if credits < cost or (shield > 0 and armor >= shield):
@@ -410,7 +410,7 @@ func _consume_round() -> void:
 	else:
 		trigger_locked = Ballistics.needs_release(weapon)
 		if weapon == Ballistics.TRIDENT:
-			salvo = mini(2, ammo() - 1)
+			salvo = mini(Ballistics.SALVO_SIZE - 1, ammo() - 1)
 	cooldown = Ballistics.SALVO_GAP if salvo else Ballistics.cooldown_ticks(weapon, spin)
 	if weapon == Ballistics.BLADE:
 		return

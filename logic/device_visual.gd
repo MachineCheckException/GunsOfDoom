@@ -12,8 +12,9 @@ const PAINT := Color("fdb548")
 const BONE := Color("f9efcb")
 const ALERT := Color("ff5128")
 const SIDES := 16
-const LOCK = preload("res://art/effects/devices/lock.wav")
-const COLLAPSE = preload("res://art/effects/devices/collapse.wav")
+const LOCK = preload(Gear.Items.MINE.effect)
+const DEPLOY = preload(Gear.Items.BARRIER.effect)
+const COLLAPSE = preload(Gear.Items.BARRIER.collapse)
 const COVER := Color("365566")
 const PILOT := Color("69f0dc")
 
@@ -199,7 +200,7 @@ func build(which: int, ticks: int, hp: int, audio: Audio.Sound) -> void:
 	update_status(ticks,hp)
 	if audio and not audio.muted:
 		if kind == Gear.BARRIER:
-			Audio._emit(audio,LOCK,global_position,22,-7)
+			Audio._emit(audio,DEPLOY,global_position,22,-7)
 		else:
 			Audio._emit(audio,Audio.BOUNCE,global_position,12,-10)
 

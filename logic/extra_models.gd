@@ -1,28 +1,29 @@
 extends RefCounted
 ## Append these tables to the original six entries. All positions are in metres,
 ## in the same model space as art/arsenal/grip.glb. Hip angles are in radians.
-const FIRST := 7
+const Items = preload("res://logic/item_catalog.gd")
+const FIRST := Items.BLADE.id
 const GUNS := [
-	preload("res://art/arsenal/blade.glb"),
-	preload("res://art/arsenal/judge.glb"),
-	preload("res://art/arsenal/trident.glb"),
-	preload("res://art/arsenal/double.glb"),
-	preload("res://art/arsenal/fang.glb"),
-	preload("res://art/arsenal/whisper.glb"),
-	preload("res://art/arsenal/twin.glb"),
-	preload("res://art/arsenal/bolt.glb"),
-	preload("res://art/arsenal/hammer.glb"),
+	preload(Items.BLADE.model),
+	preload(Items.JUDGE.model),
+	preload(Items.TRIDENT.model),
+	preload(Items.DOUBLE.model),
+	preload(Items.FANG.model),
+	preload(Items.WHISPER.model),
+	preload(Items.TWIN.model),
+	preload(Items.BOLT.model),
+	preload(Items.HAMMER.model),
 ]
 const ICONS := [
-	preload("res://art/ui/weapons/blade.png"),
-	preload("res://art/ui/weapons/judge.png"),
-	preload("res://art/ui/weapons/trident.png"),
-	preload("res://art/ui/weapons/double.png"),
-	preload("res://art/ui/weapons/fang.png"),
-	preload("res://art/ui/weapons/whisper.png"),
-	preload("res://art/ui/weapons/twin.png"),
-	preload("res://art/ui/weapons/bolt.png"),
-	preload("res://art/ui/weapons/hammer.png"),
+	preload(Items.BLADE.icon),
+	preload(Items.JUDGE.icon),
+	preload(Items.TRIDENT.icon),
+	preload(Items.DOUBLE.icon),
+	preload(Items.FANG.icon),
+	preload(Items.WHISPER.icon),
+	preload(Items.TWIN.icon),
+	preload(Items.BOLT.icon),
+	preload(Items.HAMMER.icon),
 ]
 const MUZZLES := [
 	Vector3(0, 0.167, -0.231),

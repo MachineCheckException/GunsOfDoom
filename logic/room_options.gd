@@ -30,7 +30,7 @@ static func valid(r: Dictionary, enabled: Array, count: int) -> bool:
 		return false
 	if r.get("devices", false) and (arsenal == 1 or r.get("headshots", false)):
 		return false
-	if r.has("kit") and (arsenal != 1 or not Guns.valid_weapon(r.kit)):
+	if r.has("kit") and (arsenal != 1 or not Guns.Items.allows(r.kit, Guns.Items.Access.FIXED)):
 		return false
 	if arsenal == 1 and (r.has("single_primary") or r.has("shields")):
 		return false
@@ -39,7 +39,7 @@ static func valid(r: Dictionary, enabled: Array, count: int) -> bool:
 	if r.get("friendly_fire", false) and r.mode != 0:
 		return false
 	if r.get("headshots", false):
-		if arsenal == 1 and r.get("kit", 1) in [Guns.BLADE, Guns.HAMMER]:
+		if arsenal == 1 and not Guns.Items.allows(r.get("kit", 1), Guns.Items.Access.HEADS):
 			return false
 		if arsenal == 2 and not (r.get("allowed_mask", Guns.GROUP_MASK) & Guns.SHOP_MASK):
 			return false

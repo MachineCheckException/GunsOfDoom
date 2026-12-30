@@ -28,13 +28,12 @@ const TITLES := {"arena": "Карта", "mode": "Формат", "size": "Мес�
 	"single_primary": "Один основной ствол", "shields": "Щиты", "cash": "Очки на старте",
 	"headshots": "Только в голову", "friendly_fire": "Огонь по своим", "auto_fire": "Автоогонь", "devices": "Снаряжение",
 	"series": "Формат серии"}
-const DEFAULTS := {"arena": 0, "skill": 1, "bot_limit": 0, "arsenal": 0, "kit": 1,
+static var DEFAULTS := {"arena": 0, "skill": 1, "bot_limit": 0, "arsenal": 0, "kit": 1,
 	"allowed_mask": Guns.GROUP_MASK, "single_primary": false, "shields": true, "headshots": false,
 	"friendly_fire": false, "auto_fire": false, "series": 0, "devices": false}
 const ARSENAL := ["Магазин", "Фиксированный", "Набор оружия", "Тренировка"]
 const SERIES := {0: "Один матч", 2: "До двух побед", 3: "До трёх побед", ROTATION: "Смена пар"}
-const GROUPS := {"Все": Guns.GROUP_MASK, "Винтовки": [1, 4, 9, 11, 12], "Пистолеты": [5, 8, 13],
-	"Дробовики": [2, 10], "Пулемёты": [3, 6]}
+static var GROUPS := Guns.Items.groups()
 const ROW := 34
 const TABS := 111
 var _buttons := Menu.Buttons.new()
@@ -221,7 +220,7 @@ func _issue() -> String:
 		return "Нужен таймер или лимит убийств"
 	if _draft.get("headshots", false):
 		var arsenal: int = _draft.get("arsenal", 0)
-		if arsenal == FIXED and _draft.get("kit", 1) in [Guns.BLADE, Guns.HAMMER]:
+		if arsenal == FIXED and not Guns.Items.allows(_draft.get("kit", 1), Guns.Items.Access.HEADS):
 			return "Для попаданий в голову смените оружие"
 		if arsenal == GROUP and not (_draft.get("allowed_mask", Guns.GROUP_MASK) & Guns.SHOP_MASK):
 			return "Добавьте оружие для попаданий в голову"
@@ -334,13 +333,7 @@ func _target(pos: Vector2) -> int:
 	return Menu.Buttons.NONE
 
 func _group(title: String) -> int:
-	if title == "Все":
-		return Guns.GROUP_MASK
-	var mask := 0
-	for which: int in GROUPS[title]:
-		if Guns.valid_weapon(which):
-			mask |= 1 << (which - 1)
-	return mask
+	return GROUPS[title]
 
 func _activate(key: String, direction := 1) -> void:
 	if key not in _keys:

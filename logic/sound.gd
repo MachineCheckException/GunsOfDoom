@@ -2,45 +2,37 @@ extends Node
 ## Short original samples, positional voices and synthesized UI / mission effects.
 const RATE := 24000
 const Acoustics = preload("res://logic/weapon_acoustics.gd")
+const Items = Acoustics.Items
+# Bind the original resources statically so exports include every cue.
 const GUNS := [
-	preload("res://art/effects/pulse.wav"),
-	preload("res://art/effects/scatter.wav"),
-	preload("res://art/effects/viper.wav"),
-	preload("res://art/effects/pike.wav"),
-	preload("res://art/effects/dart.wav"),
-	preload("res://art/effects/rivet.wav"),
+	preload(Items.PULSE.shot),
+	preload(Items.SCATTER.shot),
+	preload(Items.VIPER.shot),
+	preload(Items.PIKE.shot),
+	preload(Items.DART.shot),
+	preload(Items.RIVET.shot),
 ]
-const GUN_DB := [-2.0, -4.0, -5.0, -3.0, -4.5, -5.0]
-# Level in dB, first-person clip and optional world mix. World mixes leave
-# the shooter's mechanical action in the background. All sources are mono.
+const GUN_DB := [Items.PULSE.db, Items.SCATTER.db, Items.VIPER.db, Items.PIKE.db, Items.DART.db, Items.RIVET.db]
+# Local mixes and quieter mechanical sounds for remote shooters.
 const REPORTS := {
-	7: [-7.0, preload("res://art/effects/arsenal/blade.wav"),
-		preload("res://art/effects/arsenal/blade_world.wav")],
-	8: [-3.5, preload("res://art/effects/arsenal/judge.wav"),
-		preload("res://art/effects/arsenal/judge_world.wav")],
-	9: [-2.5, preload("res://art/effects/arsenal/trident.wav"),
-		preload("res://art/effects/arsenal/trident_world.wav")],
-	10: [-6.0, preload("res://art/effects/arsenal/double.wav"),
-		preload("res://art/effects/arsenal/double_world.wav")],
-	11: [-3.0, preload("res://art/effects/arsenal/fang.wav"),
-		preload("res://art/effects/arsenal/fang_world.wav")],
-	12: [-8.0, preload("res://art/effects/arsenal/whisper.wav"),
-		preload("res://art/effects/arsenal/whisper_world.wav")],
-	13: [-4.0, preload("res://art/effects/arsenal/twin.wav"),
-		preload("res://art/effects/arsenal/twin_world.wav")],
-	14: [-4.5, preload("res://art/effects/arsenal/bolt.wav"),
-		preload("res://art/effects/arsenal/bolt_world.wav")],
-	15: [-5.5, preload("res://art/effects/arsenal/hammer.wav"),
-		preload("res://art/effects/arsenal/hammer_world.wav")],
+	Items.BLADE.id: [Items.BLADE.db, preload(Items.BLADE.shot), preload(Items.BLADE.world)],
+	Items.JUDGE.id: [Items.JUDGE.db, preload(Items.JUDGE.shot), preload(Items.JUDGE.world)],
+	Items.TRIDENT.id: [Items.TRIDENT.db, preload(Items.TRIDENT.shot), preload(Items.TRIDENT.world)],
+	Items.DOUBLE.id: [Items.DOUBLE.db, preload(Items.DOUBLE.shot), preload(Items.DOUBLE.world)],
+	Items.FANG.id: [Items.FANG.db, preload(Items.FANG.shot), preload(Items.FANG.world)],
+	Items.WHISPER.id: [Items.WHISPER.db, preload(Items.WHISPER.shot), preload(Items.WHISPER.world)],
+	Items.TWIN.id: [Items.TWIN.db, preload(Items.TWIN.shot), preload(Items.TWIN.world)],
+	Items.BOLT.id: [Items.BOLT.db, preload(Items.BOLT.shot), preload(Items.BOLT.world)],
+	Items.HAMMER.id: [Items.HAMMER.db, preload(Items.HAMMER.shot), preload(Items.HAMMER.world)],
 }
 const FLIGHTS := {
-	14: [-6.0, preload("res://art/effects/arsenal/bolt_flight.wav")],
-	15: [-4.0, preload("res://art/effects/arsenal/hammer_flight.wav")],
+	Items.BOLT.id: [Items.BOLT.flight_db, preload(Items.BOLT.flight)],
+	Items.HAMMER.id: [Items.HAMMER.flight_db, preload(Items.HAMMER.flight)],
 }
 const IMPACTS := {
-	7: [-5.0, preload("res://art/effects/arsenal/blade_impact.wav")],
-	14: [-4.5, preload("res://art/effects/arsenal/bolt_impact.wav")],
-	15: [-6.5, preload("res://art/effects/arsenal/hammer_impact.wav")],
+	Items.BLADE.id: [Items.BLADE.impact_db, preload(Items.BLADE.impact)],
+	Items.BOLT.id: [Items.BOLT.impact_db, preload(Items.BOLT.impact)],
+	Items.HAMMER.id: [Items.HAMMER.impact_db, preload(Items.HAMMER.impact)],
 }
 const STEPS := [
 	preload("res://art/effects/step_01.wav"),

@@ -29,7 +29,7 @@ func expire(tick: int) -> void:
 # Authored supply points may offer a pair of pistols. Death still drops
 # only the primary. A replaced paid pistol stays on the ground, DART does not.
 static func can_place(id: int) -> bool:
-	return Guns.valid_weapon(id) and (Guns.slot(id) == Guns.Slot.PRIMARY or id in [Guns.JUDGE, Guns.TWIN])
+	return Guns.Items.allows(id, Guns.Items.Access.FLOOR)
 
 func place(id: int, rounds: int, point: Vector3, tick: int) -> int:
 	if not enabled or not can_place(id) \

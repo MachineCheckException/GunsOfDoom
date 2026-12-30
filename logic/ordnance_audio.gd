@@ -3,14 +3,15 @@ extends RefCounted
 ## Ranged weapons keep their authored shot, flight and impact mixes.
 const Sound = preload("res://logic/sound.gd")
 const Gear = preload("res://logic/ordnance.gd")
+const Items = Gear.Items
 const THROW := preload("res://art/effects/ordnance/throw.wav")
-const KNIFE := preload("res://art/effects/ordnance/knife.wav")
+const KNIFE := preload(Items.KNIFE.effect)
 const BOUNCE := preload("res://art/effects/ordnance/bounce.wav")
 const BURSTS := {
-	Gear.FRAG: [preload("res://art/effects/ordnance/frag.wav"), 90.0, -5.0],
-	Gear.FLASH: [preload("res://art/effects/ordnance/flash.wav"), 46.0, -8.0],
-	Gear.SMOKE: [preload("res://art/effects/ordnance/smoke.wav"), 20.0, -6.0],
-	Gear.FIRE: [preload("res://art/effects/ordnance/fire.wav"), 34.0, -6.0]
+	Gear.FRAG: [preload(Items.FRAG.effect), Items.FRAG.radius, Items.FRAG.db],
+	Gear.FLASH: [preload(Items.FLASH.effect), Items.FLASH.radius, Items.FLASH.db],
+	Gear.SMOKE: [preload(Items.SMOKE.effect), Items.SMOKE.radius, Items.SMOKE.db],
+	Gear.FIRE: [preload(Items.FIRE.effect), Items.FIRE.radius, Items.FIRE.db]
 }
 
 static func _emit(sound: Sound, clip: AudioStream, pos: Vector3, radius: float, db: float) -> void:
@@ -26,7 +27,7 @@ static func cue(sound: Sound, record: Dictionary) -> void:
 	match record.op:
 		Gear.SPAWN:
 			if kind == Gear.KNIFE:
-				_emit(sound, KNIFE, pos, 11, -7)
+				_emit(sound, KNIFE, pos, Items.KNIFE.radius, Items.KNIFE.db)
 			elif BURSTS.has(kind):
 				_emit(sound, THROW, pos, 12, -9)
 		Gear.BOUNCE:

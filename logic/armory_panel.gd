@@ -9,36 +9,17 @@ const Wire = preload("res://logic/net_wire.gd")
 const Extra = preload("res://logic/extra_models.gd")
 const GearIcons = preload("res://logic/gear_icons.gd")
 const Catalog = preload("res://logic/device_catalog.gd")
-const TYPES := ["Автомат", "Дробовик", "Пистолет-пулемёт", "Снайперская", "Пистолет", "Пулемёт",
-	"Нож", "Револьвер", "Очередь по 3", "Двустволка", "Самозарядная", "С глушителем",
-	"Два пистолета", "Арбалет", "Гранатомёт"]
-# Suggested fighting distances, not projectile limits. Keep prices and
-# availability tied to the same authority as the purchase button.
-const TACTICS := {
-	"PULSE": ["10–35 м", "Выйдите после", "третьей пули"],
-	"SCATTER": ["до 5 м", "Держитесь", "дальше 15 м"],
-	"VIPER": ["до 10 м", "Отойдите", "метров на 25"],
-	"PIKE": ["от 25 м", "Сближайтесь", "через дым"],
-	"DART": ["до 9 м", "Берите щит", "и наступайте"],
-	"RIVET": ["10–26 м", "Обойдите", "с фланга"],
-	"BLADE": ["до 1,6 м", "Отступайте", "лицом к врагу"],
-	"JUDGE": ["до 18 м", "Атакуйте", "после промаха"],
-	"TRIDENT": ["10–25 м", "Стреляйте", "между сериями"],
-	"DOUBLE": ["до 3 м", "Бейте после", "двух выстрелов"],
-	"FANG": ["15–35 м", "Сократите", "дистанцию"],
-	"WHISPER": ["до 18 м", "Отойдите", "за 18 метров"],
-	"TWIN": ["до 8 м", "Ведите бой", "издалека"],
-	"BOLT": ["10–22 м", "Сместитесь", "в сторону"],
-	"HAMMER": ["8–18 м", "Отойдите на 3 м", "от снаряда"]
-}
+const Items = Ballistics.Items
+static var TYPES := Items.column("label")
+static var TACTICS := Items.labels(Items.WEAPONS, "name", "advice")
 const PROFILES := [
-	preload("res://art/ui/weapons/pulse.png"), preload("res://art/ui/weapons/scatter.png"),
-	preload("res://art/ui/weapons/viper.png"), preload("res://art/ui/weapons/pike.png"),
-	preload("res://art/ui/weapons/dart.png"), preload("res://art/ui/weapons/rivet.png")
+	preload(Items.PULSE.icon), preload(Items.SCATTER.icon),
+	preload(Items.VIPER.icon), preload(Items.PIKE.icon),
+	preload(Items.DART.icon), preload(Items.RIVET.icon)
 ] + Extra.ICONS
 const GAP := 4
 const PER_PAGE := 6
-const SHIELDS := [Ballistics.LIGHT_SHIELD, Ballistics.HEAVY_SHIELD]
+static var SHIELDS := Items.column("id", Items.SHIELDS)
 const NONE := -1
 const POINTER_MOUSE := -2
 const PREV := -3
@@ -52,7 +33,7 @@ const CLOSE := 0
 const PANEL_CONTROLS := [CLOSE, PREV, NEXT, CONFIRM, CANCEL, WEAPONS, DEVICES, DETAILS]
 # Network ids for devices 16/17 are also valid shield purchases. Keep the
 # button, focus and confirmation ids distinct even as the inventory changes.
-const DEVICE_BASE := 100
+const DEVICE_BASE := Items.DEVICE_BASE
 
 var current_weapon := Ballistics.PISTOL:
 	set(value):

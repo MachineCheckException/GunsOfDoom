@@ -3,17 +3,18 @@ extends RefCounted
 ## caller provides validated launches, alive hit boxes and the world's mask.
 const Zones = preload("res://logic/hit_zones.gd")
 const Rules = preload("res://logic/ballistics.gd")
+const Items = Rules.Items
 const BOLT := Rules.BOLT
 const HAMMER := Rules.HAMMER
 # These indices live in the equipment channel, separate from the shop.
-const FRAG := 16
-const SMOKE := 17
-const FLASH := 18
-const MEDKIT := 19
-const FIRE := 20
-const KNIFE := 21
-const MINE := 22
-const BARRIER := 23
+const FRAG := Items.FRAG.id - Items.DEVICE_BASE
+const SMOKE := Items.SMOKE.id - Items.DEVICE_BASE
+const FLASH := Items.FLASH.id - Items.DEVICE_BASE
+const MEDKIT := Items.MEDKIT.id - Items.DEVICE_BASE
+const FIRE := Items.FIRE.id - Items.DEVICE_BASE
+const KNIFE := Items.KNIFE.id - Items.DEVICE_BASE
+const MINE := Items.MINE.id - Items.DEVICE_BASE
+const BARRIER := Items.BARRIER.id - Items.DEVICE_BASE
 enum { SPAWN = 1, BOUNCE, END, FIELD, CLEAR }
 const HZ := 70
 const DT := 1.0 / HZ
@@ -22,7 +23,7 @@ const PER_OWNER := 4
 const BOLT_SPEED := 45.0
 const HAMMER_SPEED := 24.0
 const HAMMER_RADIUS := 3.0
-const HAMMER_DAMAGE := 80
+const HAMMER_DAMAGE := Items.HAMMER.damage[0]
 const KNIFE_SPEED := 25.0
 const KNIFE_WINDOW := HZ * 30
 const KNIFE_REACH := 1.5
