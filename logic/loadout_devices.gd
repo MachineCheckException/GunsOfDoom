@@ -46,8 +46,9 @@ func practice() -> void:
 
 func obscured(a: Vector3, b: Vector3) -> bool:
 	if owner.range_session.active:
-		return owner.range_session.drill.ordnance.obscured(a, b)
-	return view.obscured(a, b)
+		var flight = owner.range_session.drill.ordnance
+		return flight.flash_left(0) > 0 or flight.obscured(a, b)
+	return view.blinded() or view.obscured(a, b)
 
 func _current() -> bool:
 	return owner.range_session.active or (owner.friends and owner.online and life > 0 and life == owner.life and serial > 0)

@@ -95,6 +95,9 @@ func clear() -> void:
 		overlay.warn(0)
 	_dirty = false
 
+func blinded() -> bool:
+	return _veil > 0.0
+
 func flash(ticks: int) -> void:
 	_veil = clampi(ticks,0,Gear.FLASH_LIMIT) * Gear.DT
 	_dirty = true
@@ -289,7 +292,7 @@ func tick(delta: float) -> void:
 	_veil = maxf(0,_veil-delta)
 	if overlay:
 		var protection := .98 * smoothstep(0,.39,_veil)
-		overlay.exposure(obscured(eye,eye),protection)
+		overlay.exposure(obscured(eye,eye),protection,soft_flash)
 		_warn(danger,eye)
 	# Discard the last cached draw the frame after its only spark expires.
 	_dirty = _dirty or (trails.mesh.get_surface_count() > 0 and trails.bursts.is_empty() and trails.arc.is_empty())

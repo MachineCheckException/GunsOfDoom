@@ -74,6 +74,9 @@ var _smoke: Dictionary[int, Vector3] = {}
 var _flashes: Dictionary[int, Vector2i] = {}
 var _burned: Dictionary[int, int] = {}
 var shifts := {}
+# A headless server does not redraw cameras on every movement packet.
+# Sample the current eye and aim only when a flash actually detonates.
+var flash_view := Callable()
 var _clock := 0
 var _next := 0
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -344,6 +347,9 @@ func obscured(a: Vector3, b: Vector3) -> bool:
 			return true
 	return false
 
+func clear_flash(slot: int) -> void:
+	_flashes.erase(slot)
+
 func flash_left(slot: int) -> int:
 	if not _flashes.has(slot):
 		return 0
@@ -356,11 +362,15 @@ func _flash(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary,
 			continue
 		var b: Vector4 = boxes[slot]
 		var eye := Vector3(b.x, b.y + b.w * .89, b.z)
+		var looking: Vector3 = looks.get(slot, eye.direction_to(r.pos))
+		if flash_view.is_valid():
+			var view: Transform3D = flash_view.call(slot)
+			eye = view.origin
+			looking = -view.basis.z
 		var d := r.pos.distance_to(eye)
 		if d >= FLASH_RADIUS or obscured(eye, r.pos) or not _clear_line(space, eye, r.pos):
 			continue
 		var to_flash := eye.direction_to(r.pos)
-		var looking: Vector3 = looks.get(slot, to_flash)
 		var facing := looking.normalized().dot(to_flash)
 		var angle := .12 + .88 * smoothstep(-.36, .86, facing)
 		var strength := angle * (1.0 - smoothstep(2.0, FLASH_RADIUS, d))

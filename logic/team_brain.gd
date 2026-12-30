@@ -42,6 +42,7 @@ class SquadPilot extends Pilot:
 	var loadout := 0
 	var skill := Skill.STANDARD
 	var smoke_test := Callable()
+	var flash_blind := false
 	var _eye := Vector3.ZERO
 	var _forward := Vector3.ZERO
 	var _right := Vector3.ZERO
@@ -72,6 +73,8 @@ class SquadPilot extends Pilot:
 	func _sight(space: PhysicsDirectSpaceState3D, _actor: Runner, target: Runner) -> Vector3:
 		# A scan and the movement decision are synchronous. Reuse its winner
 		# for that decision only. An actual shot still tests the final ray.
+		if flash_blind:
+			return Vector3.INF
 		if target == scanned:
 			return sample
 		if target.hp <= 0:
@@ -269,6 +272,7 @@ func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> vo
 	task.reset()
 	melee_only = false
 	_pilot.reset()
+	_pilot.flash_blind = false
 	_pilot.directed = false
 	_pilot.moving_goal = false
 	_pilot.shortcut = false

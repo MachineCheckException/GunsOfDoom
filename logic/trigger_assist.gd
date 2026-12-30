@@ -31,7 +31,10 @@ func _target(run, cmd) -> int:
 	if not wall.is_empty():
 		reach = minf(reach, at.distance_to(wall.position))
 	if run.range_session.active:
-		return 60 if run.range_session.playing and run.range_session.distance(at, dir, reach) < reach else -1
+		var target: float = run.range_session.distance(at, dir, reach)
+		if not run.range_session.playing or target >= reach:
+			return -1
+		return -1 if obscured.is_valid() and obscured.call(at,at+dir*target) else 60
 	var found := -1
 	for slot: int in run.avatars:
 		var avatar = run.avatars[slot]

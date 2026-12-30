@@ -711,6 +711,10 @@ func _move(f: Fighter, delta: float) -> bool:
 
 func _next_command(f: Fighter, delta: float) -> Command:
 	var received := not f.queue.is_empty()
+	if f.bot:
+		# The pilot keeps navigating from memory but cannot acquire a new
+		# target through a flash, even with the last focus still cached.
+		_brains[f.slot]._pilot.flash_blind = devices != null and devices.flight.flash_left(f.slot) > 0
 	var cmd := super._next_command(f, delta)
 	if cmd and variant:
 		variant.command(f, cmd)

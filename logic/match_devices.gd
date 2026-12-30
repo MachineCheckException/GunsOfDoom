@@ -20,7 +20,6 @@ var _next := {}
 var _keep := false
 var boxes := {}
 var teams := {}
-var looks := {}
 var actors := {}
 
 var party := true
@@ -39,6 +38,7 @@ func _init(host, in_party := true) -> void:
 		field.host(room,self)
 	flight.cover.connect(hit)
 	flight.blinded.connect(_flash)
+	flight.flash_view = _flash_view
 	previous_smoke = room.pings.smoke
 	room.set_smoke_test(obscured)
 
@@ -75,6 +75,11 @@ func _event(record: Dictionary) -> void:
 		room.bot_avoid(-1, record.pos, Gear.FRAG_RADIUS, float(record.ticks) / Gear.HZ)
 	if record.op == Gear.FIELD and record.kind == Gear.FIRE:
 		room.bot_avoid(-1, record.pos, Gear.FIRE_RADIUS, float(record.ticks) / Gear.HZ)
+
+func _flash_view(slot: int) -> Transform3D:
+	var body: Runner = actors[slot].body
+	body.update_camera()
+	return Transform3D(body.camera.global_basis,body.eye())
 
 func _flash(slot: int, ticks: int) -> void:
 	var f = actors.get(slot)
@@ -114,7 +119,6 @@ func gather() -> void:
 	boxes.clear()
 	actors.clear()
 	teams.clear()
-	looks.clear()
 	for f in room.fighters.values():
 		actors[f.slot] = f
 		if f.eliminated or f.body.hp <= 0:
@@ -124,18 +128,18 @@ func gather() -> void:
 		if f.body.peek.level:
 			flight.shifts[f.slot] = f.body.peek_shift()
 		teams[f.slot] = f.team
-		looks[f.slot] = -f.body.camera.global_basis.z
 
 func step() -> void:
 	var deployed := field != null and field.active()
-	if flight.active() or (deployed and field.needs_targets()):
+	if flight.count() or (deployed and field.needs_targets()):
 		gather()
 	if deployed:
 		field.step(boxes,teams)
 	if flight.active():
-		flight.step(room._space, room._shot_ray.collision_mask, boxes, teams, looks)
+		flight.step(room._space, room._shot_ray.collision_mask, boxes, teams)
 
 func start(f) -> void:
+	flight.clear_flash(f.slot)
 	if field:
 		f.body.world_mask(room._shot_ray.collision_mask)
 	var item: int = slots.get(f.slot, {}).get("kind", 0) if _keep else 0

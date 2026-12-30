@@ -1,11 +1,14 @@
 extends "res://logic/arena_canvas.gd"
-## Draw below the ordinary controls. Flash uses a soft dark veil by default,
-## with a short fade back to the world, never a full-screen white strobe.
+## Draw below controls. Both modes use the same opacity and recovery.
+## The regular veil is muted and never strobes. Comfort mode stays dark.
 const Gear = preload("res://logic/ordnance.gd")
 const FOG := preload("res://art/ordnance/inside.gdshader")
 const TITLES := {Gear.FRAG:"Граната", Gear.HAMMER:"Заряд", Gear.FIRE:"Огонь", Gear.FLASH:"Вспышка"}
 var smoke := false
+const LIGHT_VEIL := Color("a6adae")
+const DARK_VEIL := Color("131b24")
 var shade := 0.0
+var soft := false
 var warning := 0
 var point := Vector2.ZERO
 var tenths := 0
@@ -17,10 +20,11 @@ func _ready() -> void:
 	z_index = -1
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func exposure(inside: bool, veil: float) -> void:
-	if shade == veil and smoke == inside:
+func exposure(inside: bool, veil: float, dark := false) -> void:
+	if shade == veil and smoke == inside and dark == soft:
 		return
 	shade = veil
+	soft = dark
 	smoke = inside
 	if smoke and not _mist:
 		_mist = ColorRect.new()
@@ -52,7 +56,10 @@ func _draw() -> void:
 	if smoke:
 		caption(size.x*.5,size.y*.30,"В дыму",11,CHALK,MID,true,true)
 	if shade > 0.0:
-		draw_rect(frame, Color(.075,.105,.14,shade))
+		draw_rect(frame, Color(DARK_VEIL if soft else LIGHT_VEIL,shade))
+		if shade > .18:
+			var ink := CHALK if soft else COAL
+			caption(size.x*.5,size.y*.38,"Ослепление",12,Color(ink,shade),MID,true)
 	if smoke or shade > .10 or not warning:
 		return
 	var title: String = TITLES.get(warning, "")
