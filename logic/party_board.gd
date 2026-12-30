@@ -397,7 +397,7 @@ func _table(side: int, x: float, width: float) -> void:
 	for i in STATS.size():
 		var label: String = TERMS[i] if _teams else FULL_TERMS[i]
 		if scored and i == 3:
-			label = "Сек" if Rules.scenario(_state.rules) in [Rules.POINT, Rules.MOVING] else "Цель"
+			label = "Сек" if Rules.scenario(_state.rules) in [Rules.POINT, Rules.MOVING, Rules.PAYLOAD] else "Цель"
 		caption(x + cols[i], 48, label, 11, ORANGE if scored and i == 3 else LIGHT, MID, true)
 	for n in range(page * ROWS, mini(rows.size(), (page + 1) * ROWS)):
 		var row: Dictionary = rows[n]

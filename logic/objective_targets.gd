@@ -3,6 +3,7 @@ extends RefCounted
 ## may affect instructions, never where we draw an opponent or a target.
 const Canvas = preload("res://logic/arena_canvas.gd")
 const Rules = preload("res://logic/party_rules.gd")
+const Layout = preload("res://logic/arena_layout.gd")
 const Path = preload("res://logic/objective_path.gd")
 const SIDES = preload("res://logic/duel_panel.gd").TEAM_COLORS
 const FRAME := Rect2(128, 26, 224, 220)
@@ -10,10 +11,12 @@ var rows: Array[Dictionary] = []
 var route := Path.new()
 var title := ""
 var _bases := PackedVector3Array()
+var track := PackedVector3Array()
 
 func clear() -> void:
 	rows.clear()
 	_bases.clear()
+	track.clear()
 	title = ""
 
 func _add(at: Vector3, name: String, badge: String, color: Color) -> void:
@@ -30,6 +33,46 @@ func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> 
 			_add(marks[1], "Далее", "2", Canvas.BLUE)
 	elif scenario == Rules.FLAGS and marks.size() >= 4 and run.local_team in [0, 1]:
 		_flags(marks, status, run.local_team, run.local_slot)
+	elif scenario == Rules.PAYLOAD:
+		_cargo(marks, status, run.layout.arena)
+
+func _cargo(marks: PackedVector3Array, status: Dictionary, arena: int) -> void:
+	title = "Попытка %d" % clampi(status.get("stage", 1), 1, 2)
+	_add(marks[0], "Груз", "", Canvas.ORANGE)
+	rows.back().cargo = true
+	var total: int = status.get("total", 0)
+	if total > 0:
+		var fraction := clampf(float(status.get("progress", 0)) / total, 0, 1)
+		rows.back().detail = "%d%%" % roundi(fraction * 100)
+		rows.back().progress = fraction
+	if marks.size() < 2:
+		return
+	_add(marks[1], "Рубеж", ">", Canvas.BLUE)
+	# Cargo follows the published lane, including every bend. The walking
+	# graph can take shortcuts that do not belong on the cargo's track.
+	var lane: Array = Layout.objectives(arena).route
+	var begin := _along(lane, marks[0])
+	var end := _along(lane, marks[1])
+	if begin < 0 or end < 0 or is_equal_approx(begin, end):
+		return
+	track.append(marks[0])
+	var index := floori(begin) + 1 if begin < end else ceili(begin) - 1
+	while (index < end if begin < end else index > end):
+		track.append(lane[index])
+		index += 1 if begin < end else -1
+	track.append(marks[1])
+
+func _along(lane: Array, at: Vector3) -> float:
+	var best := 1.0
+	var cursor := -1.0
+	for i in range(1, lane.size()):
+		var start: Vector3 = lane[i - 1]
+		var point := Geometry3D.get_closest_point_to_segment(at, start, lane[i])
+		var distance := point.distance_squared_to(at)
+		if distance < best:
+			best = distance
+			cursor = i - 1 + start.distance_to(point) / maxf(start.distance_to(lane[i]), 0.001)
+	return cursor
 
 func _flags(marks: PackedVector3Array, status: Dictionary, ours: int, slot: int) -> void:
 	title = "Флаги"
@@ -84,8 +127,10 @@ func _world(panel, row: Dictionary, area: Rect2) -> void:
 	panel.cut(box, Color(Canvas.COAL, 0.9), 3)
 	_arrow(panel, box.position + Vector2(10, 9), (aim - box.get_center()).normalized(), row.color)
 	panel.caption(box.position.x + 19, box.position.y + 9, text, 10, row.color, Canvas.LEFT, true)
+	if row.has("progress"):
+		panel.draw_rect(Rect2(box.position.x + 3, box.end.y - 2, (box.size.x - 6) * row.progress, 1.5), row.color)
 	if area.has_point(aim) and panel._free(Rect2(aim - Vector2(5, 5), Vector2(10, 10))):
-		if row.get("flag", false):
+		if row.get("flag", false) or row.get("cargo", false):
 			_badge(panel, aim.round(), row)
 			return
 		panel.draw_circle(aim, 4, Canvas.COAL)
@@ -118,6 +163,11 @@ func _walk(hud, run, end: Vector3, color: Color) -> float:
 
 func _badge(hud, at: Vector2, row: Dictionary) -> void:
 	hud.draw_circle(at, 9.0, Canvas.COAL)
+	if row.get("cargo", false):
+		hud.draw_rect(Rect2(at - Vector2(5, 4), Vector2(10, 8)), row.color, false, 1.5)
+		hud.draw_line(at + Vector2(-4, 3), at + Vector2(4, -3), row.color, 1.5, true)
+		hud.draw_line(at + Vector2(-4, -3), at + Vector2(4, 3), row.color, 1.5, true)
+		return
 	if row.get("flag", false):
 		hud.draw_line(at + Vector2(-3, -5), at + Vector2(-3, 5), Canvas.CHALK, 1.4)
 		hud.draw_colored_polygon(PackedVector2Array([at + Vector2(-2, -5), at + Vector2(5, -5),
@@ -126,7 +176,26 @@ func _badge(hud, at: Vector2, row: Dictionary) -> void:
 	hud.draw_arc(at, 7, 0, TAU, 24, row.color, 1.4, true)
 	hud.caption(at.x, at.y, row.badge, 10, Canvas.CHALK, Canvas.MID, true)
 
+func _cart_track(hud) -> void:
+	# Run the dashed track beside the route on shared lanes. The cart and
+	# the player may be heading in opposite directions toward each other.
+	var line := PackedVector2Array()
+	for i in track.size():
+		var before: Vector2 = hud._project(track[maxi(0, i - 1)])
+		var after: Vector2 = hud._project(track[mini(track.size() - 1, i + 1)])
+		line.append(hud._project(track[i]) + (after - before).orthogonal().normalized() * 4.5)
+	for i in range(1, line.size()):
+		var a := line[i - 1]
+		var b := line[i]
+		if a.distance_squared_to(b) > 0.01:
+			hud.draw_line(a, b, Canvas.COAL, 3.2, true)
+			hud.draw_dashed_line(a, b, Canvas.BLUE, 1.5, 4.0)
+			if a.distance_squared_to(b) > 28 * 28:
+				_arrow(hud, a.lerp(b, 0.38), (b - a).normalized(), Canvas.BLUE)
+
 func draw_map(hud, run) -> void:
+	if not track.is_empty():
+		_cart_track(hud)
 	var meters := _walk(hud, run, rows[0].at, rows[0].color)
 	hud.caption(367, 57, title, 13, Canvas.CHALK, Canvas.LEFT, true)
 	var frame := FRAME.grow(-4)

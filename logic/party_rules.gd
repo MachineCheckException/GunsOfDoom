@@ -47,6 +47,7 @@ const HEAVY_BOTS := 25
 const POINT := 26
 const MOVING := 27
 const FLAGS := 28
+const PAYLOAD := 29
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -105,7 +106,9 @@ const CARDS := {
 	MOVING: {"title": "Смена точки", "summary": "3×3 · новый участок каждые 45 с", "arena": 8,
 		"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 90, "cash": 400, "single_primary": true},
 	FLAGS: {"title": "Захват флага", "summary": "4×4 · три доставки за 8 мин", "arena": 5,
-		"mode": TEAMS, "size": 4, "bots": true, "minutes": 8, "limit": 3, "cash": 400, "single_primary": true}
+		"mode": TEAMS, "size": 4, "bots": true, "minutes": 8, "limit": 3, "cash": 400, "single_primary": true},
+	PAYLOAD: {"title": "Сопровождение", "summary": "3×3 · три рубежа, две попытки", "arena": 5,
+		"mode": TEAMS, "size": 3, "bots": true, "minutes": 3, "limit": 0, "weapon": 1}
 }
 
 static func presets() -> Array[int]:
