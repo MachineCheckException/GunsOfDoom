@@ -24,6 +24,14 @@ const HAMMER_SPEED := 24.0
 const HAMMER_RADIUS := 3.0
 const HAMMER_DAMAGE := 80
 const KNIFE_SPEED := 25.0
+const THROW_SPEED := 16.0
+const FRAG_FUSE := 175
+const FRAG_RADIUS := 4.0
+const FRAG_DAMAGE := 90
+const SMOKE_FUSE := 112
+const SMOKE_RADIUS := 3.5
+const SMOKE_TICKS := HZ * 10
+const CASE_RADIUS := .055
 const NUDGE := .018
 
 signal damage(owner: int, victim: int, amount: int, zone: int, at: Vector3, kind: int, id: int)
@@ -40,6 +48,7 @@ class Round:
 	var ticks := 0
 	var travelled := 0.0
 	var field := false
+	var resting := false
 
 	func record(op: int) -> Dictionary:
 		return {"op": op, "id": id, "kind": kind, "owner": owner,
@@ -47,6 +56,7 @@ class Round:
 
 var friendly_fire := false
 var _live: Dictionary[int, Round] = {}
+var _smoke: Dictionary[int, Vector3] = {}
 var _next := 0
 var _ray := PhysicsRayQueryParameters3D.new()
 
@@ -55,18 +65,22 @@ static func speed(kind: int) -> float:
 		BOLT: return BOLT_SPEED
 		HAMMER: return HAMMER_SPEED
 		KNIFE: return KNIFE_SPEED
+		FRAG, SMOKE: return THROW_SPEED
 	return 0.0
 
 static func gravity(kind: int) -> float:
 	match kind:
 		HAMMER: return 13.5
 		KNIFE: return 9.8
+		FRAG, SMOKE: return 17.0
 	return 0.0
 
 static func lifetime(kind: int) -> int:
 	match kind:
 		BOLT: return ceili(bolt_reach() * HZ / BOLT_SPEED)
 		HAMMER, KNIFE: return HZ * 4
+		FRAG: return FRAG_FUSE
+		SMOKE: return SMOKE_FUSE
 	return 0
 
 static func bolt_reach() -> float:
@@ -82,7 +96,10 @@ static func direct_damage(kind: int, metres: float, zone: int) -> int:
 	return 0
 
 static func launch_velocity(kind: int, dir: Vector3) -> Vector3:
-	return dir.normalized() * speed(kind)
+	var velocity := dir.normalized() * speed(kind)
+	if kind in [FRAG, SMOKE]:
+		velocity.y += 1.6
+	return velocity
 
 static func displacement(kind: int, velocity: Vector3, dt: float) -> Vector3:
 	return velocity * dt + Vector3.DOWN * (.5 * gravity(kind) * dt * dt)
@@ -135,10 +152,12 @@ func snapshot() -> Array[Dictionary]:
 
 func reset() -> void:
 	_live.clear()
+	_smoke.clear()
 	friendly_fire = false
 
 func _clear(r: Round) -> void:
 	if _live.erase(r.id):
+		_smoke.erase(r.id)
 		r.ticks = 0
 		event.emit(r.record(CLEAR))
 
@@ -246,6 +265,59 @@ func _flight(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, team
 		elif r.ticks <= 0:
 			_end(space, r, boxes, teams, -1, zone)
 
+static func crosses_smoke(a: Vector3, b: Vector3, center: Vector3) -> bool:
+	var ray := b - a
+	var fraction := clampf((center - a).dot(ray) / maxf(.000001, ray.length_squared()), 0.0, 1.0)
+	return center.distance_squared_to(a + ray * fraction) <= SMOKE_RADIUS * SMOKE_RADIUS
+
+func obscured(a: Vector3, b: Vector3) -> bool:
+	# Smoke affects visibility, never the swept segment used for a shot.
+	for id: int in _smoke:
+		if crosses_smoke(a, b, _smoke[id]):
+			return true
+	return false
+
+func _detonate(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:
+	if r.kind == SMOKE:
+		r.field = true
+		r.ticks = SMOKE_TICKS
+		r.vel = Vector3.ZERO
+		# Lift floor releases to cover a standing operator. Leave an air
+		# release at its actual height, e.g. on a high lob over a parcel.
+		if r.resting:
+			r.pos += Vector3.UP
+		_smoke[r.id] = r.pos
+		event.emit(r.record(FIELD))
+	elif _live.erase(r.id):
+		_blast(space, r, boxes, teams, FRAG_RADIUS, FRAG_DAMAGE, -1)
+		event.emit(r.record(END))
+
+func _thrown(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:
+	r.ticks -= 1
+	if not r.resting:
+		var motion := displacement(r.kind, r.vel, DT)
+		var hit := _wall(space, r.pos, r.pos + motion)
+		r.vel.y -= gravity(r.kind) * DT
+		if hit.is_empty():
+			r.pos += motion
+			if r.pos.y < -32:
+				_clear(r)
+				return
+		else:
+			var n: Vector3 = hit.normal
+			if n.dot(motion) > 0:
+				n = -n
+			r.pos = hit.position + n * CASE_RADIUS
+			var normal := n * r.vel.dot(n)
+			r.vel = (r.vel - normal) * .68 - normal * .42
+			if n.y > .56 and r.vel.length_squared() < 1.96:
+				r.resting = true
+				r.vel = Vector3.ZERO
+			if r.ticks > 0:
+				event.emit(r.record(BOUNCE))
+	if r.ticks <= 0:
+		_detonate(space, r, boxes, teams)
+
 func step(space: PhysicsDirectSpaceState3D, mask: int, boxes: Dictionary,
 		teams: Dictionary = {}, _looks: Dictionary = {}) -> void:
 	if _live.is_empty():
@@ -254,5 +326,13 @@ func step(space: PhysicsDirectSpaceState3D, mask: int, boxes: Dictionary,
 	# A kill may remove a participant inside a callback. New launches wait
 	# until the next tick and forgotten rounds cannot deal a second hit.
 	for r: Round in _live.values():
-		if _live.has(r.id):
+		if not _live.has(r.id):
+			continue
+		if r.field:
+			r.ticks -= 1
+			if r.ticks <= 0:
+				_clear(r)
+		elif r.kind in [FRAG, SMOKE]:
+			_thrown(space, r, boxes, teams)
+		else:
 			_flight(space, r, boxes, teams)
