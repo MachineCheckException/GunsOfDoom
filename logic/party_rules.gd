@@ -16,6 +16,44 @@ const MINUTES := [3, 5, 10, 15, 0]
 const LIMITS := [10, 25, 50, 100, 0]
 const CASH := [0, 150, 400, 1000]
 const MAX_NAME := 12
+const CLASSIC := 0
+const LONG_DUEL := 1
+# One stable number identifies a complete published card. Only classic
+# rooms have freely editable fields. Keep their original six-key shape.
+const CARDS := {
+	LONG_DUEL: {"title": "Дуэль на Long", "summary": "Long · PULSE + DART", "arena": 1,
+		"weapon": 1, "mode": TEAMS, "size": 1, "minutes": 5, "limit": 10}
+}
+
+static func presets() -> Array[int]:
+	var result: Array[int] = [CLASSIC]
+	for id: int in CARDS:
+		result.append(id)
+	return result
+
+static func scenario(r: Dictionary) -> int:
+	return r.get("scenario", CLASSIC)
+
+static func arena(r: Dictionary) -> int:
+	return CARDS.get(scenario(r), {}).get("arena", 0)
+
+static func fixed_weapon(r: Dictionary) -> int:
+	return CARDS.get(scenario(r), {}).get("weapon", 0)
+
+static func title(id: int) -> String:
+	return CARDS.get(id, {}).get("title", "Обычный бой")
+
+static func summary(id: int) -> String:
+	return CARDS.get(id, {}).get("summary", "Full · Магазин")
+
+static func preset(id: int) -> Dictionary:
+	if id == CLASSIC:
+		return defaults()
+	if not CARDS.has(id):
+		return {}
+	var spec: Dictionary = CARDS[id]
+	return {"mode": spec.mode, "size": spec.size, "bots": spec.get("bots", false),
+		"minutes": spec.minutes, "limit": spec.limit, "cash": spec.get("cash", 0), "scenario": id}
 
 static func defaults() -> Dictionary:
 	return {"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 25, "cash": 0}
@@ -24,6 +62,13 @@ static func sizes(mode: int) -> Array:
 	return TEAM_SIZES if mode == TEAMS else FFA_SIZES
 
 static func valid(r: Dictionary) -> bool:
+	if r.has("scenario"):
+		if not (r.scenario is int) or not CARDS.has(r.scenario) or r.size() != 7:
+			return false
+		for key: String in ["mode", "size", "minutes", "limit", "cash"]:
+			if not (r.get(key) is int):
+				return false
+		return r.get("bots") is bool and r == preset(r.scenario)
 	if r.size() != 6 or not (r.get("bots") is bool):
 		return false
 	for key in ["mode", "size", "minutes", "limit", "cash"]:
