@@ -8,7 +8,7 @@ const FLAGS := ["single_primary", "shields", "headshots", "friendly_fire", "auto
 const BASE := ["mode", "size", "bots", "minutes", "limit", "cash"]
 const CUSTOM := 254
 const ARENAS := ["Full", "Long", "Mid", "Tunnels", "Site B", "Перегрузка", "Смена", "Последний этаж", "После закрытия", "Сектор Н"]
-const SIZES := [60, 4, 6, 4, 10, 6, 10, 6, 0, 0]
+const SIZES := [60, 4, 6, 4, 10, 6, 10, 6, 10, 0]
 
 static func capacity(id: int) -> int:
 	return SIZES[id] if id >= 0 and id < SIZES.size() else 0

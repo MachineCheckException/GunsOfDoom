@@ -52,7 +52,12 @@ func _walk(points: Array, mode: int, title: String) -> void:
 	for p: Vector2 in points:
 		var target := _at(p)
 		var arrived := false
-		for i in 1000:
+		# A crouching runner can take over 1000 ticks along the 38 m
+		# service wing. Allow for acceleration and final braking as well.
+		var speed := Runner.DUCK if cmd.crouch else Runner.WALK
+		var distance := Vector2(target.x - actor.position.x, target.z - actor.position.z).length()
+		var budget := maxi(1000, ceili((distance / speed + 1.5) / DT))
+		for i in budget:
 			var delta := Vector2(target.x - actor.position.x, target.z - actor.position.z)
 			if delta.length() < 0.16:
 				arrived = true

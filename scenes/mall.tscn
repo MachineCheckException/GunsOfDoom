@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://art/mall/geometry.res" id="1_mall"]
+[ext_resource type="Environment" path="res://art/mall/sky.tres" id="2_indoor"]
+
+[node name="AfterHours" type="Node3D"]
+metadata/environment = ExtResource("2_indoor")
+
+[node name="Atrium" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_mall")
+cast_shadow = 0
+
+[node name="Skylight" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-1.11, 0.63, 0)
+light_color = Color(0.8, 0.95, 1, 1)
+light_energy = 0.69

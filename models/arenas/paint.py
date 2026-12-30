@@ -180,6 +180,9 @@ def bake_floor():
     if PLAN["name"] == "roofs":
         from roofs_floor import evening
         base = evening(base, point)
+    if PLAN["name"] == "mall":
+        from mall_floor import reflections
+        base = reflections(base, point)
     base.save(ROOT / "deck.png")
 
 
@@ -211,6 +214,9 @@ def overview():
         color = "#7b959a" if zz <= 1.24 else "#304451" if zz < 2 else "#182731"
         stroke = "#9bb6b8" if zz > 1.0 else "#849fa1"
         draw.rectangle(bounds(x, y, xx, yy), color, outline=stroke, width=2)
+    if PLAN["name"] == "mall":
+        from mall_floor import levels
+        levels(draw, xy)
     im.save(ROOT / "overview.png")
 
 

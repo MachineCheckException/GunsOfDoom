@@ -26,6 +26,14 @@ const VIEWS := {
 		["service", Vector3(14.84,1.6,12.64), Vector3(1.9,1.31,10.3)],
 		["towers", Vector3(8.7,2.2,-10.68), Vector3(-5,5.25,4.52)],
 		["span", Vector3(1.9,1.6,.02), Vector3(-15,1.78,-1.7)]
+	],
+	"mall": [
+		["hall", Vector3(-11.34, 1.63, 2.64), Vector3(1.37, 3.64, -2.52)],
+		["gallery", Vector3(5.56, 4.64, -9.93), Vector3(-1.6, 3.71, 3.6)],
+		["shops", Vector3(15.54, 1.61, 6.34), Vector3(4.79, 2.12, 9.79)],
+		["stairs", Vector3(17.39, 1.62, -10.6), Vector3(2.42, 4.06, -15.62)],
+		["cinema", Vector3(-3.78, 4.61, -8.19), Vector3(.66, 5.58, -18.44)],
+		["court", Vector3(-8.99, 1.62, -9.78), Vector3(-.72, 1.64, -14.1)]
 	]
 }
 var map := Layout.new()

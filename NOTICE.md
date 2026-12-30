@@ -16,4 +16,6 @@ The [Shift factory](docs/arenas/factory.md) includes an original Blender model, 
 
 The [Top Floor rooftops](docs/arenas/roofs.md), including the overhead map, railings, buildings and Blender sources, are original to this project.
 
+The [After Hours mall](docs/arenas/mall.md) was designed and modelled for this project, including the overhead map, surfaces and both atrium levels.
+
 [Godot Engine](https://godotengine.org/license/) is distributed separately. The local macOS development bundle includes a copy of the user's Godot executable. Its credits and third-party notices are generated from the local engine into `Contents/Resources/Licenses`.
