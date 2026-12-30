@@ -23,9 +23,20 @@ const PIKE_HIP_DEGREES := 10.5
 const PIKE_SETTLE_TIME := 0.60
 const PISTOL := 5
 const RIVET := 6
+# Item ids are part of the network protocol. Shields never alias weapons
+# when another part of the catalogue becomes playable.
+const BLADE := 7
+const JUDGE := 8
+const TRIDENT := 9
+const DOUBLE := 10
+const FANG := 11
+const WHISPER := 12
+const TWIN := 13
+const BOLT := 14
+const HAMMER := 15
 const WEAPON_COUNT := RIVET
-const LIGHT_SHIELD := 7
-const HEAVY_SHIELD := 8
+const LIGHT_SHIELD := 16
+const HEAVY_SHIELD := 17
 const ITEM_COUNT := HEAVY_SHIELD
 const MAX_SHIELD := 50
 const MAG_SIZE := 30
@@ -42,7 +53,7 @@ const RESPAWN_REWARD := 75
 const MAX_CREDITS := (1 << 22) - 1
 # IDs are shared by the authoritative match, input, HUD and the two rigs.
 const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET"]
-const PRICES := [150, 100, 200, 350, 0, 400, 75, 125]
+const PRICES := [150, 100, 200, 350, 0, 400, 0, 175, 250, 175, 275, 250, 200, 300, 0, 75, 125]
 const RESPAWN_MIN: int = PRICES[0] # PULSE
 # Zoom is optical magnification, relative to the 65-degree hip camera.
 # Settle time, movement and accuracy all use the same weapon index.
@@ -162,15 +173,15 @@ enum Slot { PRIMARY, SIDEARM, MELEE }
 
 static func slot(weapon: int) -> int:
 	# Stable catalogue ids, including those still restricted to custom rooms.
-	if weapon in [PISTOL, 8, 13]:
+	if weapon in [PISTOL, JUDGE, TWIN]:
 		return Slot.SIDEARM
-	return Slot.MELEE if weapon == 7 else Slot.PRIMARY
+	return Slot.MELEE if weapon == BLADE else Slot.PRIMARY
 
 static func valid_weapon(weapon: int) -> bool:
 	return weapon >= 1 and weapon <= WEAPON_COUNT
 
 static func valid_item(which: int) -> bool:
-	return which >= 1 and which <= ITEM_COUNT
+	return valid_weapon(which) or which in [LIGHT_SHIELD, HEAVY_SHIELD]
 
 static func shield_capacity(which: int) -> int:
 	return 25 if which == LIGHT_SHIELD else (MAX_SHIELD if which == HEAVY_SHIELD else 0)

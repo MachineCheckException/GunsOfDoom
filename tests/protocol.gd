@@ -368,12 +368,12 @@ func _payments() -> void:
 
 func _run() -> void:
 	_check(Engine.physics_ticks_per_second == Wire.HZ, "engine and protocol clock must agree")
-	_check(Wire.hello()[5] == 9 and Wire.hello(1)[5] == 9 and Wire.options()[5] == 9, "negotiated revision")
+	_check(Wire.hello()[5] == 10 and Wire.hello(1)[5] == 10 and Wire.options()[5] == 10, "negotiated revision")
 	_frames()
 	_events()
 	_payments()
 	_inputs()
 	_meter()
 	if not failed:
-		print("PASS: revision 9, six weapons, 60 inventories, bounded fragments, input recovery, malformed packets and ACKs")
+		print("PASS: revision 10, inventory, 60 inventories, bounded fragments, input recovery, malformed packets and ACKs")
 	quit(1 if failed else 0)

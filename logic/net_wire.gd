@@ -9,8 +9,8 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
-# Revision 9 quick rooms stay compatible with 0.11. Friends negotiate a separate hello.
-const REVISION := 9
+# Inventory ids and snapshot layouts change together. Friends have a separate hello.
+const REVISION := 10
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
