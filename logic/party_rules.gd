@@ -53,6 +53,7 @@ const CHARGE := 31
 const CHARGE_FIVE := 32
 const TOURNAMENT := 33
 const MISSION := 34
+const ROYALE := 35
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -123,7 +124,9 @@ const CARDS := {
 	TOURNAMENT: {"title": "Турнир на вечер", "summary": "Long · 2–8 · финал до двух побед", "arena": 1,
 		"mode": FFA, "size": 8, "min": 2, "weapon": 1, "single": true, "minutes": 0, "limit": 0},
 	MISSION: {"title": "Второй контур", "summary": "The Spillway · вдвоём", "arena": 10,
-		"mode": TEAMS, "size": 2, "min": 2, "minutes": 0, "limit": 0, "weapon": 1}
+		"mode": TEAMS, "size": 2, "min": 2, "minutes": 0, "limit": 0, "weapon": 1},
+	ROYALE: {"title": "Королевская битва", "summary": "Full · 6–12 · одна жизнь", "arena": 0,
+		"mode": FFA, "size": 12, "bots": true, "minutes": 2, "limit": 0, "weapon": 5, "single_primary": true}
 }
 
 static func presets() -> Array[int]:
@@ -265,6 +268,7 @@ static func squad_sizes(id: int) -> Array:
 		POINT, MOVING: return [2, 3, 4, 5]
 		FLAGS: return [3, 4, 5]
 		CHARGE_FIVE: return [4, 5]
+		ROYALE: return [6, 7, 8, 9, 10, 11, 12]
 	return []
 
 static func sizes(mode: int) -> Array:

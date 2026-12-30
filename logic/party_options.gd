@@ -110,7 +110,7 @@ static func _assign(r: Dictionary, key: String, value: Variant) -> void:
 # Used both by the six quick controls and this draft. Remove dependent values
 # when the setting that enabled them is turned off.
 static func normalize(r: Dictionary) -> void:
-	if r.mode == Rules.FFA:
+	if r.mode == Rules.FFA and Rules.scenario(r) == Rules.CLASSIC:
 		r.bots = false
 		r.erase("friendly_fire")
 	if not r.bots:

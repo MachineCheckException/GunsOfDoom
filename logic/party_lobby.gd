@@ -686,6 +686,8 @@ func _arrow(at: Vector2, step: int, ink: Color) -> void:
 
 func _value(key: String) -> String:
 	var r: Dictionary = _state.rules
+	if Rules.scenario(r) == Rules.ROYALE and key == "limit":
+		return "Один выживший"
 	match key:
 		"mode": return "Команды" if _teams() else "Каждый за себя"
 		"size": return "%d на %d" % [r.size, r.size] if _teams() else str(r.size)
@@ -751,6 +753,8 @@ func _card(id: int) -> void:
 	for key: String in ["size", "minutes", "limit", "bots"]:
 		draw_line(Vector2(x + 10, y - 13), Vector2(RIGHT_EDGE - 10, y - 13), DIVIDER, 0.5)
 		var title: String = "Мест" if key == "size" and not _teams() else LABELS[key]
+		if id == Rules.ROYALE and key == "limit":
+			title = "Цель"
 		if key == "size" and _host() and not Rules.squad_sizes(id).is_empty():
 			if _held(key) or _focused(key):
 				draw_rect(_rect(key), PRESSED if _held(key) else PLATE)
@@ -763,6 +767,8 @@ func _card(id: int) -> void:
 			caption(RIGHT_EDGE - 10, y, _value(key), 13, CHALK, RIGHT, true)
 		y += 26
 	var note := "Без покупок и щитов" if id == Rules.LONG_DUEL else "Правила заданы режимом"
+	if id == Rules.ROYALE:
+		note = "Ищите оружие на земле"
 	var auto: bool = _state.rules.get("auto_fire", false)
 	if not id and "auto_fire" in Rules.OPTIONS:
 		note = "Автоогонь разрешён" if auto else "Автоогонь выключен"
@@ -771,6 +777,8 @@ func _card(id: int) -> void:
 	caption(x + 10, 183, note, 12, ORANGE if auto else LIGHT)
 
 func _details(r: Dictionary) -> String:
+	if Rules.scenario(r) == Rules.ROYALE:
+		return "%d мест  ·  3 сужения зоны" % r.size
 	if Rules.scenario(r) == Rules.MISSION:
 		return "2 игрока  ·  4 мин  ·  3 попытки"
 	if Rules.scenario(r) == Rules.TOURNAMENT:

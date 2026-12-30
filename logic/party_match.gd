@@ -368,13 +368,15 @@ func _depart_live(peer: int, member: Dictionary) -> void:
 		_finish(Rules.LEFT, variant.winner if variant and variant.done else victor)
 		_results.append(departed)
 		return
-	if rules.bots and not rules.get("bot_limit", 0):
+	# In a one-life battle an empty seat stays empty until the rematch.
+	var refill: bool = rules.bots and Rules.scenario(rules) != Rules.ROYALE
+	if refill and not rules.get("bot_limit", 0):
 		_replace(f, -1 - f.slot)
 	else:
 		_detach_fighter(f)
 		f.body.queue_free()
 		_invalidate_contacts()
-		if rules.bots:
+		if refill:
 			_fill_vacancies()
 
 func _fill_vacancies() -> void:
@@ -484,6 +486,7 @@ func _launch() -> void:
 		Rules.POINT, Rules.MOVING: variant = preload("res://logic/point_match.gd").new(self)
 		Rules.SURVIVAL: variant = preload("res://logic/survival_match.gd").new(self)
 		Rules.MISSION: variant = preload("res://logic/mission_match.gd").new(self)
+		Rules.ROYALE: variant = preload("res://logic/royale_match.gd").new(self)
 		Rules.JUGGER, Rules.HEAVY_BOTS: variant = preload("res://logic/jugger_match.gd").new(self)
 		Rules.INFECTION, Rules.INFECTED_BOTS: variant = preload("res://logic/infection_match.gd").new(self)
 		Rules.RELAY: variant = preload("res://logic/relay_match.gd").new(self)
