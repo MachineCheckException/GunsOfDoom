@@ -1,0 +1,203 @@
+extends Node3D
+## A self-contained, offline exercise inside the regular first-person scene.
+## The host owns the running game, the armory, the camera and hit feedback.
+const FirstPerson = preload("res://logic/first_person.gd")
+const Runner = preload("res://logic/runner.gd")
+const Rules = preload("res://logic/ballistics.gd")
+const Zones = preload("res://logic/hit_zones.gd")
+const Data = preload("res://logic/arena_range.gd")
+const Drill = preload("res://logic/range_drill.gd")
+const Target = preload("res://logic/range_target.gd")
+const RangePanel = preload("res://logic/range_panel.gd")
+const MASK := Data.MASK
+
+signal armory_requested
+signal impact(amount: int, zone: int, shield: int, lethal: bool)
+
+var active := false
+var playing := false
+var drill: Drill
+var target: Target
+var panel: RangePanel
+var _host: FirstPerson
+var _runner: Runner
+var _structure: StaticBody3D
+var _saved_mask := 1
+var _saved_environment: Environment
+var _lighting: Environment
+var _world: World3D
+var _previous_distance := Data.DEFAULT_DISTANCE
+
+func start(runner: Runner, interface: CanvasLayer, draw := true) -> void:
+	if active:
+		stop()
+	_host = get_parent() as FirstPerson
+	_runner = runner
+	_saved_mask = runner.collision_mask
+	_world = get_world_3d()
+	_previous_distance = Data.DEFAULT_DISTANCE
+	_structure = (load("res://art/range/structure.tscn") as PackedScene).instantiate()
+	_structure.collision_layer = MASK
+	if draw:
+		var gallery := (load("res://scenes/range.tscn") as PackedScene).instantiate()
+		_structure.add_child(gallery)
+		_saved_environment = _world.environment
+		_lighting = gallery.get_meta("environment")
+		_world.environment = _lighting
+	add_child(_structure)
+	drill = Drill.new()
+	drill.impact.connect(_impact)
+	target = Target.new()
+	target.name = "PracticeTarget"
+	_structure.add_child(target)
+	target.bind(drill, draw)
+	panel = RangePanel.new()
+	panel.name = "RangeSheet"
+	interface.add_child(panel)
+	panel.bind(drill, target, _host != null and _host.mobile)
+	panel.requested.connect(_action)
+	active = true
+	runner.world_mask(MASK)
+	restart()
+	set_playing(true)
+
+func _impact(amount: int, zone: int, shield: int, lethal: bool) -> void:
+	impact.emit(amount, zone, shield, lethal)
+
+func restart() -> void:
+	if not active:
+		return
+	var current := drill.weapon
+	_runner.reset_inventory(true)
+	_runner.weapon = current
+	_runner.reset(Data.START)
+	drill.reset(true)
+	_return_to_line()
+
+func _return_to_line() -> void:
+	_runner.position = Data.START
+	_runner.velocity = Vector3.ZERO
+	_runner.yaw = -PI * .5
+	_runner.pitch = Data.pitch(drill.metres, _runner.eye().y)
+	_runner.update_camera()
+	_readout()
+
+func _release_world() -> void:
+	if _world and _lighting and _world.environment == _lighting:
+		_world.environment = _saved_environment
+	if is_instance_valid(_runner):
+		_runner.world_mask(_saved_mask)
+	_runner = null
+	_saved_environment = null
+	_lighting = null
+	_world = null
+	_host = null
+	if is_instance_valid(panel):
+		panel.hide()
+		panel.queue_free()
+	panel = null
+
+func stop() -> void:
+	if not active:
+		return
+	active = false
+	playing = false
+	_release_world()
+	if is_instance_valid(_structure):
+		remove_child(_structure)
+		_structure.queue_free()
+	_structure = null
+	drill = null
+	target = null
+
+func _exit_tree() -> void:
+	if active:
+		_release_world()
+		active = false
+		playing = false
+
+func set_playing(value: bool) -> void:
+	if not active:
+		return
+	playing = value
+	panel.display(value, not value and _host != null and _host.mode == FirstPerson.Mode.MAP)
+
+func _sheet(open: bool) -> void:
+	if _host:
+		_host.change_mode(FirstPerson.Mode.MAP if open else FirstPerson.Mode.PLAY)
+	playing = not open
+	panel.display(playing, open)
+
+func _action(code: int) -> void:
+	if not active:
+		return
+	match code:
+		RangePanel.Action.OPEN:
+			_sheet(true)
+		RangePanel.Action.ARMORY:
+			if panel.detailed:
+				_sheet(false)
+			armory_requested.emit()
+		RangePanel.Action.CLOSE:
+			_sheet(false)
+		RangePanel.Action.SLIDE:
+			drill.configure(drill.weapon, drill.metres, drill.shield, not drill.moving)
+		RangePanel.Action.CLEAR:
+			drill.reset()
+		RangePanel.Action.RETURN:
+			_return_to_line()
+			_sheet(false)
+		_:
+			if code in Data.DISTANCES:
+				drill.configure(drill.weapon, code, drill.shield, drill.moving)
+			elif code - RangePanel.SHIELD in Data.SHIELDS:
+				drill.configure(drill.weapon, drill.metres, code - RangePanel.SHIELD, drill.moving)
+	_readout()
+
+func handle(event: InputEvent) -> bool:
+	return active and panel.handle(event)
+
+func _measured() -> int:
+	var delta := target.position - _runner.position
+	return roundi(Vector2(delta.x, delta.z).length())
+
+func _readout() -> void:
+	panel.measured = _measured()
+	panel.queue_redraw()
+
+func _weapon() -> void:
+	if drill.weapon == _runner.weapon:
+		return
+	var next := drill.metres
+	if _runner.weapon == Rules.BLADE:
+		_previous_distance = next
+		next = 1
+	elif drill.weapon == Rules.BLADE and next == 1:
+		next = _previous_distance
+	drill.configure(_runner.weapon, next, drill.shield, drill.moving)
+	_readout()
+
+func tick(delta: float) -> void:
+	if not active or not playing:
+		return
+	_weapon()
+	drill.tick(delta)
+	target.sync()
+	if panel.measured != _measured():
+		_readout()
+
+func distance(origin: Vector3, dir: Vector3, reach: float) -> float:
+	if not active:
+		return reach
+	var p := drill.target
+	var hit := Zones.intersect(origin, dir, Vector4(p.x, p.y, p.z, Runner.STANDING))
+	return minf(reach, hit.x) if hit.x >= 0 else reach
+
+func fire(origin: Vector3, rays: PackedVector3Array) -> PackedVector3Array:
+	if not active or not playing:
+		return PackedVector3Array()
+	_weapon()
+	var ends := drill.fire(_world.direct_space_state, origin, rays)
+	target.sync()
+	_readout()
+	return ends
