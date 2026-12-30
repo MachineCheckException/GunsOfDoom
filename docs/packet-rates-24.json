@@ -1,0 +1,1788 @@
+{
+  "godot": "4.8.stable.official.6b1d9928d",
+  "limits": {
+    "friends": 19,
+    "limit": 1180,
+    "messages": {
+      "AIM": 6,
+      "BATCH": 76,
+      "BRACKET_BLOCK": 192,
+      "BUY": 7,
+      "DEVICE.BLIND": 4,
+      "DEVICE.EVENT": 34,
+      "DEVICE.RECLAIM": 11,
+      "DEVICE.SLOT": 12,
+      "DEVICE.USE": 9,
+      "EQUIPPED": 6,
+      "FRAG": 9,
+      "GROUND": 261,
+      "HELLO": 7,
+      "HOLD": 6,
+      "HURT.150": 17,
+      "HURT.151": 18,
+      "HURT.4145": 18,
+      "INCOME": 3,
+      "INPUT": 75,
+      "INVITATION": 47,
+      "JOIN": 31,
+      "NOTICE": 145,
+      "OBJECTIVE_BLOCK": 742,
+      "OPTIONS": 6,
+      "RECEIPT": 7,
+      "REQUESTS": 326,
+      "RESUME": 23,
+      "SERIES_BLOCK": 132,
+      "SHOT.BLADE": 27,
+      "SHOT.BOLT": 27,
+      "SHOT.DART": 27,
+      "SHOT.DOUBLE": 112,
+      "SHOT.FANG": 27,
+      "SHOT.HAMMER": 27,
+      "SHOT.JUDGE": 27,
+      "SHOT.PIKE": 27,
+      "SHOT.PULSE": 27,
+      "SHOT.RIVET": 27,
+      "SHOT.SCATTER": 123,
+      "SHOT.TRIDENT": 27,
+      "SHOT.TWIN": 28,
+      "SHOT.VIPER": 27,
+      "SHOT.WHISPER": 27,
+      "TAKE": 10,
+      "TRADE.ACCEPT": 10,
+      "TRADE.OFFER": 13,
+      "TRADE.TERMS": 19,
+      "WELCOME": 2
+    },
+    "protocol": 24,
+    "split": {
+      "device_0": {
+        "logical": 3,
+        "parts": [
+          3
+        ],
+        "transmitted": 3
+      },
+      "device_184": {
+        "logical": 5712,
+        "parts": [
+          1180,
+          1180,
+          1180,
+          1180,
+          1032
+        ],
+        "transmitted": 5752
+      },
+      "device_37": {
+        "logical": 1150,
+        "parts": [
+          1150
+        ],
+        "transmitted": 1150
+      },
+      "device_38": {
+        "logical": 1186,
+        "parts": [
+          1180,
+          22
+        ],
+        "transmitted": 1202
+      },
+      "device_64": {
+        "logical": 1992,
+        "parts": [
+          1180,
+          828
+        ],
+        "transmitted": 2008
+      },
+      "frame_at_limit": {
+        "logical": 1180,
+        "parts": [
+          1180
+        ],
+        "transmitted": 1180
+      },
+      "frame_full_inventory": {
+        "logical": 2954,
+        "parts": [
+          1180,
+          1180,
+          618
+        ],
+        "transmitted": 2978
+      },
+      "frame_over_limit": {
+        "logical": 1181,
+        "parts": [
+          1180,
+          17
+        ],
+        "transmitted": 1197
+      },
+      "full_precision": {
+        "logical": 4153,
+        "parts": [
+          1180,
+          1180,
+          1180,
+          645
+        ],
+        "transmitted": 4185
+      },
+      "names_60_and_hint": {
+        "logical": 2401,
+        "parts": [
+          1180,
+          1180,
+          65
+        ],
+        "transmitted": 2425
+      },
+      "repair_full_inventory": {
+        "logical": 2954,
+        "parts": [
+          1180,
+          1180,
+          618
+        ],
+        "transmitted": 2978
+      }
+    },
+    "volleys_60": [
+      1165,
+      1165,
+      1165,
+      1165,
+      1165,
+      1165,
+      781
+    ]
+  },
+  "machine": "arm64",
+  "objects": {
+    "ballot": {
+      "clients": 4,
+      "elapsed_ms": 1083,
+      "peak": {},
+      "records": {
+        "FRAME": {
+          "Bps": 4190.79,
+          "bytes": 4550,
+          "hz": 32.237,
+          "max": 130,
+          "n": 35
+        },
+        "SERIES": {
+          "Bps": 40.53,
+          "bytes": 44,
+          "hz": 2.763,
+          "max": 19,
+          "n": 3
+        }
+      },
+      "rx": {
+        "FRAME": {
+          "Bps": 4190.79,
+          "bytes": 4550,
+          "hz": 32.237,
+          "max": 130,
+          "n": 35
+        },
+        "PING": {
+          "Bps": 1.84,
+          "bytes": 2,
+          "hz": 1.842,
+          "max": 1,
+          "n": 2
+        },
+        "ROOM": {
+          "Bps": 828.95,
+          "bytes": 900,
+          "hz": 3.684,
+          "max": 242,
+          "n": 4
+        }
+      },
+      "tables": {
+        "max_marks": 0,
+        "n": 4,
+        "names_bytes": 384,
+        "votes": 2
+      },
+      "ticks": 76,
+      "total": {
+        "Bps": 5021.58,
+        "bytes": 5452,
+        "hz": 37.763,
+        "max": 242,
+        "n": 41
+      },
+      "tx": {
+        "ACTION.POLL": {
+          "Bps": 6.45,
+          "bytes": 7,
+          "hz": 0.921,
+          "max": 7,
+          "n": 1
+        },
+        "ACTION.VOTE": {
+          "Bps": 7.37,
+          "bytes": 8,
+          "hz": 0.921,
+          "max": 8,
+          "n": 1
+        }
+      },
+      "wall_Bps": 5034
+    },
+    "burst": {
+      "clients": 20,
+      "elapsed_ms": 11991,
+      "events": {
+        "BARRIER.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "BOLT.END": {
+          "Bps": 164.33,
+          "bytes": 1972,
+          "hz": 4.833,
+          "max": 34,
+          "n": 58
+        },
+        "BOLT.SPAWN": {
+          "Bps": 164.33,
+          "bytes": 1972,
+          "hz": 4.833,
+          "max": 34,
+          "n": 58
+        },
+        "FIRE.CLEAR": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FIRE.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FIRE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FLASH.BOUNCE": {
+          "Bps": 8.5,
+          "bytes": 102,
+          "hz": 0.25,
+          "max": 34,
+          "n": 3
+        },
+        "FLASH.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FLASH.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FRAG.BOUNCE": {
+          "Bps": 11.33,
+          "bytes": 136,
+          "hz": 0.333,
+          "max": 34,
+          "n": 4
+        },
+        "FRAG.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FRAG.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "HAMMER.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "HAMMER.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "KNIFE.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "KNIFE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.BOUNCE": {
+          "Bps": 11.33,
+          "bytes": 136,
+          "hz": 0.333,
+          "max": 34,
+          "n": 4
+        },
+        "SMOKE.CLEAR": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        }
+      },
+      "peak": {
+        "BARRIER": 1,
+        "BOLT": 58,
+        "FIRE": 1,
+        "FIXED": 1,
+        "FLASH": 1,
+        "FLIGHT": 64,
+        "FRAG": 1,
+        "GROUND": 16,
+        "HAMMER": 1,
+        "KNIFE": 1,
+        "MEDKIT": 0,
+        "SMOKE": 1
+      },
+      "records": {
+        "FRAG": {
+          "Bps": 0.75,
+          "bytes": 9,
+          "hz": 0.083,
+          "max": 9,
+          "n": 1
+        },
+        "FRAME": {
+          "Bps": 22321.42,
+          "bytes": 267857,
+          "hz": 35.0,
+          "max": 638,
+          "n": 420
+        },
+        "HURT": {
+          "Bps": 1.42,
+          "bytes": 17,
+          "hz": 0.083,
+          "max": 17,
+          "n": 1
+        },
+        "INCOME": {
+          "Bps": 0.25,
+          "bytes": 3,
+          "hz": 0.083,
+          "max": 3,
+          "n": 1
+        }
+      },
+      "rx": {
+        "COMBAT": {
+          "Bps": 6.5,
+          "bytes": 78,
+          "hz": 0.167,
+          "max": 57,
+          "n": 2
+        },
+        "DEVICE.EVENT": {
+          "Bps": 402.33,
+          "bytes": 4828,
+          "hz": 11.833,
+          "max": 34,
+          "n": 142
+        },
+        "DEVICE.SLOT": {
+          "Bps": 2.0,
+          "bytes": 24,
+          "hz": 0.167,
+          "max": 12,
+          "n": 2
+        },
+        "EQUIPPED": {
+          "Bps": 1.0,
+          "bytes": 12,
+          "hz": 0.167,
+          "max": 6,
+          "n": 2
+        },
+        "FRAME": {
+          "Bps": 22321.42,
+          "bytes": 267857,
+          "hz": 35.0,
+          "max": 638,
+          "n": 420
+        },
+        "GROUND": {
+          "Bps": 42.17,
+          "bytes": 506,
+          "hz": 0.167,
+          "max": 261,
+          "n": 2
+        },
+        "MARK": {
+          "Bps": 1.67,
+          "bytes": 20,
+          "hz": 0.083,
+          "max": 20,
+          "n": 1
+        },
+        "PING": {
+          "Bps": 1.0,
+          "bytes": 12,
+          "hz": 1.0,
+          "max": 1,
+          "n": 12
+        },
+        "ROOM": {
+          "Bps": 911.17,
+          "bytes": 10934,
+          "hz": 1.167,
+          "max": 781,
+          "n": 14
+        },
+        "TRADE": {
+          "Bps": 2.08,
+          "bytes": 25,
+          "hz": 0.167,
+          "max": 19,
+          "n": 2
+        }
+      },
+      "tables": {
+        "max_marks": 0,
+        "n": 14,
+        "names_bytes": 6720,
+        "votes": 0
+      },
+      "ticks": 840,
+      "total": {
+        "Bps": 23691.33,
+        "bytes": 284296,
+        "hz": 49.917,
+        "max": 781,
+        "n": 599
+      },
+      "tx": {
+        "DEVICE.BUY": {
+          "Bps": 0.75,
+          "bytes": 9,
+          "hz": 0.083,
+          "max": 9,
+          "n": 1
+        },
+        "DEVICE.USE": {
+          "Bps": 0.75,
+          "bytes": 9,
+          "hz": 0.083,
+          "max": 9,
+          "n": 1
+        },
+        "MARK": {
+          "Bps": 0.5,
+          "bytes": 6,
+          "hz": 0.083,
+          "max": 6,
+          "n": 1
+        },
+        "TAKE": {
+          "Bps": 0.83,
+          "bytes": 10,
+          "hz": 0.083,
+          "max": 10,
+          "n": 1
+        },
+        "TRADE.OFFER": {
+          "Bps": 1.08,
+          "bytes": 13,
+          "hz": 0.083,
+          "max": 13,
+          "n": 1
+        }
+      },
+      "wall_Bps": 23709
+    },
+    "escort": {
+      "clients": 4,
+      "delta_cm": 360,
+      "elapsed_ms": 1995,
+      "peak": {},
+      "records": {
+        "FRAME": {
+          "Bps": 5880.0,
+          "bytes": 11760,
+          "hz": 35.0,
+          "max": 168,
+          "n": 70
+        },
+        "OBJECTIVE": {
+          "Bps": 888.0,
+          "bytes": 1776,
+          "hz": 6.0,
+          "max": 148,
+          "n": 12
+        }
+      },
+      "rx": {
+        "FRAME": {
+          "Bps": 5880.0,
+          "bytes": 11760,
+          "hz": 35.0,
+          "max": 168,
+          "n": 70
+        },
+        "PING": {
+          "Bps": 1.0,
+          "bytes": 2,
+          "hz": 1.0,
+          "max": 1,
+          "n": 2
+        },
+        "ROOM": {
+          "Bps": 2262.0,
+          "bytes": 4524,
+          "hz": 6.0,
+          "max": 377,
+          "n": 12
+        }
+      },
+      "tables": {
+        "max_marks": 2,
+        "n": 12,
+        "names_bytes": 1368,
+        "votes": 0
+      },
+      "ticks": 140,
+      "total": {
+        "Bps": 8143.0,
+        "bytes": 16286,
+        "hz": 42.0,
+        "max": 377,
+        "n": 84
+      },
+      "tx": {},
+      "wall_Bps": 8163
+    },
+    "flashed": {
+      "clients": 20,
+      "elapsed_ms": 11991,
+      "events": {
+        "BARRIER.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "BOLT.END": {
+          "Bps": 164.33,
+          "bytes": 1972,
+          "hz": 4.833,
+          "max": 34,
+          "n": 58
+        },
+        "BOLT.SPAWN": {
+          "Bps": 164.33,
+          "bytes": 1972,
+          "hz": 4.833,
+          "max": 34,
+          "n": 58
+        },
+        "FIRE.CLEAR": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FIRE.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FIRE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FLASH.BOUNCE": {
+          "Bps": 8.5,
+          "bytes": 102,
+          "hz": 0.25,
+          "max": 34,
+          "n": 3
+        },
+        "FLASH.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FLASH.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FRAG.BOUNCE": {
+          "Bps": 11.33,
+          "bytes": 136,
+          "hz": 0.333,
+          "max": 34,
+          "n": 4
+        },
+        "FRAG.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FRAG.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "HAMMER.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "HAMMER.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "KNIFE.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "KNIFE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.BOUNCE": {
+          "Bps": 11.33,
+          "bytes": 136,
+          "hz": 0.333,
+          "max": 34,
+          "n": 4
+        },
+        "SMOKE.CLEAR": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        }
+      },
+      "peak": {
+        "BARRIER": 1,
+        "BOLT": 58,
+        "FIRE": 1,
+        "FIXED": 1,
+        "FLASH": 1,
+        "FLIGHT": 64,
+        "FRAG": 1,
+        "GROUND": 16,
+        "HAMMER": 1,
+        "KNIFE": 1,
+        "MEDKIT": 0,
+        "SMOKE": 1
+      },
+      "records": {
+        "FRAG": {
+          "Bps": 0.75,
+          "bytes": 9,
+          "hz": 0.083,
+          "max": 9,
+          "n": 1
+        },
+        "FRAME": {
+          "Bps": 22321.42,
+          "bytes": 267857,
+          "hz": 35.0,
+          "max": 638,
+          "n": 420
+        },
+        "HURT": {
+          "Bps": 1.42,
+          "bytes": 17,
+          "hz": 0.083,
+          "max": 17,
+          "n": 1
+        }
+      },
+      "rx": {
+        "COMBAT": {
+          "Bps": 4.75,
+          "bytes": 57,
+          "hz": 0.083,
+          "max": 57,
+          "n": 1
+        },
+        "DEVICE.BLIND": {
+          "Bps": 0.33,
+          "bytes": 4,
+          "hz": 0.083,
+          "max": 4,
+          "n": 1
+        },
+        "DEVICE.EVENT": {
+          "Bps": 402.33,
+          "bytes": 4828,
+          "hz": 11.833,
+          "max": 34,
+          "n": 142
+        },
+        "FRAME": {
+          "Bps": 22321.42,
+          "bytes": 267857,
+          "hz": 35.0,
+          "max": 638,
+          "n": 420
+        },
+        "GROUND": {
+          "Bps": 42.17,
+          "bytes": 506,
+          "hz": 0.167,
+          "max": 261,
+          "n": 2
+        },
+        "PING": {
+          "Bps": 1.0,
+          "bytes": 12,
+          "hz": 1.0,
+          "max": 1,
+          "n": 12
+        },
+        "ROOM": {
+          "Bps": 911.17,
+          "bytes": 10934,
+          "hz": 1.167,
+          "max": 781,
+          "n": 14
+        }
+      },
+      "tables": {
+        "max_marks": 0,
+        "n": 14,
+        "names_bytes": 6720,
+        "votes": 0
+      },
+      "ticks": 840,
+      "total": {
+        "Bps": 23683.17,
+        "bytes": 284198,
+        "hz": 49.333,
+        "max": 781,
+        "n": 592
+      },
+      "tx": {},
+      "wall_Bps": 23701
+    },
+    "medkit": {
+      "clients": 4,
+      "elapsed_ms": 3996,
+      "events": {
+        "MINE.FIELD": {
+          "Bps": 17.0,
+          "bytes": 68,
+          "hz": 0.5,
+          "max": 34,
+          "n": 2
+        }
+      },
+      "peak": {
+        "FIXED": 1,
+        "FLIGHT": 0,
+        "GROUND": 0,
+        "MEDKIT": 1,
+        "MINE": 1
+      },
+      "records": {
+        "FRAME": {
+          "Bps": 4830.0,
+          "bytes": 19320,
+          "hz": 35.0,
+          "max": 138,
+          "n": 140
+        },
+        "OBJECTIVE": {
+          "Bps": 115.0,
+          "bytes": 460,
+          "hz": 1.0,
+          "max": 115,
+          "n": 4
+        }
+      },
+      "rx": {
+        "DEVICE.EVENT": {
+          "Bps": 17.0,
+          "bytes": 68,
+          "hz": 0.5,
+          "max": 34,
+          "n": 2
+        },
+        "DEVICE.SLOT": {
+          "Bps": 9.0,
+          "bytes": 36,
+          "hz": 0.75,
+          "max": 12,
+          "n": 3
+        },
+        "FRAME": {
+          "Bps": 4830.0,
+          "bytes": 19320,
+          "hz": 35.0,
+          "max": 138,
+          "n": 140
+        },
+        "PING": {
+          "Bps": 1.0,
+          "bytes": 4,
+          "hz": 1.0,
+          "max": 1,
+          "n": 4
+        },
+        "ROOM": {
+          "Bps": 300.0,
+          "bytes": 1200,
+          "hz": 1.0,
+          "max": 300,
+          "n": 4
+        }
+      },
+      "tables": {
+        "max_marks": 1,
+        "n": 4,
+        "names_bytes": 384,
+        "votes": 0
+      },
+      "ticks": 280,
+      "total": {
+        "Bps": 5157.0,
+        "bytes": 20628,
+        "hz": 38.25,
+        "max": 300,
+        "n": 153
+      },
+      "tx": {
+        "DEVICE.BUY": {
+          "Bps": 2.25,
+          "bytes": 9,
+          "hz": 0.25,
+          "max": 9,
+          "n": 1
+        },
+        "DEVICE.USE": {
+          "Bps": 2.25,
+          "bytes": 9,
+          "hz": 0.25,
+          "max": 9,
+          "n": 1
+        }
+      },
+      "wall_Bps": 5162
+    },
+    "rejoined": {
+      "clients": 20,
+      "elapsed_ms": 11991,
+      "events": {
+        "BARRIER.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "BOLT.END": {
+          "Bps": 164.33,
+          "bytes": 1972,
+          "hz": 4.833,
+          "max": 34,
+          "n": 58
+        },
+        "BOLT.SPAWN": {
+          "Bps": 164.33,
+          "bytes": 1972,
+          "hz": 4.833,
+          "max": 34,
+          "n": 58
+        },
+        "FIRE.CLEAR": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FIRE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FLASH.BOUNCE": {
+          "Bps": 5.67,
+          "bytes": 68,
+          "hz": 0.167,
+          "max": 34,
+          "n": 2
+        },
+        "FLASH.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FLASH.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FRAG.BOUNCE": {
+          "Bps": 8.5,
+          "bytes": 102,
+          "hz": 0.25,
+          "max": 34,
+          "n": 3
+        },
+        "FRAG.END": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "FRAG.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "HAMMER.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "KNIFE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.BOUNCE": {
+          "Bps": 8.5,
+          "bytes": 102,
+          "hz": 0.25,
+          "max": 34,
+          "n": 3
+        },
+        "SMOKE.CLEAR": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.FIELD": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        },
+        "SMOKE.SPAWN": {
+          "Bps": 2.83,
+          "bytes": 34,
+          "hz": 0.083,
+          "max": 34,
+          "n": 1
+        }
+      },
+      "peak": {
+        "BARRIER": 1,
+        "BOLT": 58,
+        "FIRE": 1,
+        "FIXED": 1,
+        "FLASH": 1,
+        "FLIGHT": 64,
+        "FRAG": 1,
+        "GROUND": 16,
+        "HAMMER": 1,
+        "KNIFE": 1,
+        "MEDKIT": 0,
+        "SMOKE": 1
+      },
+      "records": {
+        "FRAG": {
+          "Bps": 0.75,
+          "bytes": 9,
+          "hz": 0.083,
+          "max": 9,
+          "n": 1
+        },
+        "FRAME": {
+          "Bps": 21045.92,
+          "bytes": 252551,
+          "hz": 33.0,
+          "max": 638,
+          "n": 396
+        },
+        "HURT": {
+          "Bps": 1.42,
+          "bytes": 17,
+          "hz": 0.083,
+          "max": 17,
+          "n": 1
+        }
+      },
+      "rx": {
+        "ADMIT": {
+          "Bps": 1.5,
+          "bytes": 18,
+          "hz": 0.083,
+          "max": 18,
+          "n": 1
+        },
+        "COMBAT": {
+          "Bps": 4.75,
+          "bytes": 57,
+          "hz": 0.083,
+          "max": 57,
+          "n": 1
+        },
+        "DEVICE.EVENT": {
+          "Bps": 385.33,
+          "bytes": 4624,
+          "hz": 11.333,
+          "max": 34,
+          "n": 136
+        },
+        "DEVICE.SLOT": {
+          "Bps": 1.0,
+          "bytes": 12,
+          "hz": 0.083,
+          "max": 12,
+          "n": 1
+        },
+        "DEVICE_PART": {
+          "Bps": 164.75,
+          "bytes": 1977,
+          "hz": 0.167,
+          "max": 1180,
+          "n": 2
+        },
+        "EQUIPPED": {
+          "Bps": 0.5,
+          "bytes": 6,
+          "hz": 0.083,
+          "max": 6,
+          "n": 1
+        },
+        "FRAME": {
+          "Bps": 21099.0,
+          "bytes": 253188,
+          "hz": 33.083,
+          "max": 638,
+          "n": 397
+        },
+        "GROUND": {
+          "Bps": 42.17,
+          "bytes": 506,
+          "hz": 0.167,
+          "max": 261,
+          "n": 2
+        },
+        "MARK": {
+          "Bps": 1.67,
+          "bytes": 20,
+          "hz": 0.083,
+          "max": 20,
+          "n": 1
+        },
+        "PING": {
+          "Bps": 1.0,
+          "bytes": 12,
+          "hz": 1.0,
+          "max": 1,
+          "n": 12
+        },
+        "ROOM": {
+          "Bps": 846.08,
+          "bytes": 10153,
+          "hz": 1.083,
+          "max": 781,
+          "n": 13
+        },
+        "TRADE": {
+          "Bps": 2.08,
+          "bytes": 25,
+          "hz": 0.167,
+          "max": 19,
+          "n": 2
+        }
+      },
+      "sync_objects": 63,
+      "tables": {
+        "max_marks": 0,
+        "n": 13,
+        "names_bytes": 6240,
+        "votes": 0
+      },
+      "ticks": 840,
+      "total": {
+        "Bps": 22549.83,
+        "bytes": 270598,
+        "hz": 47.417,
+        "max": 1180,
+        "n": 569
+      },
+      "tx": {
+        "RESUME": {
+          "Bps": 1.92,
+          "bytes": 23,
+          "hz": 0.083,
+          "max": 23,
+          "n": 1
+        },
+        "TRADE.ACCEPT": {
+          "Bps": 0.83,
+          "bytes": 10,
+          "hz": 0.083,
+          "max": 10,
+          "n": 1
+        }
+      },
+      "wall_Bps": 22567
+    },
+    "support": {
+      "clients": 4,
+      "elapsed_ms": 3996,
+      "events": {
+        "MINE.FIELD": {
+          "Bps": 17.0,
+          "bytes": 68,
+          "hz": 0.5,
+          "max": 34,
+          "n": 2
+        }
+      },
+      "peak": {
+        "FIXED": 1,
+        "FLIGHT": 0,
+        "GROUND": 0,
+        "MEDKIT": 1,
+        "MINE": 1
+      },
+      "records": {
+        "FRAME": {
+          "Bps": 4830.0,
+          "bytes": 19320,
+          "hz": 35.0,
+          "max": 138,
+          "n": 140
+        },
+        "OBJECTIVE": {
+          "Bps": 115.0,
+          "bytes": 460,
+          "hz": 1.0,
+          "max": 115,
+          "n": 4
+        }
+      },
+      "rx": {
+        "DEVICE.EVENT": {
+          "Bps": 17.0,
+          "bytes": 68,
+          "hz": 0.5,
+          "max": 34,
+          "n": 2
+        },
+        "DEVICE.SLOT": {
+          "Bps": 6.0,
+          "bytes": 24,
+          "hz": 0.5,
+          "max": 12,
+          "n": 2
+        },
+        "FRAME": {
+          "Bps": 4830.0,
+          "bytes": 19320,
+          "hz": 35.0,
+          "max": 138,
+          "n": 140
+        },
+        "PING": {
+          "Bps": 1.0,
+          "bytes": 4,
+          "hz": 1.0,
+          "max": 1,
+          "n": 4
+        },
+        "ROOM": {
+          "Bps": 300.0,
+          "bytes": 1200,
+          "hz": 1.0,
+          "max": 300,
+          "n": 4
+        }
+      },
+      "tables": {
+        "max_marks": 1,
+        "n": 4,
+        "names_bytes": 384,
+        "votes": 0
+      },
+      "ticks": 280,
+      "total": {
+        "Bps": 5154.0,
+        "bytes": 20616,
+        "hz": 38.0,
+        "max": 300,
+        "n": 152
+      },
+      "tx": {
+        "DEVICE.BUY": {
+          "Bps": 2.25,
+          "bytes": 9,
+          "hz": 0.25,
+          "max": 9,
+          "n": 1
+        },
+        "DEVICE.USE": {
+          "Bps": 2.25,
+          "bytes": 9,
+          "hz": 0.25,
+          "max": 9,
+          "n": 1
+        }
+      },
+      "wall_Bps": 5159
+    }
+  },
+  "platform": "darwin",
+  "pulse": {
+    "elapsed_ms": 69192,
+    "friends": 19,
+    "load": {
+      "min_frames": 349,
+      "payload": 99165547,
+      "server_max_us": 78761,
+      "server_p50_us": 12200,
+      "server_p99_us": 46633,
+      "server_shots": [
+        3300,
+        110,
+        3300
+      ],
+      "ticks": 700,
+      "weapon": "PULSE"
+    },
+    "protocol": 24,
+    "rooms": {
+      "duel": {
+        "clients": 2,
+        "max_bytes": 30276,
+        "min_bytes": 30276,
+        "slot0": {
+          "records": {
+            "FRAME": {
+              "Bps": 2532.6,
+              "bytes": 25326,
+              "hz": 35.0,
+              "max": 74,
+              "n": 350
+            },
+            "SHOT": {
+              "Bps": 297.0,
+              "bytes": 2970,
+              "hz": 11.0,
+              "max": 27,
+              "n": 110
+            }
+          },
+          "rx": {
+            "COMBAT": {
+              "Bps": 495.0,
+              "bytes": 4950,
+              "hz": 11.0,
+              "max": 45,
+              "n": 110
+            },
+            "FRAME": {
+              "Bps": 2532.6,
+              "bytes": 25326,
+              "hz": 35.0,
+              "max": 74,
+              "n": 350
+            }
+          },
+          "total": {
+            "Bps": 3027.6,
+            "bytes": 30276,
+            "hz": 46.0,
+            "max": 74,
+            "n": 460
+          },
+          "tx": {
+            "BATCH": {
+              "Bps": 2862.8,
+              "bytes": 28628,
+              "hz": 70.0,
+              "max": 54,
+              "n": 700
+            }
+          },
+          "updates": 350,
+          "wall_Bps": 438
+        },
+        "total_bytes": 60552
+      },
+      "friends": {
+        "clients": 60,
+        "max_bytes": 837782,
+        "min_bytes": 836600,
+        "slot0": {
+          "records": {
+            "FRAME": {
+              "Bps": 70168.0,
+              "bytes": 701680,
+              "hz": 35.0,
+              "max": 2054,
+              "n": 350
+            },
+            "SHOT": {
+              "Bps": 8910.0,
+              "bytes": 89100,
+              "hz": 330.0,
+              "max": 27,
+              "n": 3300
+            }
+          },
+          "rx": {
+            "COMBAT": {
+              "Bps": 10770.6,
+              "bytes": 107706,
+              "hz": 16.2,
+              "max": 1165,
+              "n": 162
+            },
+            "PART": {
+              "Bps": 70728.0,
+              "bytes": 707280,
+              "hz": 70.0,
+              "max": 1180,
+              "n": 700
+            },
+            "PIECE": {
+              "Bps": 2273.0,
+              "bytes": 22730,
+              "hz": 2.0,
+              "max": 1180,
+              "n": 20
+            },
+            "PING": {
+              "Bps": 6.6,
+              "bytes": 66,
+              "hz": 6.6,
+              "max": 1,
+              "n": 66
+            }
+          },
+          "tables": {
+            "max_marks": 0,
+            "n": 10,
+            "names_bytes": 14400,
+            "votes": 0
+          },
+          "total": {
+            "Bps": 83778.2,
+            "bytes": 837782,
+            "hz": 94.8,
+            "max": 1180,
+            "n": 948
+          },
+          "tx": {
+            "BATCH": {
+              "Bps": 2722.8,
+              "bytes": 27228,
+              "hz": 70.0,
+              "max": 44,
+              "n": 700
+            }
+          },
+          "updates": 350,
+          "wall_Bps": 12108
+        },
+        "total_bytes": 50227915
+      },
+      "quick": {
+        "clients": 60,
+        "max_bytes": 814618,
+        "min_bytes": 814618,
+        "slot0": {
+          "records": {
+            "FRAME": {
+              "Bps": 70167.6,
+              "bytes": 701676,
+              "hz": 35.0,
+              "max": 2054,
+              "n": 350
+            },
+            "SHOT": {
+              "Bps": 8910.0,
+              "bytes": 89100,
+              "hz": 330.0,
+              "max": 27,
+              "n": 3300
+            }
+          },
+          "rx": {
+            "COMBAT": {
+              "Bps": 10734.2,
+              "bytes": 107342,
+              "hz": 13.4,
+              "max": 1165,
+              "n": 134
+            },
+            "PART": {
+              "Bps": 70727.6,
+              "bytes": 707276,
+              "hz": 70.0,
+              "max": 1180,
+              "n": 700
+            }
+          },
+          "total": {
+            "Bps": 81461.8,
+            "bytes": 814618,
+            "hz": 83.4,
+            "max": 1180,
+            "n": 834
+          },
+          "tx": {
+            "BATCH": {
+              "Bps": 2873.2,
+              "bytes": 28732,
+              "hz": 70.0,
+              "max": 54,
+              "n": 700
+            }
+          },
+          "updates": 350,
+          "wall_Bps": 11773
+        },
+        "total_bytes": 48877080
+      }
+    },
+    "ticks": 700,
+    "weapon": "PULSE"
+  },
+  "rivet": {
+    "elapsed_ms": 78839,
+    "friends": 19,
+    "load": {
+      "min_frames": 349,
+      "payload": 109955140,
+      "server_max_us": 163397,
+      "server_p50_us": 13113,
+      "server_p99_us": 77663,
+      "server_shots": [
+        6000,
+        200,
+        6000
+      ],
+      "ticks": 700,
+      "weapon": "RIVET"
+    },
+    "protocol": 24,
+    "rooms": {
+      "duel": {
+        "clients": 2,
+        "max_bytes": 34392,
+        "min_bytes": 34392,
+        "slot0": {
+          "records": {
+            "FRAME": {
+              "Bps": 2539.2,
+              "bytes": 25392,
+              "hz": 35.0,
+              "max": 74,
+              "n": 350
+            },
+            "SHOT": {
+              "Bps": 540.0,
+              "bytes": 5400,
+              "hz": 20.0,
+              "max": 27,
+              "n": 200
+            }
+          },
+          "rx": {
+            "COMBAT": {
+              "Bps": 900.0,
+              "bytes": 9000,
+              "hz": 20.0,
+              "max": 45,
+              "n": 200
+            },
+            "FRAME": {
+              "Bps": 2539.2,
+              "bytes": 25392,
+              "hz": 35.0,
+              "max": 74,
+              "n": 350
+            }
+          },
+          "total": {
+            "Bps": 3439.2,
+            "bytes": 34392,
+            "hz": 55.0,
+            "max": 74,
+            "n": 550
+          },
+          "tx": {
+            "BATCH": {
+              "Bps": 2736.4,
+              "bytes": 27364,
+              "hz": 70.0,
+              "max": 54,
+              "n": 700
+            }
+          },
+          "updates": 350,
+          "wall_Bps": 436
+        },
+        "total_bytes": 68784
+      },
+      "friends": {
+        "clients": 60,
+        "max_bytes": 927080,
+        "min_bytes": 926249,
+        "slot0": {
+          "records": {
+            "FRAME": {
+              "Bps": 70366.0,
+              "bytes": 703660,
+              "hz": 35.0,
+              "max": 2054,
+              "n": 350
+            },
+            "SHOT": {
+              "Bps": 16200.0,
+              "bytes": 162000,
+              "hz": 600.0,
+              "max": 27,
+              "n": 6000
+            }
+          },
+          "rx": {
+            "COMBAT": {
+              "Bps": 19501.6,
+              "bytes": 195016,
+              "hz": 23.2,
+              "max": 1165,
+              "n": 232
+            },
+            "PART": {
+              "Bps": 70926.0,
+              "bytes": 709260,
+              "hz": 70.0,
+              "max": 1180,
+              "n": 700
+            },
+            "PIECE": {
+              "Bps": 2273.0,
+              "bytes": 22730,
+              "hz": 2.0,
+              "max": 1180,
+              "n": 20
+            },
+            "PING": {
+              "Bps": 7.3,
+              "bytes": 73,
+              "hz": 7.3,
+              "max": 1,
+              "n": 73
+            }
+          },
+          "tables": {
+            "max_marks": 0,
+            "n": 10,
+            "names_bytes": 14400,
+            "votes": 0
+          },
+          "total": {
+            "Bps": 92707.9,
+            "bytes": 927079,
+            "hz": 102.5,
+            "max": 1180,
+            "n": 1025
+          },
+          "tx": {
+            "BATCH": {
+              "Bps": 2722.8,
+              "bytes": 27228,
+              "hz": 70.0,
+              "max": 44,
+              "n": 700
+            }
+          },
+          "updates": 350,
+          "wall_Bps": 11759
+        },
+        "total_bytes": 55610616
+      },
+      "quick": {
+        "clients": 60,
+        "max_bytes": 904753,
+        "min_bytes": 903573,
+        "slot0": {
+          "records": {
+            "FRAME": {
+              "Bps": 70365.6,
+              "bytes": 703656,
+              "hz": 35.0,
+              "max": 2054,
+              "n": 350
+            },
+            "SHOT": {
+              "Bps": 16200.0,
+              "bytes": 162000,
+              "hz": 600.0,
+              "max": 27,
+              "n": 6000
+            }
+          },
+          "rx": {
+            "COMBAT": {
+              "Bps": 19549.7,
+              "bytes": 195497,
+              "hz": 26.9,
+              "max": 1165,
+              "n": 269
+            },
+            "PART": {
+              "Bps": 70925.6,
+              "bytes": 709256,
+              "hz": 70.0,
+              "max": 1180,
+              "n": 700
+            }
+          },
+          "total": {
+            "Bps": 90475.3,
+            "bytes": 904753,
+            "hz": 96.9,
+            "max": 1180,
+            "n": 969
+          },
+          "tx": {
+            "BATCH": {
+              "Bps": 3224.4,
+              "bytes": 32244,
+              "hz": 70.0,
+              "max": 54,
+              "n": 700
+            }
+          },
+          "updates": 350,
+          "wall_Bps": 11476
+        },
+        "total_bytes": 54275740
+      }
+    },
+    "ticks": 700,
+    "weapon": "RIVET"
+  }
+}

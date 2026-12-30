@@ -4,6 +4,7 @@ extends SceneTree
 const Rules = preload("res://logic/party_rules.gd")
 const Server = preload("res://logic/arena_server.gd")
 const Link = preload("res://logic/arena_link.gd")
+const Rates = preload("res://tests/wire_rates.gd")
 const Command = preload("res://logic/controls.gd")
 const PORT := 31839
 var port := PORT
@@ -30,6 +31,8 @@ class Player extends Link:
 	var payload := 0
 	var reason := ""
 	var start_seq := -1
+	var peak := 0
+	var rates: Rates
 
 	func _ready() -> void:
 		super._ready()
@@ -43,8 +46,22 @@ class Player extends Link:
 		volley.connect(func(_who, _start, _ends, _weapon, _parity): shots += 1)
 
 	func _receive(data: PackedByteArray) -> void:
+		peak = maxi(peak, data.size())
+		if rates:
+			rates.packet(data)
 		payload += data.size()
 		super._receive(data)
+
+	func _dispatch(data: PackedByteArray) -> void:
+		if rates:
+			rates.delivery(data)
+		super._dispatch(data)
+
+	func submit(cmd: Command, runner: Runner) -> void:
+		var before := _meter.outgoing
+		super.submit(cmd, runner)
+		if rates and _meter.outgoing > before:
+			rates.send("BATCH" if _packed else "INPUT", _meter.outgoing - before)
 
 	func _physics_process(delta: float) -> void:
 		super._physics_process(delta)
@@ -88,16 +105,25 @@ func _count(data: PackedByteArray, _reliable: bool, room: int) -> void:
 
 func _friends() -> void:
 	var group: Array[Player] = []
+	var detail := "--rates" in OS.get_cmdline_user_args()
 	var rules := Rules.defaults()
 	rules.size = SIZE
 	rules.bots = false
 	for i in TOTAL:
+		if detail and i > 0 and i % 15 == 0:
+			# Keep the maximum-length roster's reliable setup burst outside
+			# the timed window even on hosts with small local UDP buffers.
+			await _until(func(): return group.all(func(p): return p.room_state.get("players", []).size() == i),
+					150, "admission batch %d" % i)
+			if failed:
+				return
 		var player := Player.new()
 		root.add_child(player)
 		player.room = 2
 		group.append(player)
 		clients.append(player)
-		_check(player.join_friends("127.0.0.1", port, "Игрок_%02d" % i) == OK, "join friends")
+		var nick := Rates.nick(i) if detail else "Игрок_%02d" % i
+		_check(player.join_friends("127.0.0.1", port, nick) == OK, "join friends")
 		if i == 0:
 			# Wait for the host to open all seats before the rest connect.
 			await _until(func(): return not player.room_state.is_empty(), 110, "admit leader")
@@ -110,6 +136,10 @@ func _friends() -> void:
 	await _until(func(): return group.all(func(p): return p.room_state.get("players", []).size() == TOTAL),
 			180, "friends roster")
 	if failed:
+		for p in group:
+			if p.room_state.get("players", []).size() != TOTAL:
+				printerr("INCOMPLETE roster rows=", p.room_state.get("players", []).size(), " reason=", p.reason)
+				break
 		return
 	var leader := group[0]
 	for player in group.slice(1):
@@ -191,11 +221,15 @@ func _run() -> void:
 		client.updates = 0
 		client.payload = 0
 		client.shots = 0
+		if "--rates" in args and client._slot == 0:
+			client.rates = Rates.new()
+			client.room_updated.connect(client.rates.room)
 	if failed:
 		quit(1)
 		return
 	host.teams.outgoing.connect(_count.bind(0))
 	host.outgoing.connect(_count.bind(1))
+	var started := Time.get_ticks_msec()
 	host.measuring = true
 	for tick in DURATION:
 		for i in clients.size():
@@ -216,12 +250,15 @@ func _run() -> void:
 				body.kick_weapon()
 		await physics_frame
 	host.measuring = false
+	if "--rates" in args:
+		_report(weapon, Time.get_ticks_msec() - started)
 	var samples := host.samples
 	samples.sort()
 	var smallest := DURATION
 	var payload := 0
 	for i in clients.size():
 		var client := clients[i]
+		_check(client.peak <= Server.Wire.PACKET_LIMIT, "packet budget at %d" % i)
 		_check(client.aim_enabled, "missing aim handshake at %d" % i)
 		_check(client.reason.is_empty(), client.reason)
 		_check(client.shots == volleys[client.room], "missing or cross-room shot at %d" % i)
@@ -254,3 +291,39 @@ func _run() -> void:
 	if not failed:
 		print("PASS: ", clients.size(), " simultaneous moving and firing clients, isolated rooms, shot delivery and cleanup, ", Server.Ballistics.weapon_name(weapon))
 	quit(1 if failed else 0)
+
+func _report(weapon: int, elapsed: int) -> void:
+	var result := {}
+	for room in volleys.size():
+		var minimum := 0x7fffffff
+		var maximum := 0
+		var group := 0
+		var seats := 0
+		var sample := {}
+		for player in clients:
+			if player.room != room:
+				continue
+			seats += 1
+			group += player.payload
+			minimum = mini(minimum, player.payload)
+			maximum = maxi(maximum, player.payload)
+			var rates := player.rates
+			if not rates:
+				continue
+			sample = rates.report(DURATION, elapsed)
+			sample["updates"] = player.updates
+			_check(rates.error.is_empty() and rates.total.bytes == player.payload, "wire accounting")
+			_check(sample.records.get("SHOT", {}).get("n", 0) == volleys[room], "logical shot count")
+			_check(sample.tx.get("BATCH", {}).get("n", 0) == DURATION, "input rate")
+			if room == 2:
+				_check(rates.rosters >= 9 and rates.rosters <= 11 and not rates.votes, "room update rate")
+				_check(rates.nick_bytes == rates.rosters * TOTAL * Server.Packet.MAX_NICK_BYTES, "names only in tables")
+				_check(sample.rx.get("PIECE", {}).get("n", 0) == 2 * rates.rosters, "roster fragments")
+			else:
+				_check(not rates.rosters, "cross-room table")
+		_check(not sample.is_empty(), "missing slot-zero sample")
+		result[["quick", "duel", "friends"][room]] = {"clients":seats, "min_bytes":minimum,
+				"max_bytes":maximum, "total_bytes":group, "slot0":sample}
+	print("RATE_RESULT ", JSON.stringify({"weapon":Server.Ballistics.weapon_name(weapon),
+			"protocol":Server.Wire.REVISION, "friends":Server.Packet.VERSION,
+			"ticks":DURATION, "elapsed_ms":elapsed, "rooms":result}))
