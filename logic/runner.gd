@@ -27,6 +27,7 @@ var training := false
 var magazines := PackedInt32Array()
 var reload_ticks := 0
 var spin := 0
+var trigger_locked := false
 const SWAP_TICKS := 14
 const HIP_FOV := 65.0
 const HIP_TAN := 0.6370702608074932 # tan(65 degrees / 2)
@@ -49,6 +50,7 @@ func _init() -> void:
 	_refill()
 
 func _refill() -> void:
+	trigger_locked = false
 	spin = 0
 	for i in magazines.size():
 		magazines[i] = Ballistics.capacity(i + 1)
@@ -147,9 +149,10 @@ const EXTRA_MASK := (1 << (Ballistics.HAMMER - Ballistics.RIVET)) - 1
 # Bits 0–8 are the new slots. BLADE has no consumable rounds. For the other
 # eight weapons send the missing rounds so a full magazine costs zero.
 const ROUNDS_AT := 9
+const TRIGGER_BIT := 1 << 49
 
 func extra_gear() -> int:
-	var packed := owned_mask >> Ballistics.RIVET
+	var packed := (owned_mask >> Ballistics.RIVET) | (TRIGGER_BIT if trigger_locked else 0)
 	for i in range(Ballistics.JUDGE, magazines.size() + 1):
 		var spent := Ballistics.capacity(i) - magazines[i - 1]
 		packed |= spent << (ROUNDS_AT + (i - Ballistics.JUDGE) * 5)
@@ -176,6 +179,7 @@ func gear() -> int:
 func restore_gear(state: Dictionary) -> void:
 	var packed: int = state.gear
 	var extra: int = state.get("extra", 0)
+	trigger_locked = bool(extra & TRIGGER_BIT)
 	for i in Ballistics.WEAPON_COUNT:
 		magazines[i] = unpack_ammo(packed, extra, i + 1)
 	spin = (packed >> SPIN_SHIFT) & 63
@@ -254,6 +258,9 @@ func take_hit(damage: int) -> int:
 
 func ammo() -> int:
 	return magazines[weapon - 1] if Ballistics.valid_weapon(weapon) and not magazines.is_empty() else 0
+
+func wants_shot(held: bool) -> bool:
+	return held and (not trigger_locked or not Ballistics.needs_release(weapon)) and can_fire()
 
 func can_fire() -> bool:
 	return hp > 0 and cooldown == 0 and reload_ticks == 0 and ammo() > 0
@@ -346,11 +353,14 @@ func tick_reload(requested: bool, sound: Sound = null) -> void:
 
 # Charge only for rounds actually fired. Waiting for the bolt between
 # rounds keeps the rate. Past that, releasing the trigger winds it down.
-func _tick_trigger(held: bool) -> void:
+func _tick_trigger(held: bool, synthetic := false) -> void:
+	if not held and not synthetic:
+		trigger_locked = false
 	if spin > 0 and not held and cooldown == 0:
 		spin = maxi(0, spin - 2)
 
 func _consume_round() -> void:
+	trigger_locked = Ballistics.needs_release(weapon)
 	cooldown = Ballistics.cooldown_ticks(weapon, spin)
 	if weapon == Ballistics.BLADE:
 		return
@@ -367,7 +377,7 @@ func replay_equipment(which: int, reload_requested: bool, trigger: bool) -> void
 	select(which, null)
 	tick_reload(reload_requested)
 	_tick_trigger(trigger)
-	if trigger and can_fire():
+	if wants_shot(trigger):
 		_consume_round()
 
 func _set_low(low: bool) -> void:
@@ -473,7 +483,7 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 	steps.sample(delta, position, velocity, is_on_floor(), crouched, sound)
 	finish_motion(cmd, sound, moved * 0.65 if is_on_floor() else 0.0)
 	tick_reload(cmd.reload, sound)
-	_tick_trigger(cmd.shoot)
+	_tick_trigger(cmd.shoot, cmd.synthetic)
 	ballistics.profile = weapon
 	ballistics.tick(delta, velocity, is_on_floor(), crouched)
 

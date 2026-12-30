@@ -134,7 +134,7 @@ func _compare(local: Runner, peer: Arena.Fighter, weapon: int) -> void:
 		if pike and cmd.shoot:
 			_check(local.weapon == Guns.PIKE and local.can_fire(), "missing PIKE shot")
 		var predicted := PackedVector3Array()
-		if cmd.shoot and local.can_fire():
+		if local.wants_shot(cmd.shoot):
 			predicted = local.shot_directions()
 			_check(predicted == local.shot_directions(), "preview consumed a random draw")
 			if pike:

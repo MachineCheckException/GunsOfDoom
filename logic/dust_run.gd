@@ -1302,7 +1302,7 @@ func step(cmd: Command, delta: float) -> void:
 		reset()
 		return
 	_refresh_camera()
-	if cmd.shoot and runner.can_fire():
+	if runner.wants_shot(cmd.shoot):
 		combat.shoot()
 		_refresh_camera()
 	_rangefinder()

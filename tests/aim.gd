@@ -147,7 +147,7 @@ func _profiles() -> void:
 		_step(Guns.reload_duration(gun) + Guns.AIM_TICKS[gun - 1])
 		_check(p.ammo() == capacity and p.aim_blend == 1.0, "empty magazine restores ADS")
 		# A release or another tap while reloading overrides restoration.
-		p.magazines[gun - 1] = 12
+		p.magazines[gun - 1] = mini(12, capacity - 1)
 		run.request_reload()
 		_step(9)
 		_focus(false)
@@ -161,7 +161,7 @@ func _profiles() -> void:
 		_step(Guns.reload_duration(gun) + 25)
 		_check(p.ammo() == capacity and not run.take_command().aim and p.aim_blend == 0, "disabled restore")
 		run.restore_aim = true
-		p.magazines[gun - 1] = 4
+		p.magazines[gun - 1] = mini(4, capacity - 1)
 		run.request_reload()
 		_step(Guns.reload_duration(gun) + 15)
 		_check(p.aim_blend == 0.0 and not run.take_command().aim, "hip reload keeps gun down")

@@ -4,6 +4,8 @@ var move := Vector2.ZERO # forward and right
 var look := Vector2.ZERO # yaw and pitch, in radians
 var sprint := false
 var shoot := false
+# A neutral server tick caused by packet loss isn't a physical release.
+var synthetic := false
 var aim := false
 var reload := false
 var interact := false

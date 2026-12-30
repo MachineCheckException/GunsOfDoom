@@ -34,7 +34,7 @@ const WHISPER := 12
 const TWIN := 13
 const BOLT := 14
 const HAMMER := 15
-const WEAPON_COUNT := BLADE
+const WEAPON_COUNT := JUDGE
 const LIGHT_SHIELD := 16
 const HEAVY_SHIELD := 17
 const ITEM_COUNT := HEAVY_SHIELD
@@ -54,23 +54,23 @@ const ASSIST_REWARD := 75
 const RESPAWN_REWARD := 75
 const MAX_CREDITS := (1 << 22) - 1
 # IDs are shared by the authoritative match, input, HUD and the two rigs.
-const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET", "BLADE"]
+const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET", "BLADE", "JUDGE"]
 const PRICES := [150, 100, 200, 350, 0, 400, 0, 175, 250, 175, 275, 250, 200, 300, 0, 75, 125]
 const RESPAWN_MIN: int = PRICES[0] # PULSE
 # Zoom is optical magnification, relative to the 65-degree hip camera.
 # Settle time, movement and accuracy all use the same weapon index.
 const SCOPE_IN := 0.80
-const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16, 1.38, 1.0]
-const AIM_TICKS := [12, 14, 9, 18, 8, 16, 1]
-const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55, 2.25, 7.6]
-const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72, 0.48, 1.0]
-const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8, 0.59, 1.0]
-const RELOAD_TICKS := [126, 168, 98, 147, 70, 245, 0]
-const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17, 8, 39]
-const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0, 110.0, 1.6]
-const KICK := [1.0, 1.6, 0.61, 1.8, 0.52, 1.22, 0.28]
+const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16, 1.38, 1.0, 1.33]
+const AIM_TICKS := [12, 14, 9, 18, 8, 16, 1, 11]
+const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55, 2.25, 7.6, 3.8]
+const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72, 0.48, 1.0, 0.48]
+const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8, 0.59, 1.0, 0.76]
+const RELOAD_TICKS := [126, 168, 98, 147, 70, 245, 0, 147]
+const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17, 8, 39, 34]
+const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0, 110.0, 1.6, 72.0]
+const KICK := [1.0, 1.6, 0.61, 1.8, 0.52, 1.22, 0.28, 1.5]
 # Per projectile, in HitZones order: torso, head, legs.
-const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6], [18, 40, 12], [45, 45, 45]]
+const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6], [18, 40, 12], [45, 45, 45], [42, 100, 29]]
 
 # Keep a firing sequence while a weapon is holstered. Otherwise a quick
 # double swap grants a free recovery to PIKE or a fresh three-shot burst.
@@ -205,10 +205,15 @@ static func respawn_credits(balance: int) -> int:
 static func reload_duration(weapon: int) -> int:
 	return RELOAD_TICKS[weapon - 1]
 
+static func needs_release(weapon: int) -> bool:
+	return weapon in [JUDGE, TRIDENT, DOUBLE, FANG, BOLT, HAMMER]
+
 static func supports_aim(weapon: int) -> bool:
 	return weapon not in [BLADE, TWIN, HAMMER]
 
 static func capacity(weapon: int) -> int:
+	if weapon == JUDGE:
+		return 6
 	if weapon == BLADE:
 		return 1
 	return BOX_SIZE if weapon == RIVET else MAG_SIZE
@@ -243,6 +248,8 @@ static func damage(weapon: int, distance: float, zone := 0) -> int:
 		return roundi(power * clampf(remaining, 0.0, 1.0))
 	if weapon == 3:
 		return roundi(power * lerpf(1.0, 0.50, smoothstep(10.0, 29.0, distance)))
+	if weapon == JUDGE:
+		return roundi(power * lerpf(1.0, 0.55, smoothstep(18.0, 47.0, distance)))
 	if weapon == RIVET:
 		return roundi(power * lerpf(1.0, 0.75, smoothstep(26.0, 54.0, distance)))
 	if weapon == PISTOL:
@@ -290,7 +297,9 @@ func deviation() -> float:
 		var stride := 11.0 * pace * lerpf(1.0, AIM_SPREAD[PIKE - 1], focus)
 		return deg_to_rad(lifting + stride + 4.8 * heat + (12.0 if _air else 0.0))
 	var degrees: float
-	if profile == RIVET:
+	if profile == JUDGE:
+		degrees = 0.16 + 4.5 * heat + 3.4 * pace
+	elif profile == RIVET:
 		degrees = 0.62 + 3.45 * heat + 5.2 * pace
 	elif profile == 3:
 		degrees = 0.36 + 3.2 * heat + 1.1 * pace

@@ -217,6 +217,8 @@ func _move(f: Fighter, delta: float) -> bool:
 	if cmd == null:
 		body.tick_reload(false)
 		return false
+	if f.bot and body.trigger_locked:
+		cmd.shoot = false
 	if f.bot and body.reload_ticks == 0:
 		# Bots spend real match earnings too. A short purchase delay keeps
 		# the opening pistol fights fair and lets players see each switch.
@@ -239,7 +241,7 @@ func _move(f: Fighter, delta: float) -> bool:
 	if body.position.y < -8.0:
 		_die(f, null)
 		return false
-	return cmd.shoot and body.can_fire()
+	return body.wants_shot(cmd.shoot)
 
 func _next_command(f: Fighter, _delta: float) -> Command:
 	var body := f.body
@@ -269,6 +271,7 @@ func _next_command(f: Fighter, _delta: float) -> Command:
 			return null
 		f.skipped = 0
 		cmd = Command.new()
+		cmd.synthetic = true
 		cmd.crouch = body.crouched
 		cmd.aim = f.held_aim and f.idle <= 20
 	return cmd
