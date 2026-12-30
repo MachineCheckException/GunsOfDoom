@@ -589,7 +589,12 @@ func _friends_score() -> void:
 		caption(240, 29, "до %d" % state.rules.limit, 9, LIGHT, MID)
 	else:
 		caption(240, 22, clock, 13, CHALK, MID, true)
-	if session.team_mode and not Run.PartyRules.jugger(state.rules):
+	if Run.PartyRules.scenario(state.rules) == Run.PartyRules.MISSION:
+		caption(191, 18, "Этап", 9, LIGHT, MID)
+		caption(191, 29, "%d/3" % state.red, 11, CHALK, MID, true)
+		caption(289, 18, "Попытки", 9, LIGHT, MID)
+		caption(289, 29, str(state.yellow), 11, CHALK, MID, true)
+	elif session.team_mode and not Run.PartyRules.jugger(state.rules):
 		for side in 2:
 			var points := _score_left if side == 0 else _score_right
 			var x := 202 if side == 0 else 278
@@ -854,7 +859,7 @@ func _track_allies() -> bool:
 		changed = true
 	return changed
 
-func _team_map() -> void:
+func _base_markers() -> void:
 	# Keep base labels off the exact spawn so the player arrow stays clear.
 	for team in 2:
 		var spawn_at := Bases.feet(team, 0)
@@ -867,6 +872,10 @@ func _team_map() -> void:
 		var marker := point + Vector2(22 if team == 0 else -23, 0)
 		draw_rect(Rect2(marker - Vector2(9, 6), Vector2(18, 12)), DARK)
 		caption(marker.x, marker.y, "T" if team == 0 else "CT", 10, color, MID, true)
+
+func _team_map() -> void:
+	if session.layout.arena != Run.Layout.SPILLWAY:
+		_base_markers()
 	for point in _ally_points():
 		draw_circle(point, 2.3, DARK)
 		draw_circle(point, 1.4, TeamPanel.TEAM_COLORS[session.local_team])
@@ -904,7 +913,14 @@ func _map(p: Player) -> void:
 			COAL if span > 7.0 else CHALK)
 	caption(16, 22, session.layout.title(), 15 if overview else 19, CHALK, LEFT, true)
 	caption(16, 42, area_name(_location(p.position)), 12, ORANGE)
-	if session.team_mode:
+	if session.layout.arena == Run.Layout.SPILLWAY:
+		caption(16, 78, "Отряд", 15, CHALK, LEFT, true)
+		draw_circle(Vector2(24, 161), 4.3, TeamPanel.TEAM_COLORS[0])
+		diamond(24, 161, 2, CHALK)
+		caption(42, 161, "Напарник", 11)
+		if session.arena.room_state.get("objective", {}).get("stage") == 2:
+			caption(16, 97, "Точка сохранена", 11, BLUE)
+	elif session.team_mode:
 		var team := session.local_team
 		var color: Color = TeamPanel.TEAM_COLORS[team]
 		caption(16, 78, Run.TEAM_LABELS[team].capitalize(), 15, color, LEFT, true)

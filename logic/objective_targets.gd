@@ -40,8 +40,30 @@ func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> 
 		_flags(marks, status, run.local_team, run.local_slot)
 	elif scenario == Rules.PAYLOAD:
 		_cargo(marks, status, run.layout.arena)
+	elif scenario == Rules.MISSION:
+		_relay_room(marks, status, run)
 	elif sites:
 		_charge(marks, status, run, scenario == Rules.CHARGE_ONE)
+
+func _relay_room(marks: PackedVector3Array, status: Dictionary, run) -> void:
+	var stage: int = status.get("stage", -1)
+	if stage not in [0, 1, 2] or marks.size() != (2 if stage == 1 else 1):
+		return
+	if run.layout.spillway:
+		run.layout.spillway.present(stage)
+	title = "Второй контур"
+	if stage == 0:
+		_add(marks[0], "Предохранитель", "1", Canvas.BLUE)
+	elif stage == 2:
+		_add(marks[0], "Выход", "3", Color("91ff7e"))
+	else:
+		# Point each partner at a different breaker. Either player may
+		# still choose the other console and the server accepts the swap.
+		for i in 2:
+			var index: int = (run.local_slot + i) & 1
+			_add(marks[index], "Пульт %d" % (index + 1), str(index + 1), Canvas.ORANGE if not i else Canvas.BLUE)
+			if status.get("progress", 0):
+				_progress(rows.back(), status)
 
 func _charge(marks: PackedVector3Array, status: Dictionary, run, single: bool) -> void:
 	var stage: int = status.get("stage", 0)

@@ -126,6 +126,8 @@ func _sample() -> Dictionary:
 				kind = FLAG + row.side
 			_pin(pins, center, row.at, kind)
 		hint = "%s   %d м" % [primary.name, roundi(here.distance_to(primary.at))]
+		if _signals._scenario == Rules.MISSION and measure(hint, 9) > 72:
+			hint = primary.name
 		ink = primary.color
 	elif not goals.is_empty():
 		for point in goals:

@@ -326,6 +326,10 @@ func _title() -> String:
 		if Rules.scenario(_state.rules):
 			return Rules.title(Rules.scenario(_state.rules))
 		return "Командный бой" if _teams else "Каждый за себя"
+	if Rules.scenario(_state.rules) == Rules.MISSION:
+		if _state.winner < 0:
+			return "Задание отменено"
+		return "Отряд вышел" if _state.winner == 0 else "Отряд потерян"
 	if _state.winner == -1:
 		return "Ничья"
 	if Rules.co_op(_state.rules):
@@ -416,7 +420,7 @@ func _table(side: int, x: float, width: float) -> void:
 	else:
 		draw_rect(Rect2(x, 36, width, 24), PLATE)
 		caption(x + 23, 48, "Игрок", 12, LIGHT, LEFT, true)
-		if Rules.co_op(_state.rules):
+		if Rules.scenario(_state.rules) == Rules.SURVIVAL:
 			caption(x + names, 48, "Поднято", 11, LIGHT, RIGHT)
 		elif not _state.objective.get("points", {}).is_empty():
 			caption(x + names, 48, "Очки", 11, LIGHT, RIGHT)
@@ -439,7 +443,7 @@ func _table(side: int, x: float, width: float) -> void:
 			draw_rect(Rect2(x, y - _row_height * 0.5, width, _row_height), Color(BLUE, 0.15) if me else Color(1, 1, 1, 0.034))
 		caption(x + 16, y, str(_place(n)), 11, ink if me else LIGHT, RIGHT)
 		var end := x + names
-		if Rules.co_op(_state.rules):
+		if Rules.scenario(_state.rules) == Rules.SURVIVAL:
 			caption(end, y, str(row.get("revives", 0)), 12, ORANGE, RIGHT, true)
 			end -= 42
 		elif row.has("objective") and not _teams:

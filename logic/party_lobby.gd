@@ -771,6 +771,8 @@ func _card(id: int) -> void:
 	caption(x + 10, 183, note, 12, ORANGE if auto else LIGHT)
 
 func _details(r: Dictionary) -> String:
+	if Rules.scenario(r) == Rules.MISSION:
+		return "2 игрока  ·  4 мин  ·  3 попытки"
 	if Rules.scenario(r) == Rules.TOURNAMENT:
 		return "1×1  ·  PULSE  ·  Без ботов"
 	if Rules.co_op(r):

@@ -55,6 +55,7 @@ run_check --headless --fixed-fps 70 --script res://tests/custom_rules.gd
 run_check --headless --fixed-fps 70 --script res://tests/series_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/tournament_bracket.gd
 run_check --headless --fixed-fps 70 --script res://tests/tournament_match.gd
+run_check --headless --fixed-fps 70 --script res://tests/mission_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/series_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/gun_race.gd
 run_check --headless --fixed-fps 70 --script res://tests/chamber.gd
@@ -103,7 +104,7 @@ run_check --headless --fixed-fps 70 --script res://tests/party_resume.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd
 run_check --headless --script res://tests/room_directory.gd
-for test in range_game arena_detail party_name room_access party_lobby party_options party_move party_catalog party_board tournament_ui tournament_client party_series party_client long_duel race_client infection_client jugger_client survival_client signal_picker mini_map objective_targets point_client flag_targets flag_client payload_targets payload_client charge_targets charge_client charge_network ping_client device_client auto_return original_client slots_client blade_client arsenal_client trade_client series_client spectator highlights evening personal_ui personal_patches personal_finishes skirmish_client last_duel round_replay mode_handoff death_review; do
+for test in range_game arena_detail party_name room_access party_lobby party_options party_move party_catalog party_board tournament_ui tournament_client party_series party_client long_duel race_client infection_client jugger_client survival_client signal_picker mini_map objective_targets mission_targets point_client flag_targets flag_client payload_targets payload_client charge_targets charge_client charge_network ping_client device_client auto_return original_client slots_client blade_client arsenal_client trade_client series_client spectator highlights evening personal_ui personal_patches personal_finishes skirmish_client last_duel round_replay mode_handoff death_review; do
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --mute
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --touch --mute
 done

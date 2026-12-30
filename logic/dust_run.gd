@@ -674,7 +674,7 @@ func shop_enabled() -> bool:
 	if PartyRules.charge(rules):
 		var objective: Dictionary = arena.room_state.get("objective", {})
 		return objective.get("stage", -1) == 0 and objective.get("until", 0) > arena._server_tick
-	if PartyRules.co_op(rules):
+	if PartyRules.scenario(rules) == PartyRules.SURVIVAL:
 		var task: Dictionary = arena.room_state.get("objective", {})
 		return task.get("total", -1) == 0 and task.get("until", 0) > arena._server_tick
 	return PartyRules.shop_enabled(rules)

@@ -16,6 +16,8 @@ static func hint(kind: int) -> String:
 
 static func available(rules: Dictionary, practice := false) -> Array[int]:
 	var list: Array[int] = []
+	if Rules.scenario(rules) == Rules.MISSION:
+		return list
 	if practice or (not Rules.heads(rules) and (Rules.training(rules) or Rules.co_op(rules) or Rules.charge(rules) or rules.get("devices", false))):
 		list.assign([Gear.SMOKE, Gear.FRAG])
 	return list

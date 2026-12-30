@@ -4,6 +4,7 @@ extends RefCounted
 const Rules = preload("res://logic/party_rules.gd")
 const Charge = preload("res://logic/charge_match.gd")
 const Rescue = preload("res://logic/survival_match.gd")
+const Story = preload("res://logic/mission_match.gd")
 const HZ := int(preload("res://logic/net_wire.gd").HZ)
 
 static func prompt(run, action) -> bool:
@@ -13,8 +14,27 @@ static func prompt(run, action) -> bool:
 		return false
 	if Rules.charge(state.rules):
 		return _charge(run, action, state, status)
+	if Rules.scenario(state.rules) == Rules.MISSION:
+		return _breaker(run, action, status)
 	if Rules.co_op(state.rules) and status.get("wounded", 0):
 		return _rescue(run, action, state, status)
+	return false
+
+static func _breaker(run, action, status: Dictionary) -> bool:
+	var points: Array = status.get("marks", [])
+	if status.get("stage", -1) != Story.Stage.RELAY or points.size() != 2 or status.get("frozen", 0) \
+			or run.runner.reload_ticks or run.runner.mantle.remaining or run.runner.hp <= 0:
+		return false
+	for i in 2:
+		var at: Vector3 = points[i]
+		if absf(run.runner.position.y - at.y) > .4 or run.runner.position.distance_squared_to(at) > Story.REACH ** 2:
+			continue
+		var ray := PhysicsRayQueryParameters3D.create(run.runner.eye(), at + Vector3.UP * .9, run.runner.collision_mask)
+		if not run.get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			continue
+		var hint := "Вместе  ·  держите 2 с" if not action.held or status.progress else "Ждём второй пульт"
+		action.present(&"objective", 200 + i, "Пульт %d" % (i + 1), hint, float(status.progress) / Story.SYNC)
+		return true
 	return false
 
 static func _charge(run, action, state: Dictionary, status: Dictionary) -> bool:

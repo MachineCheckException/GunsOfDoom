@@ -483,6 +483,7 @@ func _launch() -> void:
 		Rules.FLAGS: variant = preload("res://logic/flag_match.gd").new(self)
 		Rules.POINT, Rules.MOVING: variant = preload("res://logic/point_match.gd").new(self)
 		Rules.SURVIVAL: variant = preload("res://logic/survival_match.gd").new(self)
+		Rules.MISSION: variant = preload("res://logic/mission_match.gd").new(self)
 		Rules.JUGGER, Rules.HEAVY_BOTS: variant = preload("res://logic/jugger_match.gd").new(self)
 		Rules.INFECTION, Rules.INFECTED_BOTS: variant = preload("res://logic/infection_match.gd").new(self)
 		Rules.RELAY: variant = preload("res://logic/relay_match.gd").new(self)
