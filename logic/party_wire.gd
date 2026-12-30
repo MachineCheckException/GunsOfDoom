@@ -8,7 +8,7 @@ enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, R
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED, DENIED }
 const MAP_CARD := 253
 const PROOF_BYTES := 16
-const VERSION := 14
+const VERSION := 15
 const Extras = preload("res://logic/room_extras.gd")
 const EXTENSIONS := 128
 const MAX_REQUESTS := 12
@@ -336,5 +336,25 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 			return {}
 	elif at != data.size():
 		return {}
+	var tournament := Rules.scenario(r) == Rules.TOURNAMENT and phase in [Rules.LIVE, Rules.RESULTS]
+	if tournament != result.has("bracket"):
+		return {}
+	if tournament:
+		var bracket: Dictionary = result.bracket
+		if not result.has("objective") or (phase == Rules.RESULTS) != (bracket.index == bracket.games.size()):
+			return {}
+		if phase == Rules.RESULTS and winner != bracket.games[-1].winner:
+			return {}
+		var drawn: int = bracket.gone
+		for i in int((bracket.games.size()+1)/2):
+			var game: Dictionary = bracket.games[i]
+			for seat: int in [game.first, game.second]:
+				if seat < 0:
+					continue
+				if not ((slots | bracket.gone) & (1 << seat)):
+					return {}
+				drawn |= 1 << seat
+		if slots & ~drawn or (phase == Rules.LIVE and slots & bracket.gone):
+			return {}
 	preload("res://logic/objective_wire.gd").apply(result)
 	return result

@@ -29,6 +29,7 @@ var _results: Array[Dictionary] = []
 
 var trade := preload("res://logic/weapon_trade.gd").new()
 const VariantRules = preload("res://logic/match_variant.gd")
+const Tournament = preload("res://logic/tournament_match.gd")
 var variant: VariantRules
 signal device_packet(peer: int, data: PackedByteArray)
 const MatchDevices = preload("res://logic/match_devices.gd")
@@ -475,6 +476,7 @@ func _launch() -> void:
 	if not MatchDevices.Catalog.available(rules).is_empty():
 		devices = MatchDevices.new(self)
 	match Rules.scenario(rules):
+		Rules.TOURNAMENT: variant = Tournament.new(self)
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
 		Rules.CHARGE, Rules.CHARGE_FIVE, Rules.CHARGE_ONE: variant = preload("res://logic/charge_match.gd").new(self)
 		Rules.PAYLOAD: variant = preload("res://logic/payload_match.gd").new(self)
@@ -826,6 +828,8 @@ func state() -> Dictionary:
 			"hint": hint, "start_tick": start_tick}
 	if variant and phase in [Rules.LIVE, Rules.RESULTS] and not variant.status.is_empty():
 		result.objective = variant.summary()
+		if variant is Tournament:
+			result.bracket = variant.bracket.snapshot()
 	if waiting:
 		series.add_snapshot(result)
 	return result

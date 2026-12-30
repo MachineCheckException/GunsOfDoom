@@ -51,6 +51,7 @@ const PAYLOAD := 29
 const CHARGE_ONE := 30
 const CHARGE := 31
 const CHARGE_FIVE := 32
+const TOURNAMENT := 33
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -117,7 +118,9 @@ const CARDS := {
 	CHARGE: {"title": "Заряд на A и B", "summary": "3×3 · две площадки", "arena": 0,
 		"mode": TEAMS, "size": 3, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true},
 	CHARGE_FIVE: {"title": "Заряд на заводе", "summary": "4×4 или 5×5 · смена баз", "arena": 6,
-		"mode": TEAMS, "size": 5, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true}
+		"mode": TEAMS, "size": 5, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true},
+	TOURNAMENT: {"title": "Турнир на вечер", "summary": "Long · 2–8 · финал до двух побед", "arena": 1,
+		"mode": FFA, "size": 8, "min": 2, "weapon": 1, "single": true, "minutes": 0, "limit": 0}
 }
 
 static func presets() -> Array[int]:
