@@ -6,6 +6,9 @@ const LOOK := ["НИЗКАЯ", "ОБЫЧНАЯ", "ВЫСОКАЯ", "МАКС"]
 const SPEED := [0.72, 1.0, 1.35, 1.7]
 const ZOOM_SPEED := [0.50, 0.65, 0.80, 0.90, 1.0, 1.15, 1.30, 1.50]
 const STICKS_TAB := 4
+const GYRO_TAB := 5
+const GYRO_MODE := ["Выкл.", "В прицеле", "Всегда"]
+const GYRO_SPEED := [0.25, 0.4, 0.5, 0.65, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.5, 3.0]
 const MOVE_SPEED := [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5]
 const FIRE_SPEED := [0.2, 0.3, 0.4] + MOVE_SPEED
 const FRAME_LIMIT := [30, 45, 60, 90, 120, 144, 0]
@@ -20,6 +23,7 @@ const OPACITY := [0.4, 0.55, 0.7, 0.85, 1.0]
 const CHOICES := {
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
 	"move_stick": MOVE_SPEED, "fire_stick": FIRE_SPEED, "fire_invert_x": TOGGLE, "fire_invert_y": TOGGLE,
+	"gyro_mode": GYRO_MODE, "gyro_speed": GYRO_SPEED, "gyro_invert_x": TOGGLE, "gyro_invert_y": TOGGLE,
 	"fps": FRAME_LIMIT, "quality": QUALITY, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
 	"sound": TOGGLE, "gun": LEVEL, "step": LEVEL, "effects": LEVEL,
 	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
@@ -27,6 +31,7 @@ const CHOICES := {
 const DEFAULTS := {
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
 	"move_stick": 5, "fire_stick": 4, "fire_invert_x": 0, "fire_invert_y": 0,
+	"gyro_mode": 0, "gyro_speed": 5, "gyro_invert_x": 0, "gyro_invert_y": 0,
 	"fps": 2, "quality": Quality.MEDIUM, "scale": PRESET_SCALE[Quality.MEDIUM], "palette": 0, "fullscreen": 0, "opacity": 4,
 	"sound": 1, "gun": 5, "step": 5, "effects": 5,
 	"damage": 1, "threat": 1, "stats": 0, "dot": 0
@@ -91,6 +96,18 @@ func bind(game) -> void:
 	for key: String in values:
 		if key not in ["touch", "scale"]:
 			apply(game, key)
+	load_calibration(game.touch.gyro)
+
+func load_calibration(gyro) -> void:
+	var bias: Variant = _config.get_value("arena", "gyro_bias", Vector3.ZERO)
+	if not bias is Vector3 or not gyro.set_bias(bias):
+		gyro.set_bias(Vector3.ZERO)
+
+func save_calibration(gyro) -> bool:
+	if _path.is_empty():
+		return true
+	_config.set_value("arena", "gyro_bias", gyro.bias)
+	return _config.save(_path) == OK
 
 func rows(tab: int) -> Array:
 	match tab:
@@ -99,6 +116,7 @@ func rows(tab: int) -> Array:
 		2: return ["fps", "quality", "palette", "opacity" if mobile else "fullscreen"]
 		3: return ["sound", "gun", "step", "effects"]
 		STICKS_TAB: return ["move_stick", "fire_stick", "fire_invert_x", "fire_invert_y"] if mobile else []
+		GYRO_TAB: return ["gyro_mode", "gyro_speed", "gyro_invert_x", "gyro_invert_y"] if mobile else []
 		_: return []
 
 func display(key: String) -> String:
@@ -131,6 +149,10 @@ func reset_page(game, page: int) -> bool:
 	var saved := true
 	for key: String in rows(page):
 		saved = change(game, key, _default(key)) and saved
+	if page == GYRO_TAB and mobile:
+		game.touch.gyro.cancel_calibration()
+		game.touch.gyro.set_bias(Vector3.ZERO)
+		saved = save_calibration(game.touch.gyro) and saved
 	return saved
 
 func apply(game, key: String) -> void:
@@ -144,6 +166,12 @@ func apply(game, key: String) -> void:
 		"fire_stick": game.touch.fire_sensitivity = FIRE_SPEED[value]
 		"fire_invert_x": game.touch.fire_direction.x = -1.0 if enabled else 1.0
 		"fire_invert_y": game.touch.fire_direction.y = -1.0 if enabled else 1.0
+		"gyro_mode":
+			game.touch.gyro.mode = value
+			game.touch.gyro.reset_motion()
+		"gyro_speed": game.touch.gyro.sensitivity = GYRO_SPEED[value]
+		"gyro_invert_x": game.touch.gyro.direction.x = -1.0 if enabled else 1.0
+		"gyro_invert_y": game.touch.gyro.direction.y = -1.0 if enabled else 1.0
 		"mouse": game.sensitivity = _base_sensitivity * SPEED[value]
 		"ads": game.ads_sensitivity = ZOOM_SPEED[value]
 		"invert": game.invert_y = enabled

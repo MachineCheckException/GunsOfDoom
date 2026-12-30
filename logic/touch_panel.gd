@@ -4,6 +4,7 @@ const Session = preload("res://logic/first_person.gd")
 const Run = preload("res://logic/dust_run.gd")
 const Command = preload("res://logic/controls.gd")
 const TouchLayout = preload("res://logic/touch_layout.gd")
+const Gyro = preload("res://logic/gyro_aim.gd")
 const Mode = Session.Mode
 const STICK_RANGE := 28.0
 const FIRE_RANGE := 26.0
@@ -20,6 +21,8 @@ const TAP_MSEC := 320
 var move_sensitivity := 1.0
 var fire_sensitivity := 0.6
 var fire_direction := Vector2.ONE
+var gyro := Gyro.new()
+var _display: Object
 var stick_home := Vector2.ZERO
 var fire := Vector2.ZERO
 var jump := Vector2.ZERO
@@ -66,7 +69,33 @@ func _ready() -> void:
 		_aim_index = saved
 	if dust:
 		touch_layout.read(get_tree().get_meta("dust_hud", _settings.get_value("hud", "v1", {})))
+		_detect_gyro()
 	resized.connect(layout_controls)
+
+func _detect_gyro() -> void:
+	# A stationary sensor can legitimately read zero. Ask Android about the
+	# hardware once instead of guessing its presence from the latest sample.
+	if not OS.has_feature("android") or not ProjectSettings.get_setting("input_devices/sensors/enable_gyroscope", false) \
+			or not Engine.has_singleton("AndroidRuntime"):
+		return
+	var activity = Engine.get_singleton("AndroidRuntime").getActivity()
+	if activity and activity.getPackageManager().hasSystemFeature("android.hardware.sensor.gyroscope"):
+		gyro.available = true
+		_display = activity.getWindowManager().getDefaultDisplay()
+
+func _gyro_rotation() -> int:
+	# Android Surface.ROTATION_* values are quarter turns, not degrees.
+	return _display.getRotation() if _display else 0
+
+func gyro_look(aiming: bool) -> Vector2:
+	if not gyro.available or gyro.mode == Gyro.OFF:
+		return Vector2.ZERO
+	var playing := game.mode == Mode.PLAY and dust != null and dust.runner.hp > 0
+	var scoped := playing and aiming and dust.runner.can_aim()
+	return gyro.turn(Input.get_gyroscope(), _gyro_rotation(), Time.get_ticks_usec(), scoped, playing)
+
+func measure_gyro(delta: float) -> bool:
+	return gyro.measure(Input.get_gyroscope(), _gyro_rotation(), delta)
 
 func _use_settings() -> bool:
 	return not game.automated and DisplayServer.get_name() != "headless"
@@ -142,6 +171,7 @@ func end_layout_edit(save: bool) -> bool:
 	return true
 
 func release_all() -> void:
+	gyro.cancel_calibration()
 	_last.clear()
 	_stick_id = -1
 	_fire_id = -1

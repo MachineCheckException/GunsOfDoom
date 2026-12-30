@@ -2,6 +2,7 @@ extends SceneTree
 ## Exercise settings through real arena events and a disposable config.
 const Run = preload("res://logic/dust_run.gd")
 const Options = preload("res://logic/arena_options.gd")
+const Gyro = preload("res://logic/gyro_aim.gd")
 const SettingsPanel = preload("res://logic/settings_panel.gd")
 var run: Run
 var menu: SettingsPanel
@@ -228,8 +229,88 @@ func _sticks() -> void:
 	prefs.change(run, "touch", look)
 	prefs.change(run, "ads", ads)
 	_key(KEY_TAB)
-	_check(menu.page == 0, "mobile cycles five tabs")
+	_check(menu.page == Options.GYRO_TAB, "gyro follows sticks")
+	await _gyro()
+	_key(KEY_TAB)
+	_check(menu.page == 0, "mobile cycles six tabs")
 	_key(KEY_4)
+
+func _gyro() -> void:
+	var gyro: Gyro = run.touch.gyro
+	var prefs := run.options
+	_check(not gyro.available and gyro.mode == Gyro.OFF, "no synthetic sensor by default")
+	_choose(menu.GYRO_MODE + Gyro.ALWAYS)
+	_key(KEY_K)
+	_key(KEY_RIGHT)
+	_check(gyro.mode == Gyro.OFF and not menu.is_processing(), "missing sensor accepted input")
+	await _capture("gyro-unavailable")
+	gyro.available = true
+	var ids := range(menu._tabs.size()) + [menu.EDIT, menu.RESET, menu.DONE, menu.CALIBRATE,
+			menu.GYRO_MODE, menu.GYRO_MODE + 1, menu.GYRO_MODE + 2, menu.ROW + 1,
+			menu.STICK_DOWN + 1, menu.STICK_UP + 1, menu.ROW + 2, menu.ROW + 3]
+	var boxes: Array[Rect2] = []
+	for id: int in ids:
+		var box := menu.rect(id)
+		_check(Rect2(Vector2.ZERO, menu.PANEL).encloses(box) and box.size.x >= 32 and box.size.y >= 32, "gyro control size")
+		_check(menu._target(box.get_center()) == id and menu._target(box.end - Vector2.ONE) == id, "gyro hit test")
+		for previous in boxes:
+			_check(not previous.intersects(box), "overlapping gyro targets")
+		boxes.append(box)
+	_choose(menu.GYRO_MODE + Gyro.SCOPED)
+	_check(gyro.mode == Gyro.SCOPED and gyro.sensitivity == 1.0, "scoped mode and default sensitivity")
+	_key(KEY_RIGHT)
+	_check(gyro.mode == Gyro.ALWAYS, "gyro keyboard mode")
+	_choose(menu.GYRO_MODE + Gyro.SCOPED)
+	var track := menu.rect(menu.ROW + 1)
+	var low := menu._origin() + Vector2(track.position.x + menu.STICK_INSET, track.get_center().y)
+	var high := low + Vector2(track.size.x - menu.STICK_INSET * 2, 0)
+	_point(low, true)
+	_drag(high)
+	_point(high, false, true)
+	_check(gyro.sensitivity == 1.0, "canceled gyro drag")
+	for i in Options.GYRO_SPEED.size():
+		_tap(low.lerp(high, float(i) / (Options.GYRO_SPEED.size() - 1)))
+		_check(is_equal_approx(gyro.sensitivity, Options.GYRO_SPEED[i]), "gyro speed step")
+	_choose(menu.STICK_UP + 1)
+	_check(gyro.sensitivity == 3.0, "gyro max wrap")
+	_choose(menu.STICK_DOWN + 1)
+	_check(gyro.sensitivity == 2.5, "gyro decrement")
+	_choose(menu.ROW + 2)
+	_choose(menu.ROW + 3)
+	_check(gyro.direction == -Vector2.ONE and run.touch.fire_direction == Vector2.ONE, "inversion leaked to fire")
+	_choose(menu.ROW + 2)
+	await _capture("gyro")
+	var original := Input.get_gyroscope()
+	var bias := Vector3(0.022, -0.035, 0.008)
+	Input.set_gyroscope(bias)
+	_choose(menu.CALIBRATE)
+	for i in 35:
+		menu._process(0.02)
+	_check(menu.is_processing() and gyro.progress() > 0.5 and gyro.bias.is_zero_approx(), "calibration progress")
+	await _capture("gyro-sampling")
+	for i in 40:
+		menu._process(0.02)
+	_check(gyro.bias.is_equal_approx(bias) and not menu.is_processing(), "calibration applies offset")
+	await _capture("gyro-ready")
+	_key(KEY_K)
+	Input.set_gyroscope(Vector3.ONE)
+	for i in 18:
+		menu._process(0.02)
+	_check(gyro.calibration == Gyro.Calibration.MOVED and gyro.bias.is_equal_approx(bias), "shaking changed bias")
+	_key(KEY_K)
+	_key(KEY_K)
+	_check(gyro.calibration == Gyro.Calibration.IDLE and not menu.is_processing(), "keyboard cancel")
+	_choose(menu.CALIBRATE)
+	_choose(Options.STICKS_TAB)
+	_check(not menu.is_processing() and gyro.calibration == Gyro.Calibration.IDLE, "hidden page kept measuring")
+	_key(KEY_6)
+	_choose(menu.RESET)
+	_check(gyro.mode == Gyro.SCOPED and gyro.bias == bias, "gyro reset needs confirmation")
+	_choose(menu.RESET)
+	_check(gyro.mode == Gyro.OFF and gyro.sensitivity == 1 and gyro.direction == Vector2.ONE and gyro.bias.is_zero_approx(), "reset gyro only")
+	_check(prefs.values.fire_stick == 4 and run.touch.fire_direction == Vector2.ONE, "reset touched fire settings")
+	gyro.available = false
+	Input.set_gyroscope(original)
 
 func _persistence() -> void:
 	var file := "user://arena-settings-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -242,10 +323,19 @@ func _persistence() -> void:
 	_check(copy.values.restore == 0 and copy.values.gun == 2, "fresh instance restores settings")
 	_check(copy.values.move_stick == 5 and copy.values.fire_stick == 4, "legacy file gets stick defaults")
 	_check(copy.values.fire_invert_x == 0 and copy.values.fire_invert_y == 0, "legacy camera direction")
+	_check(copy.values.gyro_mode == Gyro.OFF and copy.values.gyro_speed == 5, "legacy saves start gyro off")
+	var gyro := Gyro.new()
+	gyro.set_bias(Vector3(0.02, -0.03, 0.001))
+	_check(copy.change(run, "gyro_speed", 8) and copy.change(run, "gyro_mode", Gyro.SCOPED)
+			and copy.change(run, "gyro_invert_y", 1) and copy.save_calibration(gyro), "save gyro settings")
 	_check(copy.change(run, "fire_invert_x", 1) and copy.change(run, "fire_invert_y", 1), "save fire direction")
 	_check(copy.change(run, "move_stick", 1) and copy.change(run, "fire_stick", 13), "save both sticks")
 	_check(not copy.change(run, "move_stick", 11) and not copy.change(run, "fire_stick", -1), "reject invalid stick changes")
 	prefs.read(file, run.mobile)
+	var restored := Gyro.new()
+	prefs.load_calibration(restored)
+	_check(restored.bias.is_equal_approx(gyro.bias) and prefs.values.gyro_mode == Gyro.SCOPED and
+			prefs.values.gyro_speed == 8 and prefs.values.gyro_invert_y == 1, "restore gyro and bias")
 	_check(prefs.values.move_stick == 1 and prefs.values.fire_stick == 13 and prefs.values.gun == 2 and prefs.values.restore == 0, "stick persistence preserves other choices")
 	_check(prefs.values.fire_invert_x == 1 and prefs.values.fire_invert_y == 1, "both axes persist")
 	prefs.apply(run, "move_stick")
@@ -260,8 +350,13 @@ func _persistence() -> void:
 	cfg.set_value("arena", "move_stick", 11)
 	cfg.set_value("arena", "fire_stick", "4")
 	cfg.set_value("arena", "fire_invert_x", 2)
+	cfg.set_value("arena", "gyro_mode", 3)
+	cfg.set_value("arena", "gyro_bias", Vector3.ONE)
 	_check(cfg.save(file) == OK, "write test settings")
 	copy.read(file, run.mobile)
+	copy.load_calibration(restored)
+	_check(restored.bias.is_zero_approx() and copy.values.gyro_mode == Gyro.OFF and copy.values.gyro_speed == 8,
+			"bad gyro data reset independently")
 	_check(copy.values.gun == 5 and copy.values.step == 5 and copy.values.ads == 4 and copy.values.restore == 0, "bad choices reset independently")
 	_check(not copy.values.has("weapon"), "no local authority over gear")
 	_check(copy.values.move_stick == 5 and copy.values.fire_stick == 4, "malformed stick data resets independently")

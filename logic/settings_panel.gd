@@ -4,14 +4,17 @@ extends "res://logic/arena_canvas.gd"
 signal closed
 signal edit_hud
 const Options = preload("res://logic/arena_options.gd")
+const Gyro = preload("res://logic/gyro_aim.gd")
 const TABS := ["Управление", "Интерфейс", "Графика", "Звук"]
-const MOBILE_TABS := TABS + ["Стики"]
+const MOBILE_TABS := TABS + ["Стики", "Гироскоп"]
+const MOBILE_EDGES := [11, 94, 172, 240, 294, 358, 439]
 const LABELS := {
 	"restore": "Вернуть прицел после перезарядки",
 	"touch": "Чувствительность касаний", "mouse": "Чувствительность мыши",
 	"ads": "Чувствительность в прицеле", "invert": "Инверсия по вертикали",
 	"move_stick": "Стик движения", "fire_stick": "Стик огня",
 	"fire_invert_x": "По горизонтали", "fire_invert_y": "По вертикали",
+	"gyro_invert_x": "По горизонтали", "gyro_invert_y": "По вертикали",
 	"damage": "Показывать урон и место попадания", "threat": "Направление входящего урона",
 	"dot": "Цвет прицела", "stats": "Частота кадров и сеть",
 	"fps": "Лимит FPS", "quality": "Качество 3D",
@@ -21,16 +24,18 @@ const LABELS := {
 }
 const NONE := -1
 const POINTER := -2
-const SCALE_DOWN := 5
-const SCALE_UP := 6
-const SLIDER := 7
+const SCALE_DOWN := 6
+const SCALE_UP := 7
+const SLIDER := 8
 const QUALITY_ROW := 1
-const DONE := 8
-const RESET := 9
-const EDIT := 10
+const DONE := 9
+const RESET := 10
+const EDIT := 11
 const ROW := 12
 const STICK_DOWN := ROW + 4
 const STICK_UP := STICK_DOWN + 2
+const GYRO_MODE := STICK_UP + 2
+const CALIBRATE := GYRO_MODE + 3
 const STICK_INSET := 10.0
 const PANEL := Vector2(448, 250)
 var page := 0
@@ -50,7 +55,8 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_cancel_touch)
-	visibility_changed.connect(_cancel_touch)
+	visibility_changed.connect(_visibility)
+	set_process(false)
 
 func begin(game) -> void:
 	_game = game
@@ -67,10 +73,39 @@ func _cancel_touch() -> void:
 	_pressed = NONE
 	queue_redraw()
 
+func _visibility() -> void:
+	_cancel_touch()
+	if not visible and _game:
+		_stop_calibration()
+
+func _stop_calibration() -> void:
+	set_process(false)
+	_game.touch.gyro.cancel_calibration()
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree() or page != Options.GYRO_TAB:
+		_stop_calibration()
+		return
+	if _game.touch.measure_gyro(delta):
+		_save_failed = not _prefs.save_calibration(_game.touch.gyro)
+	if _game.touch.gyro.calibration != Gyro.Calibration.SAMPLING:
+		set_process(false)
+	queue_redraw()
+
 func _origin() -> Vector2:
 	return ((size - PANEL) * 0.5).round()
 
 func rect(action: int) -> Rect2:
+	if page == Options.GYRO_TAB and action >= ROW:
+		if action >= GYRO_MODE and action < CALIBRATE:
+			return Rect2(145 + (action - GYRO_MODE) * 98, 69, 96, 32)
+		match action:
+			ROW + 1: return Rect2(181, 104, 220, 32)
+			STICK_DOWN + 1: return Rect2(145, 104, 32, 32)
+			STICK_UP + 1: return Rect2(405, 104, 32, 32)
+			ROW + 2, ROW + 3: return Rect2(145 + (action - ROW - 2) * 148, 139, 144, 32)
+			CALIBRATE: return Rect2(11, 174, 128, 32)
+		return Rect2()
 	if page == Options.STICKS_TAB and action >= ROW:
 		if action == ROW + 2 or action == ROW + 3:
 			return Rect2(145 + (action - ROW - 2) * 148, 173, 144, 32)
@@ -93,8 +128,7 @@ func rect(action: int) -> Rect2:
 		return Rect2(11, 210, 183, 32)
 	if action >= 0 and action < _tabs.size():
 		if _tabs.size() == MOBILE_TABS.size():
-			var step := 428.0 / _tabs.size()
-			return Rect2(11 + roundf(action * step), 33, roundf((action + 1) * step) - roundf(action * step) - 2, 32)
+			return Rect2(MOBILE_EDGES[action], 33, MOBILE_EDGES[action + 1] - MOBILE_EDGES[action] - 2, 32)
 		return Rect2(11 + action * 107, 34, 105, 30)
 	if action < ROW or action >= STICK_DOWN:
 		return Rect2()
@@ -107,6 +141,15 @@ func _target(pos: Vector2) -> int:
 	for tab in _tabs.size():
 		if rect(tab).has_point(pos):
 			return tab
+	if page == Options.GYRO_TAB:
+		if _game.touch.gyro.available:
+			for action in range(ROW + 1, CALIBRATE + 1):
+				if rect(action).has_point(pos):
+					return action
+		for action: int in [DONE, RESET, EDIT]:
+			if rect(action).has_point(pos) and (action != RESET or _game.touch.gyro.available):
+				return action
+		return NONE
 	for row in _prefs.rows(page).size():
 		if page == Options.STICKS_TAB and row < 2:
 			for part: int in [STICK_DOWN, STICK_UP]:
@@ -125,12 +168,14 @@ func _target(pos: Vector2) -> int:
 	return NONE
 
 func _adjust(row: int, step: int) -> void:
+	if page == Options.GYRO_TAB and not _game.touch.gyro.available:
+		return
 	_focus = row
 	_confirm = false
 	var key := _key(row)
 	var count: int = Options.CHOICES[key].size()
 	var next: int = _prefs.values[key] + step
-	var bounded := key == "quality" or _slider(ROW + row)
+	var bounded := key in ["quality", "gyro_mode"] or _slider(ROW + row)
 	var index := clampi(next, 0, count - 1) if bounded else wrapi(next, 0, count)
 	if index == _prefs.values[key]:
 		return
@@ -138,7 +183,8 @@ func _adjust(row: int, step: int) -> void:
 	queue_redraw()
 
 func _slider(id: int) -> bool:
-	return id == SLIDER or (page == Options.STICKS_TAB and id in [ROW, ROW + 1])
+	return id == SLIDER or (page == Options.STICKS_TAB and id in [ROW, ROW + 1]) \
+			or (page == Options.GYRO_TAB and id == ROW + 1)
 
 func _slider_at(id: int, x: float) -> float:
 	var track := rect(id)
@@ -164,8 +210,21 @@ func _activate(id: int, x := 400.0) -> void:
 	if id != RESET:
 		_confirm = false
 	if id < _tabs.size():
+		if page == Options.GYRO_TAB and id != page:
+			_stop_calibration()
 		page = id
 		_focus = 0
+	elif page == Options.GYRO_TAB and not _game.touch.gyro.available and id not in [EDIT, DONE]:
+		return
+	elif page == Options.GYRO_TAB and id == CALIBRATE:
+		if is_processing():
+			_stop_calibration()
+		else:
+			_game.touch.gyro.begin_calibration()
+			set_process(true)
+	elif page == Options.GYRO_TAB and id >= GYRO_MODE and id < CALIBRATE:
+		_focus = 0
+		_save_failed = not _prefs.change(_game, "gyro_mode", id - GYRO_MODE)
 	elif _slider(id):
 		_focus = QUALITY_ROW if id == SLIDER else id - ROW
 		_save_failed = not _prefs.change(_game, _key(_focus), roundi(_slider_at(id, x)))
@@ -181,6 +240,8 @@ func _activate(id: int, x := 400.0) -> void:
 		edit_hud.emit()
 	elif id == RESET:
 		if _confirm:
+			if page == Options.GYRO_TAB:
+				_stop_calibration()
 			_save_failed = not _prefs.reset_page(_game, page)
 		_confirm = not _confirm
 	elif id >= ROW:
@@ -237,7 +298,7 @@ func handle(event: InputEvent) -> void:
 		match key:
 			KEY_ESCAPE, KEY_F1: closed.emit()
 			KEY_TAB: _activate(wrapi(page + (-1 if event.shift_pressed else 1), 0, _tabs.size()))
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 				if key - KEY_1 < _tabs.size():
 					_activate(key - KEY_1)
 			KEY_UP, KEY_W: _focus = wrapi(_focus - 1, 0, _prefs.rows(page).size())
@@ -247,13 +308,16 @@ func handle(event: InputEvent) -> void:
 			KEY_MINUS, KEY_KP_SUBTRACT:
 				if _key(_focus) == "quality":
 					_scale_step(-1)
-				elif page == Options.STICKS_TAB:
+				elif page in [Options.STICKS_TAB, Options.GYRO_TAB]:
 					_adjust(_focus, -1)
 			KEY_PLUS, KEY_EQUAL, KEY_KP_ADD:
 				if _key(_focus) == "quality":
 					_scale_step(1)
-				elif page == Options.STICKS_TAB:
+				elif page in [Options.STICKS_TAB, Options.GYRO_TAB]:
 					_adjust(_focus, 1)
+			KEY_K:
+				if page == Options.GYRO_TAB:
+					_activate(CALIBRATE)
 			KEY_H: _activate(EDIT)
 			KEY_R: _activate(RESET)
 		queue_redraw()
@@ -282,6 +346,10 @@ func _stick_slider(index: int) -> void:
 	caption(430, y - 25, "%d%%" % percent, 15, ORANGE, RIGHT, true)
 	_step_button(STICK_DOWN + index, false, value > 0, 0)
 	_step_button(STICK_UP + index, true, value < last, 0)
+	_rail(track, value, last, moving)
+
+func _rail(track: Rect2, value: int, last: int, moving: bool) -> void:
+	var y := track.get_center().y
 	var start := Vector2(track.position.x + STICK_INSET, y)
 	var step := Vector2((track.size.x - STICK_INSET * 2.0) / last, 0)
 	var thumb := start + step * value
@@ -293,15 +361,55 @@ func _stick_slider(index: int) -> void:
 	draw_circle(thumb, 8, COAL, true, -1, true)
 	draw_circle(thumb, 6.5, CHALK if moving else ORANGE, true, -1, true)
 
-func _fire_inversion(index: int) -> void:
+func _axis_toggle(index: int) -> void:
 	var key := _key(index)
 	var box := rect(ROW + index)
 	var y := box.get_center().y
 	if index == 2:
-		caption(18, y, "Инверсия стика огня", 13, CHALK, LEFT, true)
+		caption(18, y, "Инверсия" if page == Options.GYRO_TAB else "Инверсия стика огня", 13, CHALK, LEFT, true)
 	draw_rect(box, PRESSED if _pressed == ROW + index else PLATE)
 	caption(box.position.x + 8, y, LABELS[key], 12, CHALK)
 	toggle_switch(Vector2(box.end.x - 22, y), bool(_prefs.values[key]))
+
+func _gyro_page() -> void:
+	var gyro: Gyro = _game.touch.gyro
+	if not gyro.available:
+		caption(224, 110, "Гироскоп недоступен", 18, CHALK, MID, true)
+		caption(224, 137, "На устройстве не обнаружен датчик вращения", 13, LIGHT, MID)
+		caption(224, 159, "Для прицеливания используйте касание или стик огня", 12, LIGHT, MID)
+		return
+	caption(18, 85, "Режим", 13, CHALK, LEFT, true)
+	for i in Options.GYRO_MODE.size():
+		panel_button(rect(GYRO_MODE + i), Options.GYRO_MODE[i], gyro.mode == i, _pressed == GYRO_MODE + i, 13)
+	var moving := _pressed == ROW + 1
+	var value: int = roundi(_thumb) if moving else _prefs.values.gyro_speed
+	var last := Options.GYRO_SPEED.size() - 1
+	caption(18, 113, "Чувствительность", 12, CHALK, LEFT, true)
+	caption(18, 127, "%d%%" % roundi(Options.GYRO_SPEED[value] * 100), 12, ORANGE, LEFT, true)
+	_step_button(STICK_DOWN + 1, false, value > 0, 0)
+	_step_button(STICK_UP + 1, true, value < last, 0)
+	_rail(rect(ROW + 1), value, last, moving)
+	_axis_toggle(2)
+	_axis_toggle(3)
+	var measuring := gyro.calibration == Gyro.Calibration.SAMPLING
+	panel_button(rect(CALIBRATE), "Отменить" if measuring else "Калибровать", false, _pressed == CALIBRATE, 13)
+	var hint := "Положите телефон на ровную поверхность"
+	var color := LIGHT
+	match gyro.calibration:
+		Gyro.Calibration.SAMPLING:
+			hint = "Не двигайте телефон   %d%%" % roundi(gyro.progress() * 100)
+			draw_rect(Rect2(153, 202, 278, 2), PLATE)
+			draw_rect(Rect2(153, 202, 278 * gyro.progress(), 2), ORANGE)
+		Gyro.Calibration.DONE:
+			hint = "Калибровка завершена"
+			color = BLUE
+		Gyro.Calibration.MOVED:
+			hint = "Телефон двигался. Попробуйте ещё раз"
+			color = DANGER
+		Gyro.Calibration.INTERRUPTED:
+			hint = "Замер прерван. Повторите калибровку"
+			color = DANGER
+	caption(153, 190, hint, 12, color)
 
 func _quality_slider(box: Rect2) -> void:
 	var moving := _pressed == SLIDER
@@ -374,13 +482,17 @@ func _draw() -> void:
 		caption(box.get_center().x, box.get_center().y - 0.5, _tabs[tab], 13, ink, MID, true)
 		if selected:
 			draw_rect(Rect2(box.position.x, box.end.y - 2, box.size.x, 2), ORANGE)
-	for row in _prefs.rows(page).size():
-		if page != Options.STICKS_TAB:
-			_choice(row)
-		elif row < 2:
-			_stick_slider(row)
-		else:
-			_fire_inversion(row)
+	if page == Options.GYRO_TAB:
+		_gyro_page()
+	else:
+		for row in _prefs.rows(page).size():
+			if page != Options.STICKS_TAB:
+				_choice(row)
+			elif row < 2:
+				_stick_slider(row)
+			else:
+				_axis_toggle(row)
 	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 13)
-	panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)
+	if page != Options.GYRO_TAB or _game.touch.gyro.available:
+		panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)
 	panel_button(rect(DONE), "Готово", true, _pressed == DONE)

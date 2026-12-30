@@ -422,6 +422,8 @@ func take_command() -> Command:
 	if invert_y:
 		cmd.look.y = -cmd.look.y
 	cmd.look *= lerpf(1.0, ads_sensitivity, runner.aim_blend) / runner.magnification()
+	if mobile:
+		cmd.look += touch.gyro_look(cmd.aim) / runner.magnification()
 	return cmd
 
 func _focus_lost() -> void:
