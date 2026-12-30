@@ -98,7 +98,7 @@ func _run() -> void:
 	b.arena.shot.connect(func(slot: int, _at: Vector3, _end: Vector3, weapon: int):
 		if slot == a.local_slot:
 			heard.append(weapon))
-	for gun in [Guns.FANG]:
+	for gun in [Guns.FANG, Guns.WHISPER]:
 		await _exercise(gun)
 	room.scores[0] = room.rules.limit
 	await _wait()

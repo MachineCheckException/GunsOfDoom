@@ -180,12 +180,29 @@ func _fang() -> void:
 	check(Guns.damage(Guns.FANG, 30) * 3 >= 100 and Guns.cooldown_ticks(Guns.FANG) * 2 < 4 * Guns.PULSE_COOLDOWN, "perfect taps win torso duel")
 	check(Guns.cooldown_ticks(Guns.FANG) * 3 > 4 * Guns.PULSE_COOLDOWN, "one miss loses torso duel")
 
+func _whisper() -> void:
+	arm(Guns.WHISPER)
+	check(Guns.price(Guns.WHISPER) == 250 and f.body.ammo() == 24, "WHISPER receipt")
+	for zone in 3:
+		var close := Guns.damage(Guns.WHISPER, 18.0, zone)
+		check(close == [18, 36, 12][zone] and close == Guns.damage(Guns.WHISPER, 2.0, zone), "flat until 18m")
+		check(Guns.damage(Guns.WHISPER, 25.0, zone) < 0.75 * close, "decline after 18m")
+		check(Guns.damage(Guns.WHISPER, 32.0, zone) < 0.45 * close and Guns.damage(Guns.WHISPER, 44.0, zone) == 0, "falloff")
+	for tick in 139:
+		step(true)
+		check(shots.size() == 1 + tick / 6, "WHISPER sustained fire " + str(tick))
+	check(f.body.ammo() == 0, "24 rounds")
+	for tick in 124:
+		step(false, tick == 9)
+	check(f.body.ammo() == 24 and not f.body.reload_ticks, "WHISPER refill")
+
 func _run() -> void:
 	f = room._create_fighter(1)
 	_judge()
 	_trident()
 	_double()
 	_fang()
+	_whisper()
 	if not failed:
 		print("PASS: weapon trigger state, release, loss, cooldown, damage bands and slot ownership")
 	quit(int(failed))
