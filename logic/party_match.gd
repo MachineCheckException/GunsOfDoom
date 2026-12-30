@@ -323,6 +323,8 @@ func depart(peer: int) -> void:
 
 func _depart_live(peer: int, member: Dictionary) -> void:
 	var f := fighters[peer]
+	if variant:
+		variant.leave(f, member)
 	if race.needed:
 		race.leave(f.slot, tick)
 	if not _has_opponents():
@@ -425,6 +427,7 @@ func _launch() -> void:
 	phase = Rules.LIVE
 	match Rules.scenario(rules):
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
+		Rules.HUNT: variant = preload("res://logic/hunt_match.gd").new(self)
 	if variant:
 		variant.begin()
 	for peer in members:
@@ -521,6 +524,8 @@ func _leader() -> int:
 	var leader := -1
 	for f: Fighter in fighters.values():
 		var value: int = race.points.get(f.slot, 0) if race.needed else f.kills
+		if variant and variant.custom_score and variant.status.has("points"):
+			value = variant.status.points.get(f.slot, 0)
 		if Rules.chamber(rules):
 			if f.eliminated:
 				continue

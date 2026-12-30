@@ -125,10 +125,50 @@ func _mirror() -> void:
 	data[57] = 255
 	check(sync.unpack(data).is_empty(), "oversized marker list")
 
+func _hunt() -> void:
+	begin(Rules.preset(Rules.HUNT), 4)
+	var a := room.fighters[1]
+	var b := room.fighters[2]
+	var c := room.fighters[3]
+	var d := room.fighters[4]
+	var s := room.variant.status
+	room._die(c, a)
+	check(s.star == a.slot and s.points[a.slot] == 1, "single leader")
+	room.tick = room.start_tick + 699
+	room.variant.before()
+	check(s.marks.is_empty(), "no early ping")
+	room.tick += 1
+	room.variant.before()
+	var original := a.body.position
+	a.body.position += Vector3.RIGHT
+	var net := Packet.state(Packet.packets(room.state())[0], 1)
+	check(net.objective.marks == [original] and net.players[0].objective == 1, "historical marker and points")
+	room.tick += 210
+	room.variant.before()
+	check(s.marks.is_empty(), "leader marker expires")
+	room._die(d, b)
+	check(s.star == -1, "tie clears bounty")
+	room._spawn(c)
+	room._die(a, c)
+	check(s.points[c.slot] == 1, "tied leader gives one")
+	room._spawn(d)
+	room._die(d, b)
+	room._die(b, c)
+	check(s.points[c.slot] == 3 and c.kills == 2 and room._leader() == c.slot, "bounty distinct from kills")
+	room.depart(3)
+	check(s.star == b.slot and not s.points.has(c.slot), "leaver unranked")
+	room._spawn(b)
+	room._spawn(a)
+	s.points[b.slot] = room.rules.limit - 1
+	room._die(a, b)
+	room.step(DT)
+	check(room.phase == Rules.RESULTS and room.state().winner == b.slot, "score limit")
+
 func _run() -> void:
 	_heads()
 	_friends()
 	_mirror()
+	_hunt()
 	if not failed:
 		print("PASS short modes checks=", checks)
 	quit(int(failed))

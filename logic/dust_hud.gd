@@ -179,6 +179,11 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 			if session.race_step:
 				place_in_match = session.race_position
 				left = session.race_points
+			elif not session.arena.room_state.get("objective", {}).get("points", {}).is_empty():
+				var points: Dictionary = session.arena.room_state.objective.points
+				left = points.get(session.local_slot, 0)
+				for value: int in points.values():
+					place_in_match += int(value > left)
 			else:
 				for member: Dictionary in session.peers:
 					place_in_match += int(member.kills > left)

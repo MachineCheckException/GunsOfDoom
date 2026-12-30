@@ -82,7 +82,7 @@ func _overlay_changed() -> void:
 	queue_redraw()
 
 static func _points(p: Dictionary) -> int:
-	return p.get("progress", p.kills)
+	return p.get("progress", p.get("objective", p.kills))
 
 static func _before(a: Dictionary, b: Dictionary) -> bool:
 	if _points(a) != _points(b):
@@ -112,6 +112,7 @@ func update_state(state: Dictionary) -> void:
 		for key in ["phase", "round_id", "you", "host", "rules", "players", "seconds",
 					"red", "yellow", "winner", "reason", "can_start", "hint"]:
 			view[key] = state[key]
+		view.objective = state.get("objective", {})
 		if state.phase == Rules.RESULTS:
 			view.series = state.get("series", {})
 			view.poll = state.get("poll", {})
@@ -310,6 +311,9 @@ func _title() -> String:
 	return "Победитель   " + winner.name if not winner.is_empty() else "Итоги матча"
 
 func _reason() -> String:
+	var why: String = _state.get("objective", {}).get("reason", "")
+	if not why.is_empty():
+		return why
 	match _state.reason:
 		Rules.TIME: return "Время вышло"
 		Rules.LIMIT:
@@ -377,7 +381,9 @@ func _table(side: int, x: float, width: float) -> void:
 	else:
 		draw_rect(Rect2(x, 36, width, 24), PLATE)
 		caption(x + 23, 48, "Игрок", 12, LIGHT, LEFT, true)
-		if Rules.race_step(_state.rules):
+		if not _state.objective.get("points", {}).is_empty():
+			caption(x + names, 48, "Очки", 11, LIGHT, RIGHT)
+		elif Rules.race_step(_state.rules):
 			caption(x + names, 48, "Прогресс", 11, LIGHT, RIGHT)
 	for i in STATS.size():
 		caption(x + cols[i], 48, TERMS[i] if _teams else FULL_TERMS[i], 11, LIGHT, MID, true)
@@ -391,7 +397,10 @@ func _table(side: int, x: float, width: float) -> void:
 			draw_rect(Rect2(x, y - _row_height * 0.5, width, _row_height), Color(BLUE, 0.15) if me else Color(1, 1, 1, 0.034))
 		caption(x + 16, y, str(_place(n)), 11, ink if me else LIGHT, RIGHT)
 		var end := x + names
-		if row.has("progress"):
+		if row.has("objective") and not _teams:
+			caption(end, y, str(row.objective), 12, ORANGE, RIGHT, true)
+			end -= 38
+		elif row.has("progress"):
 			caption(end, y, "%d/%d" % [row.progress, _state.rules.limit], 12, ORANGE, RIGHT, true)
 			end -= 48
 		if left or row.get("away", false):
