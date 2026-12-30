@@ -6,8 +6,10 @@ const Net = preload("res://logic/net_wire.gd")
 const Gear = preload("res://logic/ordnance.gd")
 enum { BUY = 1, USE, SLOT, EVENT, SYNC, BLIND, RECLAIM }
 enum { CURRENT, PURCHASED, CONSUMED, DECLINED, HEALING, INTERRUPTED, RECOVERED }
+const Frame = preload("res://logic/net_frame.gd")
 const ROW := 31
 const LIMIT := Gear.CAP + 2 * Net.TEAM_SLOTS
+const SYNC_MAX_BYTES := 5 + 3 + LIMIT * ROW
 const PROJECTILES := [Gear.BOLT, Gear.HAMMER, Gear.FRAG, Gear.SMOKE, Gear.FLASH, Gear.KNIFE, Gear.FIRE]
 
 static func request(op: int, life: int, serial: int, kind: int) -> PackedByteArray:
@@ -72,6 +74,36 @@ static func pack(records: Array, whole := true) -> PackedByteArray:
 			data.encode_float(p + 19 + 4 * axis, r.vel[axis])
 		p += ROW
 	return data
+
+# A small sync remains a single reliable DEVICE. Larger snapshots use
+# the frame assembler, isolated from room and movement state. The tick
+# tags the whole envelope, including the nested packet type.
+static func sync_packets(records: Array, tick: int) -> Array[PackedByteArray]:
+	var data := pack(records)
+	if data.is_empty():
+		return []
+	if data.size() <= Net.PACKET_LIMIT:
+		return [data]
+	var envelope := Net.packet(Net.Kind.DEVICE, 5)
+	envelope.encode_u32(1, tick)
+	envelope.append_array(data)
+	return Frame.packets(envelope, Net.Kind.DEVICE_PART)
+
+var _assembly := Frame.Assembly.new()
+var _last_sync := -1
+
+func receive(data: PackedByteArray) -> Dictionary:
+	if data.is_empty() or data.size() > Net.PACKET_LIMIT:
+		return {}
+	if data[0] != Net.Kind.DEVICE_PART:
+		return unpack(data)
+	var full := _assembly.accept(data, _last_sync, Net.Kind.DEVICE_PART, Net.Kind.DEVICE, SYNC_MAX_BYTES)
+	if full.is_empty() or full[6] != SYNC:
+		return {}
+	var state := unpack(full.slice(5))
+	if not state.is_empty():
+		_last_sync = full.decode_u32(1)
+	return state
 
 static func unpack(data: PackedByteArray) -> Dictionary:
 	if data.size() < 3 or data[0] != Net.Kind.DEVICE:

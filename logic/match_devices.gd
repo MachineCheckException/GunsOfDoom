@@ -178,7 +178,8 @@ func sync() -> void:
 		var records := flight.snapshot()
 		if field:
 			records.append_array(field.snapshot(f.team))
-		room.device_packet.emit(peer, Packet.pack(records))
+		for packet in Packet.sync_packets(records, room.tick):
+			room.device_packet.emit(peer, packet)
 		var ticks := flight.flash_left(f.slot)
 		if ticks > 0:
 			room.device_packet.emit(peer, Packet.flash(ticks))

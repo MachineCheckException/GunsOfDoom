@@ -126,6 +126,8 @@ run_check --headless --fixed-fps 70 --script res://tests/ordnance.gd
 run_check --headless --fixed-fps 70 --script res://tests/thrown.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_fields.gd
 run_check --headless --fixed-fps 70 --script res://tests/device_wire.gd
+run_check --headless --fixed-fps 70 --script res://tests/device_fragments.gd
+run_check --headless --fixed-fps 70 --script res://tests/device_rejoin.gd
 run_check --headless --fixed-fps 70 --script res://tests/device_sync.gd
 run_check --headless --fixed-fps 70 --script res://tests/device_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/bolt_match.gd

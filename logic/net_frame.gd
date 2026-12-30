@@ -262,14 +262,15 @@ class Assembly:
 	var _mask := 0
 	var _parts: Array[PackedByteArray] = []
 
-	func accept(part: PackedByteArray, last_tick: int, kind: int = Wire.Kind.PART, expected := -1) -> PackedByteArray:
+	func accept(part: PackedByteArray, last_tick: int, kind: int = Wire.Kind.PART, expected := -1,
+			max_bytes := Wire.TEAM_STATE_BYTES) -> PackedByteArray:
 		if part.size() <= PART_HEADER or part.size() > PACKET_LIMIT or part[0] != kind:
 			return PackedByteArray()
 		var at := part.decode_u32(1)
 		var size := part.decode_u16(5)
 		var index := part[7]
 		var start := index * CHUNK
-		if at <= last_tick or at < _tick or size <= PACKET_LIMIT or size > Wire.TEAM_STATE_BYTES \
+		if at <= last_tick or at < _tick or size <= PACKET_LIMIT or size > max_bytes \
 				or start >= size or part.size() != PART_HEADER + mini(size - start, CHUNK):
 			return PackedByteArray()
 		if at != _tick:

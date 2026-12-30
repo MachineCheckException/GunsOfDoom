@@ -9,6 +9,7 @@ const Frame = preload("res://logic/net_frame.gd")
 const FloorGear = preload("res://logic/floor_gear.gd")
 const InputWindow = preload("res://logic/net_input.gd")
 const RoomWire = preload("res://logic/party_wire.gd")
+const DeviceWire = preload("res://logic/device_wire.gd")
 const Rules = preload("res://logic/party_rules.gd")
 const JOIN_TIMEOUT := 4000
 const IDLE_TIMEOUT := 6000
@@ -49,6 +50,7 @@ var _ticket := PackedByteArray()
 var interrupted := PackedByteArray()
 var _member := 0
 var _room_assembly := Frame.Assembly.new()
+var _device_inbox := DeviceWire.new()
 var _next_ping := 0
 var _sent_hello := false
 var _packed := false
@@ -159,6 +161,7 @@ func leave(deliberate := true) -> void:
 	_next_ping = 0
 	room_state = {}
 	_room_assembly = Frame.Assembly.new()
+	_device_inbox = DeviceWire.new()
 	_slot = -1
 	_meter = Meter.new()
 	_team = -1
@@ -312,6 +315,7 @@ func _room_packet(data: PackedByteArray) -> void:
 			_last_receive = Time.get_ticks_msec()
 			room_state = state
 			if starting:
+				_device_inbox = DeviceWire.new()
 				_slot = Rules.player(state, _member).slot
 				_team = -1 if state.rules.mode == Rules.FFA else Wire.side(_slot)
 				_server_tick = maxi(0, state.start_tick - 1)
@@ -336,12 +340,12 @@ func _receive(data: PackedByteArray) -> void:
 		if data[0] >= RoomWire.Kind.JOIN:
 			_room_packet(data)
 			return
-		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.MARK, Wire.Kind.DEVICE, Wire.Kind.SHOT,
+		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.MARK, Wire.Kind.DEVICE, Wire.Kind.DEVICE_PART, Wire.Kind.SHOT,
 				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
-	if data[0] == Wire.Kind.DEVICE:
+	if data[0] in [Wire.Kind.DEVICE, Wire.Kind.DEVICE_PART]:
 		if _slot >= 0:
-			var device := preload("res://logic/device_wire.gd").unpack(data)
+			var device := _device_inbox.receive(data)
 			if not device.is_empty():
 				device_received.emit(device)
 		return
