@@ -3,6 +3,7 @@ extends "res://logic/arena_canvas.gd"
 ## This overlay owns only the initiating pointer until release or cancel.
 const Icons = preload("res://logic/gear_icons.gd")
 const Gear = Icons.Gear
+const Hint = preload("res://logic/device_preview.gd")
 const Layout = preload("res://logic/touch_layout.gd")
 const NONE := -1
 const KEYBOARD := -2
@@ -18,6 +19,9 @@ var cancel_area := Rect2()
 var _mobile := false
 var _touch: Control
 var _layout: Layout
+var _field: Hint.Devices
+var _actor: Hint.Runner
+var _marker: Hint
 var _view
 var _holder := NONE
 var _over_cancel := false
@@ -38,6 +42,19 @@ func bind(mobile: bool, touch_or_layout, view = null) -> void:
 	_layout = touch_or_layout as Layout
 	_view = view
 	_resize()
+
+func placement(field: Hint.Devices, actor: Hint.Runner) -> void:
+	if _field == field and _actor == actor:
+		return
+	cancel()
+	if is_instance_valid(_marker):
+		_marker.queue_free()
+	_marker = null
+	_field = field
+	_actor = actor
+
+func _exit_tree() -> void:
+	placement(null,null)
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_APPLICATION_PAUSED]:
@@ -95,14 +112,17 @@ func present(item: int, amount := 1, available := true, fraction := -1.0) -> voi
 func preparing() -> bool:
 	return _holder != NONE
 
-func _hide_arc() -> void:
+func _hide_preview() -> void:
+	if is_instance_valid(_marker) and _marker.visible:
+		_marker.hide()
+		queue_redraw()
 	if _previewing:
 		if is_instance_valid(_view):
 			_view.hide_preview()
 		_previewing = false
 
 func cancel() -> void:
-	_hide_arc()
+	_hide_preview()
 	if not preparing():
 		return
 	_holder = NONE
@@ -110,8 +130,21 @@ func cancel() -> void:
 	queue_redraw()
 
 func preview(origin: Vector3, dir: Vector3, space: PhysicsDirectSpaceState3D, mask: int) -> void:
-	if not preparing() or _over_cancel or kind not in THROWABLE or not is_instance_valid(_view):
-		_hide_arc()
+	if not preparing() or _over_cancel:
+		_hide_preview()
+		return
+	if kind in [Gear.MINE,Gear.BARRIER] and is_instance_valid(_field) and is_instance_valid(_actor):
+		if not is_instance_valid(_marker) or _marker.is_queued_for_deletion():
+			_marker = Hint.new()
+			_field.add_child(_marker)
+		var last := _marker.valid
+		var shown := _marker.visible
+		_marker.show_at(_field,_actor,kind,dir)
+		if shown != _marker.visible or last != _marker.valid:
+			queue_redraw()
+		return
+	if kind not in THROWABLE or not is_instance_valid(_view):
+		_hide_preview()
 		return
 	_view.preview(kind,origin,dir,space,mask)
 	_previewing = true
@@ -166,11 +199,22 @@ func handle(event: InputEvent) -> bool:
 		if _over_cancel != canceled:
 			_over_cancel = canceled
 			if canceled:
-				_hide_arc()
+				_hide_preview()
 			queue_redraw()
 	else:
 		_release(not canceled and not event.canceled)
 	return true
+
+func _badge(p: Vector2) -> void:
+	if not is_instance_valid(_marker) or not _marker.visible:
+		return
+	draw_circle(p,8.5,COAL,true,-1,true)
+	if _marker.valid:
+		stroke(p,[Vector2(-4,0),Vector2(-1,3),Vector2(4,-3)],Hint.READY,1.8)
+	else:
+		for n: int in [-1,1]:
+			var d := Vector2(3.2,3.2*n)
+			draw_line(p-d,p+d,Hint.BLOCKED,1.9,true)
 
 func _draw() -> void:
 	if not kind:
@@ -185,6 +229,7 @@ func _draw() -> void:
 			draw_circle(badge,7.3,COAL,true,-1,true)
 			caption(badge.x,badge.y,str(count),10,CHALK,MID,true)
 		if held:
+			_badge(center+Vector2(13,-13))
 			draw_rect(cancel_area,DANGER if _over_cancel else COAL)
 			draw_rect(cancel_area,DANGER,false,1.3)
 			var p := cancel_area.get_center()
@@ -207,5 +252,6 @@ func _draw() -> void:
 	if progress > 0:
 		draw_rect(Rect2(x+4,y+9,110*progress,2),ORANGE)
 	if held:
+		_badge(Vector2(x+116,y-10))
 		cut(Rect2(x,y-38,119,22),COAL)
 		caption(x+59,y-27,"Esc   Отмена",11,CHALK,MID,true)
