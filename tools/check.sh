@@ -47,6 +47,7 @@ run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_gray.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/factory_routes.gd
+run_check --headless --fixed-fps 70 --script res://tests/roofs_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/original_arenas.gd
 run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd -- --sprint
