@@ -1,6 +1,6 @@
 extends Node3D
 ## Static barriers live in the same World3D as the unmodified map. Only a
-## compact-room runner and its traces include BARRIER in their masks.
+## compact-room runner and its traces include that layout’s barrier layer.
 const Runner = preload("res://logic/runner.gd")
 const FULL := 0
 const LONG := 1
@@ -8,11 +8,15 @@ const MID := 2
 const TUNNELS := 3
 const SITE_B := 4
 const BARRIER := 8
-const DATA := {LONG: preload("res://logic/arena_long.gd")}
+const DATA := {
+	LONG: preload("res://logic/arena_long.gd"),
+	MID: preload("res://logic/arena_mid.gd"),
+}
 const UNITS := 40.0
 const RECENT := 12 * 70
 var arena := FULL
 var _recent_deaths: Array[Vector4] = []
+var _last_death: Dictionary[int, int] = {}
 var _used := PackedInt64Array()
 var _clearance := PhysicsShapeQueryParameters3D.new()
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -22,7 +26,7 @@ var _body: StaticBody3D
 var last_fallback := ""
 
 static func mask(id: int) -> int:
-	return 1 if id == FULL else 1 | BARRIER
+	return 1 if id == FULL else 1 | (BARRIER << (id - 1))
 
 func configure(id: int, draw: bool) -> void:
 	if _body:
@@ -30,6 +34,7 @@ func configure(id: int, draw: bool) -> void:
 		_body.queue_free()
 		_body = null
 	_recent_deaths.clear()
+	_last_death.clear()
 	last_fallback = ""
 	arena = id
 	_used.resize(0)
@@ -46,7 +51,7 @@ func configure(id: int, draw: bool) -> void:
 	_ray.collision_mask = mask(id)
 	_body = StaticBody3D.new()
 	_body.name = "Barriers"
-	_body.collision_layer = BARRIER
+	_body.collision_layer = mask(id) & ~1
 	_body.collision_mask = 0
 	var b: Rect2 = data.BOUNDS
 	# Overlap the corners. The edge of the playable area is the inside face.
@@ -80,6 +85,8 @@ func _box(r: Rect2, bottom: float, top: float, draw: bool, border: bool) -> void
 	_panels.append(Transform3D(Basis.from_scale(size), origin))
 	var strip := Vector3(size.x + 0.035, 0.14, size.z + 0.035)
 	for h in [high - 3, high - 38, high - 82]:
+		if h - 3 < bottom:
+			continue
 		origin.y = h / UNITS
 		_rails.append(Transform3D(Basis.from_scale(strip), origin))
 
@@ -114,6 +121,17 @@ func feet(index: int) -> Vector3:
 func yaw(index: int) -> float:
 	return DATA[arena].SPAWNS[index].w
 
+# East/north waypoints follow walkable ground, with the original slope and
+# staircase heights supplied by movement. A bot can follow either lane.
+func route(index: int, lane: int) -> Array:
+	var data: GDScript = DATA[arena]
+	var path: Array = data.LANES[lane].duplicate()
+	if index >= data.SPAWNS.size() / 2:
+		path.reverse()
+	if arena == MID:
+		path = data.crossing(index, lane) + path
+	return data.EXITS[index] + path
+
 func exposed(space: PhysicsDirectSpaceState3D, eye: Vector3, pos: Vector3) -> bool:
 	_ray.from = eye
 	var shoulder := (pos - eye).cross(Vector3.UP).normalized() * 0.26
@@ -130,7 +148,10 @@ func pick(space: PhysicsDirectSpaceState3D, fighter, fighters: Dictionary,
 	var half := _used.size() >> 1
 	var start := half if fighter.team == 1 else 0
 	var end := half if fighter.team == 0 else _used.size()
-	if fighter.last_spawn >= 0:
+	# Blocked spawns retry. Count the death only once per life.
+	var key: int = fighter.body.get_instance_id()
+	if fighter.last_spawn >= 0 and _last_death.get(key, -1) != fighter.life:
+		_last_death[key] = fighter.life
 		var death: Vector3 = fighter.body.position
 		_recent_deaths.append(Vector4(death.x, death.y, death.z, tick))
 	while not _recent_deaths.is_empty() and _recent_deaths.front().w < tick - RECENT:
@@ -149,13 +170,14 @@ func pick(space: PhysicsDirectSpaceState3D, fighter, fighters: Dictionary,
 		for other in fighters.values():
 			if other == fighter or other.life == 0 or other.body.hp <= 0:
 				continue
-			var d := pos.distance_to(other.body.position)
-			if d < Runner.RADIUS * 2.0 + 0.1:
+			var delta: Vector3 = pos - other.body.position
+			# Test cylinder overlap even when the camper is in mid-jump.
+			if absf(delta.y) < Runner.STANDING and Vector2(delta.x, delta.z).length() < Runner.RADIUS * 2.0 + 0.1:
 				occupied = true
 				break
 			if fighter.team >= 0 and fighter.team == other.team:
 				continue
-			distance = minf(distance, d)
+			distance = minf(distance, delta.length())
 			if exposed(space, other.body.eye(), pos):
 				visible += 1
 		if occupied or visible > best_exposure:
@@ -170,8 +192,10 @@ func pick(space: PhysicsDirectSpaceState3D, fighter, fighters: Dictionary,
 			best = i
 			best_exposure = visible
 			best_score = score
-	# More distinct spawn points than possible other occupants on each base.
-	assert(best >= 0, "Arena has no free spawns")
+	# Let the caller retry if a future rule overfills this area.
+	if best < 0:
+		last_fallback = "no free spawn"
+		return -1
 	_used[best] = tick
 	last_fallback = "" if best_exposure == 0 else "exposed to %d" % best_exposure
 	return best
