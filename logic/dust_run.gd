@@ -1283,7 +1283,7 @@ func _sync_remote(state: Dictionary) -> void:
 	if audible:
 		track.sample(ArenaLink.Wire.STATE_TICKS / ArenaLink.Wire.HZ, state.position, state.velocity,
 				state.grounded, state.crouched, sound, true)
-	actor.sync(state, local_team)
+	actor.sync(state, local_team, runner.collision_mask)
 	if not team_mode and not friends:
 		rival_kills = state.kills
 

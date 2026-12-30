@@ -126,6 +126,7 @@ run_check --headless --script res://tests/bot.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/bot_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_colors.gd
 run_check --headless --fixed-fps 70 --script res://tests/bodies.gd
+run_check --headless --fixed-fps 70 --script res://tests/fall_physics.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_ui.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/team_ui.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/large_ui.gd -- --touch

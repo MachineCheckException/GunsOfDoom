@@ -11,6 +11,7 @@ const Motion = Equipment.Motion
 const Ballistics = preload("res://logic/ballistics.gd")
 const Runner = preload("res://logic/runner.gd")
 const Options = preload("res://logic/arena_options.gd")
+const Falling = preload("res://logic/fall_physics.gd")
 # Distance in metres. Only the rendered rig, its contact patch and extra
 # muzzle lighting change. The shot flash and team markers are always drawn.
 const COMPACT_AT := [12.0, 18.5, 21.0]
@@ -110,6 +111,7 @@ var _swap := 0.0
 var _fall := 0.0
 var _dead_time := 0.0
 var _retired := false
+var _dynamics: Falling
 var _since_fire := 1.0
 var _shadow_age := 1.0
 var _distance := 0.0
@@ -335,6 +337,7 @@ func _retire() -> void:
 	# Keep the last life and server tick until a real respawn. Eliminated
 	# players can remain in the roster for the rest of the round.
 	_retired = true
+	_release_fall()
 	_fall = 1.0
 	hide()
 	set_process(false)
@@ -350,7 +353,7 @@ func _retire() -> void:
 	if _marker:
 		_marker.hide()
 
-func sync(state: Dictionary, local_team: int = -1) -> void:
+func sync(state: Dictionary, local_team: int = -1, collision_mask := 1) -> void:
 	var side := int(state.get("team", -1))
 	var changed: bool = slot != state.slot or team != side
 	var fresh: bool = changed or life != state.life
@@ -358,6 +361,7 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 		return
 	if not fresh and _retired and state.hp <= 0:
 		return
+	_probe.collision_mask = collision_mask
 	if not alive and state.hp > 0:
 		fresh = true
 	if _remote.snapped:
@@ -370,6 +374,7 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 		_pose_age = 0.0
 		_pose_offset = slot * 0.0113
 	if fresh:
+		_release_fall()
 		life = state.life
 		_shot = 0.0
 		_swap = 0.0
@@ -416,14 +421,36 @@ func fire(rounds_before := -1) -> void:
 func hit() -> void:
 	_wound = 1.0
 
+func _release_fall() -> void:
+	if _dynamics:
+		_dynamics = null
+		if is_in_group(Falling.GROUP):
+			remove_from_group(Falling.GROUP)
+
+func _body_motion(delta: float) -> void:
+	if _dead_time == 0.0 and quality == Options.Quality.HIGH and delta <= 0.2:
+		var floor_y := Falling.claim(self, _unit, _probe.collision_mask)
+		if is_finite(floor_y):
+			_dynamics = Falling.new(_hips.position, _unit.global_basis.inverse() * _remote.velocity, floor_y)
+	if not _dynamics:
+		return
+	if quality == Options.Quality.HIGH and is_in_group(Falling.GROUP):
+		_dynamics.advance(delta)
+	else:
+		# A closer fall replaced us or the user lowered the quality.
+		_dynamics.weight = maxf(0, _dynamics.weight - 8.0 * delta)
+		if _dynamics.weight <= 0:
+			_release_fall()
+
 func _process(delta: float) -> void:
 	if life < 0 or _retired or delta <= 0.0:
 		return
 	if not alive:
-		_dead_time += delta
-		if _dead_time >= BODY_LIFETIME[quality]:
+		if _dead_time + delta >= BODY_LIFETIME[quality]:
 			_retire()
 			return
+		_body_motion(delta)
+		_dead_time += delta
 		_fall = minf(1.0, _dead_time / FALL_TIME)
 	# A resumed render loop may report the whole suspension in one frame.
 	# The next server sample handles any real discontinuity in the match.
@@ -485,6 +512,8 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	var step := cos(_phase)
 	var lift := absf(step)
 	var collapse := smoothstep(0.0, 1.0, _fall)
+	if _dynamics:
+		collapse = lerpf(collapse, _dynamics.collapse, _dynamics.weight)
 	var breath := sin(_time*2.35) * 0.005 * (1.0 - _motion)
 	var crouch := _duck * (1.0 - collapse)
 	var lean := -0.45 * crouch - 0.14 * _motion
@@ -495,16 +524,19 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	var lift_weapon := Equipment.reload_lift(reload)
 	var height := 0.889 + breath - 0.596*crouch - _motion*(0.012+0.062*lift)
 	var hips := Vector3(0.018*_motion*cycle, lerpf(height, 0.172, collapse), 0.092*crouch)
-	_hips.position = hips
 	_hips.rotation = Vector3(collapse * PI * 0.5, 0, 0)
+	if _dynamics:
+		hips = hips.lerp(_dynamics.pelvis, _dynamics.weight)
+		_hips.quaternion = _hips.quaternion.slerp(_dynamics.orientation, _dynamics.weight)
+	_hips.position = hips
 	_spine.rotation = Vector3(lean, 0.059*cycle*_motion, -0.04*_motion*cycle)
 	if not _compact:
 		_head.rotation = Vector3(clampf(pitch*0.80 - lean - 0.23 * lift_weapon, -0.72, 0.81) * (1.0 - collapse), 0, 0)
 	var aim := clampf(pitch, -1.08, 1.15) - lean + recoil - 0.40 * _swap
 	aim *= 1.0 - collapse
-	_arm.rotation = Vector3(aim - collapse * 1.28 - 0.32 * lift_weapon, -0.26 * collapse + 0.14 * lift_weapon,
-			-0.61 * collapse - 0.38 * lift_weapon)
-	_arm.position.z = -0.026 + (0.021 if weapon == Ballistics.PISTOL else 0.047) * _shot + 0.063 * lift_weapon
+	_arm.rotation = Vector3(aim - collapse * 1.09 - 0.32 * lift_weapon, -0.26 * collapse + 0.14 * lift_weapon,
+			0.38 * collapse - 0.38 * lift_weapon)
+	_arm.position.z = -0.026 + (0.021 if weapon == Ballistics.PISTOL else 0.047) * _shot + 0.063 * lift_weapon - 0.065 * collapse
 	if weapon == Motion.BLADE:
 		var cut := Motion.swing(_since_fire)
 		_arm.rotation += Vector3(0.113, 0.923, 0.59) * cut
@@ -535,6 +567,10 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		target.z += (leg.side*0.20 + 0.06) * _air
 		var landing := target - hips
 		landing = landing.lerp(Vector3(0.22*leg.side,-0.79,0.07),collapse)
+		if _dynamics:
+			var boot := _hips.basis * landing
+			boot.y = maxf(boot.y, _dynamics.floor_height + 0.102 - hips.y)
+			landing = _hips.basis.transposed() * boot
 		leg.solve(landing, -swing*0.42 - 0.2*_air)
 	if _last_wound != _wound:
 		_last_wound = _wound
@@ -680,7 +716,10 @@ func _floor() -> void:
 	if _shadow_age < (0.12 if _distance >= 12.0 else 0.034):
 		return
 	_shadow_age = 0
-	_probe.from = global_position + Vector3.UP * 0.48
+	var feet := global_position
+	if _dynamics:
+		feet = _unit.to_global(_dynamics.pelvis - Vector3.UP * Falling.HIP)
+	_probe.from = feet + Vector3.UP * 0.48
 	_probe.to = _probe.from - Vector3.UP * 2.65
 	var hit_point := get_world_3d().direct_space_state.intersect_ray(_probe)
 	_shadow.visible = not hit_point.is_empty() and hit_point.normal.y > 0.6
@@ -688,7 +727,11 @@ func _floor() -> void:
 		var normal: Vector3 = hit_point.normal
 		_shadow.global_position = hit_point.position + normal * 0.013
 		_shadow.basis = Basis(Quaternion(Vector3.UP, normal))
-		_shade.set_shader_parameter("strength", clampf(1.05 - _shadow.position.length()*0.61, 0.13, 1.0))
+		if _dynamics:
+			var axis := _unit.global_basis * (_dynamics.chest - _dynamics.pelvis)
+			var spread := _dynamics.collapse * _dynamics.weight
+			_shadow.basis *= Basis(Vector3.UP, atan2(axis.x, axis.z)) * Basis.from_scale(Vector3(1 - 0.2 * spread, 1, 1 + 1.3 * spread))
+		_shade.set_shader_parameter("strength", clampf(1.05 - feet.distance_to(_shadow.global_position)*0.61, 0.13, 1.0))
 
 func muzzle_position(rounds_before := -1) -> Vector3:
 	if _rack and weapon in [Motion.TWIN, Motion.DOUBLE]:
