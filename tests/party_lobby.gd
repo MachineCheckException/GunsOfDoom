@@ -5,7 +5,16 @@ const Rules = preload("res://logic/party_rules.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const SIZES := [Vector2(420, 240), Vector2(480, 270), Vector2(585, 270), Vector2(600, 270), Vector2(480, 360)]
 const NAMES := ["Нидарин", "Ворон", "Заря", "Роман", "Лис", "Комета"]
-var panel := Lobby.new()
+class TestLobby extends Lobby:
+	# Keep both headless and GPU runs independent of the user's clipboard.
+	var copies: Array[String] = []
+	var clipboard_enabled := true
+	func _write_clipboard(text: String) -> bool:
+		if clipboard_enabled:
+			copies.append(text)
+		return clipboard_enabled
+
+var panel := TestLobby.new()
 var mobile := false
 var photos := ""
 var events: Array[Dictionary] = []
@@ -382,6 +391,51 @@ func _preset_paging() -> void:
 	_expect("config", Rules.preset(Rules.LONG_DUEL))
 	panel._catalog = saved
 
+func _invite(view: Control) -> void:
+	panel.update_state(_fixture(2))
+	for invalid: String in ["", "BADC0D", "invalid", "123", "ЯЯЯЯЯЯ"]:
+		panel.set_invite(invalid)
+		_key(KEY_C)
+		_check(not panel.button("copy").has_area() and panel.copies.is_empty(), "unexpected invite in LAN")
+	for size: Vector2 in SIZES:
+		view.size = size
+		for state: Dictionary in [_fixture(2), _fixture(60), _fixture(6, 2, true), _fixture(12, 12, true)]:
+			panel.update_state(state)
+			panel.set_invite("WWW-WWW")
+			var box := panel.button("copy")
+			_check(Rect2(Vector2.ZERO, size).encloses(box) and box.size.y >= 27.99, "small copy target")
+			for key: String in Lobby.KEYS:
+				_check(not box.intersects(panel.button(key)), "copy overlaps " + key)
+			_tap("copy")
+			_check(panel.copies.pop_back() == "WWWWWW" and panel._positive, "copy failed")
+	view.size = SIZES[1]
+	panel.update_state(_fixture(2))
+	panel.set_invite("abc-234")
+	var at := panel.button("copy").get_center()
+	_press(at, true)
+	panel.set_invite("ABC234")
+	_press(at, false)
+	_check(panel.copies == ["ABC234"], "repeat code interrupted held tap")
+	panel.copies.clear()
+	_press(at, true)
+	panel.set_invite("DEF567")
+	_press(at, false)
+	_press(at, true)
+	_press(at, false, 0, true)
+	_tap("presets")
+	_key(KEY_C)
+	_check(not panel.button("copy").has_area() and panel.copies.is_empty(), "stale or hidden copy")
+	_tap("back")
+	_key(KEY_C)
+	_check(panel.copies.pop_back() == "DEF567", "keyboard copy")
+	panel.clipboard_enabled = false
+	_tap("copy")
+	_check(not panel._positive and not panel._notice.is_empty(), "unsupported clipboard reported success")
+	panel.clipboard_enabled = true
+	panel.set_invite("")
+	_key(KEY_C)
+	_check(panel.copies.is_empty() and not panel.button("copy").has_area() and events.is_empty(), "invite leak")
+
 func _idle() -> void:
 	var state := _fixture(60, 15)
 	draws = 0
@@ -424,6 +478,14 @@ func _pictures(view: Control) -> void:
 	view.free()
 	var state := _fixture(4)
 	await _capture("host", state)
+	panel.set_invite("ABC234")
+	await _capture("invite", state)
+	_tap("copy")
+	await _capture("copied", state)
+	panel.set_invite("WWWWWW")
+	await _capture("invite-full", _fixture(60, 2))
+	panel.set_invite("")
+	panel.update_state(state)
 	_tap("presets")
 	_tap("choice1")
 	await _capture("capacity", state)
@@ -477,6 +539,7 @@ func _run() -> void:
 	_config()
 	_presets()
 	_preset_paging()
+	_invite(view)
 	await _idle()
 	if not photos.is_empty():
 		await _pictures(view)

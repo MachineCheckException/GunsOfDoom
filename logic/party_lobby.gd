@@ -3,6 +3,7 @@ extends "res://logic/arena_canvas.gd"
 ## leaving, so team, readiness and permissions always come from the snapshot.
 signal action(what: String, args: Dictionary)
 const Rules = preload("res://logic/party_rules.gd")
+const Access = preload("res://logic/room_access.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Duel = preload("res://logic/duel_panel.gd")
 const Menu = preload("res://logic/front_menu.gd")
@@ -12,6 +13,7 @@ const SOLO_FIELDS := ["mode", "size", "minutes", "limit", "cash"]
 const LABELS := {"mode": "Режим", "size": "Формат", "bots": "Боты", "minutes": "Время",
 	"limit": "Лимит убийств", "cash": "Очки на старте"}
 const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "presets", "leave"]
+const INTERNET_KEYS := KEYS + ["copy"]
 const CHOICES := ["choice0", "choice1", "choice2"]
 const PICKER := CHOICES + ["prev", "next", "back"]
 const TEAM_KEYS := ["red", "yellow"]
@@ -32,6 +34,8 @@ var _catalog := Rules.presets()
 var _choosing := false
 var _preset_page := 0
 var _notice := ""
+var _positive := false
+var _invite := ""
 var _lifetime := 0.0
 
 func _ready() -> void:
@@ -94,8 +98,23 @@ func update_state(state: Dictionary) -> void:
 	notice("")
 	queue_redraw()
 
-func notice(message: String) -> void:
+func set_invite(code: String) -> void:
+	var value := Access.code(code)
+	if _invite == value:
+		return
+	_invite = value
+	_buttons.reset()
+	notice("")
+
+func _write_clipboard(text: String) -> bool:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+		return false
+	DisplayServer.clipboard_set(text)
+	return true
+
+func notice(message: String, positive := false) -> void:
 	_notice = message.strip_edges()
+	_positive = positive
 	_lifetime = 3.0
 	set_process(not _notice.is_empty())
 	queue_redraw()
@@ -119,7 +138,9 @@ func _pages() -> int:
 	return maxi(1, ceili(float(_others.size()) / _per_page()))
 
 func _keys() -> Array:
-	return PICKER if _choosing else KEYS
+	if _choosing:
+		return PICKER
+	return KEYS if _invite.is_empty() else INTERNET_KEYS
 
 func _preset_pages() -> int:
 	return ceili(float(_catalog.size()) / CHOICES.size())
@@ -144,6 +165,9 @@ func _rect(key: String) -> Rect2:
 	if _choosing:
 		return _picker_rect(key)
 	match key:
+		"copy":
+			if not _invite.is_empty():
+				return Rect2(LEFT_EDGE, 4, 86 if _pages() > 1 else 126, 32)
 		"presets":
 			if _host():
 				return Rect2(LEFT_EDGE, 171, COLUMN, 32)
@@ -265,6 +289,11 @@ func _activate(key: String, step := 1) -> void:
 		_choose(key)
 		return
 	match key:
+		"copy":
+			if _write_clipboard(_invite):
+				notice("Код скопирован", true)
+			else:
+				notice("Копирование недоступно")
 		"presets":
 			var selected := _catalog.find(Rules.scenario(_state.rules))
 			_preset_page = selected / CHOICES.size()
@@ -313,6 +342,7 @@ func _key(event: InputEventKey) -> void:
 	var index := maxi(0, _buttons.focus) % keys.size()
 	var key: String = keys[index]
 	match code:
+		KEY_C: _activate("copy")
 		KEY_1, KEY_KP_1, KEY_R: _activate("red")
 		KEY_2, KEY_KP_2, KEY_Y: _activate("yellow")
 		KEY_PAGEUP: _activate("prev")
@@ -460,13 +490,35 @@ func _picker() -> void:
 		draw_multiline_string(_medium, Vector2(110, 223), hint, LEFT, 340, 11, 2, color,
 				TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
 
+func _invite_button() -> void:
+	var rect := _rect("copy")
+	draw_rect(rect, PRESSED if _focused("copy") or _held("copy") else PLATE)
+	var full := _pages() == 1
+	if full:
+		caption(18, 20, "Код", 12, LIGHT)
+	var value_x := 44 if full else 15
+	var px := 16 if full else 14
+	while px > 10 and measure(_invite, px, true) > rect.end.x - value_x - 22:
+		px -= 1
+	caption(value_x, 20, _invite, px, ORANGE, LEFT, true)
+	var x := rect.end.x - 17
+	draw_rect(Rect2(x - 2, 14, 9, 10), LIGHT, false, 1.2)
+	draw_rect(Rect2(x + 1, 17, 9, 10), PLATE)
+	draw_rect(Rect2(x + 1, 17, 9, 10), LIGHT, false, 1.2)
+
 func _header() -> void:
-	caption(14, 19, "Лобби", 21, CHALK, LEFT, true)
+	if _invite.is_empty():
+		caption(14, 19, "Лобби", 21, CHALK, LEFT, true)
+	else:
+		_invite_button()
 	var count := "%d / %d" % [_others.size() + 1, Rules.capacity(_state.rules)]
 	if _pages() == 1:
 		caption(224, 20, "Игроки  " + count, 12, LIGHT, RIGHT)
 		return
-	caption(94, 20, count, 11, LIGHT, MID)
+	if _invite.is_empty():
+		caption(94, 20, count, 11, LIGHT, MID)
+	else:
+		caption(110, 20, count.replace(" ", ""), 9, LIGHT, MID)
 	_pager(176, _page, _pages())
 
 func _pager(x: int, page: int, total: int) -> void:
@@ -527,7 +579,7 @@ func _footer() -> void:
 		if bots > 0:
 			status = "Ботов в матче  %d" % bots
 	if not status.is_empty():
-		var color := DANGER if not _notice.is_empty() else LIGHT
+		var color := LIGHT if _notice.is_empty() else (BLUE if _positive else DANGER)
 		if measure(status, 12) <= 210:
 			caption(208, 226, status, 12, color, MID)
 		else:
