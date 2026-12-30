@@ -6,7 +6,7 @@ const Station = preload("res://logic/station.gd")
 const Sound = preload("res://logic/sound.gd")
 const Gate = preload("res://logic/lift_gate.gd")
 const Combat = preload("res://logic/combat.gd")
-var action := "RESTART RELAY"
+var action := "ВКЛЮЧИ РЕЛЕ"
 var fuse := false
 var online := false
 var warden: Actor
@@ -18,7 +18,7 @@ var key_at: Vector3
 var terminal: Vector3
 var pad: Vector3
 
-func reset(station: Station, task := "RESTART RELAY") -> void:
+func reset(station: Station, task := "ВКЛЮЧИ РЕЛЕ") -> void:
 	action = task
 	fuse = false
 	online = false
@@ -46,10 +46,10 @@ func goal() -> Vector3:
 
 func objective() -> String:
 	if online and defended():
-		return "STOP THE WARDEN"
+		return "УНИЧТОЖЬ СТРАЖА"
 	if needs_auxiliary():
-		return "START AUX FEED"
-	return "REACH EXTRACTION" if online else (action if fuse else "FIND THE FUSE")
+		return "ПОДАЙ ПИТАНИЕ"
+	return "ДОЙДИ ДО ВЫХОДА" if online else (action if fuse else "НАЙДИ ПРЕДОХРАНИТЕЛЬ")
 
 func color() -> Color:
 	if online and defended():
@@ -66,31 +66,31 @@ func collect(game, item: Actor) -> void:
 		"cells":
 			if p.cells >= 150:
 				return
-			game.toast("PULSE CELLS  +%d" % mini(30, 150 - p.cells))
+			game.toast("ПАТРОНЫ PULSE  +%d" % mini(30, 150 - p.cells))
 			p.cells = mini(150, p.cells + 30)
 		"medkit":
 			if p.hp >= 100:
 				return
-			game.toast("MED KIT  +%d" % mini(35, 100 - p.hp))
+			game.toast("ЗДОРОВЬЕ  +%d" % mini(35, 100 - p.hp))
 			p.hp = mini(100, p.hp + 35)
 		"shells":
 			if p.shells >= 40:
 				return
-			game.toast("SHELLS  +%d" % mini(8, 40 - p.shells))
+			game.toast("ДРОБЬ  +%d" % mini(8, 40 - p.shells))
 			p.shells = mini(40, p.shells + 8)
 		"scatter":
 			p.shotgun = true
 			p.shells = mini(40, p.shells + 12)
 			p.select(2, game.sound)
-			game.toast("SCATTERGUN  /  TAP WEAPON TO SWITCH" if game.mobile else "SCATTERGUN  /  1  2  TO SWITCH")
+			game.toast("ДРОБОВИК  /  НАЖМИ НА ОРУЖИЕ ДЛЯ СМЕНЫ" if game.mobile else "ДРОБОВИК  /  СМЕНИ ОРУЖИЕ КЛАВИШАМИ 1 И 2")
 		"shield":
 			if p.armor >= 100:
 				return
-			game.toast("ARMOR  +%d" % mini(60, 100 - p.armor))
+			game.toast("ЩИТ  +%d" % mini(60, 100 - p.armor))
 			p.armor = mini(100, p.armor + 60)
 		"fuse":
 			fuse = true
-			game.toast("FUSE ACQUIRED  /  GATE UNLOCKED", 185)
+			game.toast("ПРЕДОХРАНИТЕЛЬ ВЗЯТ  /  ВОРОТА ОТКРЫТЫ", 185)
 		_:
 			return
 	item.hide()
@@ -118,44 +118,44 @@ func interact(game, use: bool) -> void:
 	var station: Station = game.station
 	if online and Combat.flat_distance(game.player.position, pad) < 1.02:
 		if defended():
-			prompt = "EXIT LOCKED  /  STOP THE WARDEN"
+			prompt = "ВЫХОД ЗАКРЫТ  /  УНИЧТОЖЬ СТРАЖА"
 		else:
 			game.victory()
 		return
 	if needs_auxiliary() and _panel(game, aux_panel.position):
-		prompt = "[E]  START AUX FEED"
+		prompt = "[E]  ПОДАТЬ ПИТАНИЕ"
 		if use:
 			auxiliary = true
 			prompt = ""
-			game.toast("AUX ONLINE  /  START FURNACE", 155)
+			game.toast("ЕСТЬ ПИТАНИЕ  /  ЗАПУСТИ ПЕЧЬ", 155)
 			game.sound.play("switch")
 		return
 	if fuse and not online and _panel(game, terminal):
 		if needs_auxiliary():
-			prompt = "LOCKED  /  AUX POWER REQUIRED"
+			prompt = "НУЖНО ПИТАНИЕ ОТ ВТОРОГО ПУЛЬТА"
 			return
 		prompt = "[E]  " + action
 		if use:
 			online = true
 			prompt = ""
 			station.paints["core"].set_shader_parameter("online", true)
-			game.toast("ONLINE  /  " + objective(), 180)
+			game.toast("ГОТОВО  /  " + objective(), 180)
 			game.sound.play("switch")
 		return
 	for door: Gate in station.gates:
 		if door.raised or not _within_reach(game, door.box):
 			continue
 		if door.tag == 2 and not fuse:
-			prompt = "LOCKED  /  FIND CYAN FUSE"
+			prompt = "ЗАКРЫТО  /  НАЙДИ ГОЛУБОЙ ПРЕДОХРАНИТЕЛЬ"
 		elif door.tag == 3 and not online:
-			prompt = "LOCKED  /  " + objective()
+			prompt = "ЗАКРЫТО  /  " + objective()
 		else:
-			prompt = "[E]  REMOVE GRILLE" if door.tag == 4 else "[E]  OPEN DOOR"
+			prompt = "[E]  СНЯТЬ РЕШЁТКУ" if door.tag == 4 else "[E]  ОТКРЫТЬ ДВЕРЬ"
 			if use:
 				door.raised = true
 				prompt = ""
 				game.sound.play_at("hatch", door.position)
 				if door.tag == 4:
 					secret = true
-					game.toast("SECRET  /  MAINTENANCE VAULT")
+					game.toast("СЕКРЕТ  /  ТЕХНИЧЕСКИЙ ОТСЕК")
 		return

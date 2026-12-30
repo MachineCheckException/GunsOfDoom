@@ -40,7 +40,7 @@ func _warden() -> void:
 	var y := 61 if game.mobile else 49
 	bar(179, y, 122, 18, Color(DARK, 0.86))
 	var warning := boss.charge > 0
-	centered(240, y + 2, "DODGE   /   VOLLEY" if warning else "WARDEN   %03d" % boss.hp, GOLD if warning else PAPER)
+	centered(240, y + 2, "УКЛОНИСЬ ОТ ЗАЛПА" if warning else "СТРАЖ   %03d" % boss.hp, GOLD if warning else PAPER)
 	bar(182, y + 12, 116, 3, Color("45242c"))
 	bar(182, y + 12, ceili(116.0 * boss.hp / boss.WARDEN_HP), 3, CORAL)
 	if warning:
@@ -118,10 +118,10 @@ func _map(p: Player) -> void:
 		draw_line(pos, fin, PAPER, 1)
 	bar(0, 0, 480, 22, DARK)
 	bar(0, 250, 480, 20, DARK)
-	label(12, 8, "%02d  /  %s" % [game.chapter + 1, game.CHAPTERS[game.chapter].title])
+	label(12, 8, "%02d  /  %s" % [game.chapter + 1, game.CHAPTERS[game.chapter].name])
 	label(12, 257, game.mission.objective(), game.mission.color())
-	label(367, 257, "TAP TO CLOSE" if game.mobile else "TAB   CLOSE MAP", MUTED)
-	label(338, 8, "SIMULATION PAUSED", GOLD)
+	label(367, 257, "КОСНИСЬ КАРТЫ" if game.mobile else "TAB   ЗАКРЫТЬ", MUTED)
+	label(338, 8, "ИГРА НА ПАУЗЕ", GOLD)
 
 func _overlay() -> void:
 	var dead := game.mode == Game.Mode.DEAD
@@ -129,28 +129,28 @@ func _overlay() -> void:
 	bar(90, 39, 300, 192, DARK)
 	bar(90, 39, 300, 2, CORAL if dead else GOLD)
 	if game.mode == Game.Mode.PAUSE:
-		centered(240, 58, "PAUSED", PAPER, 3)
-		label(115, 97, "WASD    MOVE       SHIFT    RUN", MUTED)
-		label(115, 111, "MOUSE   AIM        LMB      FIRE", MUTED)
-		label(115, 125, "E       USE        1 / 2    WEAPON", MUTED)
-		label(115, 139, "TAB     MAP        F11      FULLSCREEN", MUTED)
-		label(115, 153, "M       SOUND OFF  P        PALETTE" if game.sound.muted else "M       SOUND ON   P        PALETTE", MUTED)
-		var action := "RESTART" if game.selected == game.chapter else "START"
-		var pick := "< %02d   %s >" % [game.selected + 1, game.CHAPTERS[game.selected].title]
+		centered(240, 58, "ПАУЗА", PAPER, 3)
+		label(115, 97, "WASD    ДВИЖЕНИЕ   SHIFT    БЕГ", MUTED)
+		label(115, 111, "МЫШЬ    ОБЗОР      ЛКМ      ОГОНЬ", MUTED)
+		label(115, 125, "E       ДЕЙСТВИЕ   1 / 2    ОРУЖИЕ", MUTED)
+		label(115, 139, "TAB     КАРТА      F11      ВЕСЬ ЭКРАН", MUTED)
+		label(115, 153, "M       БЕЗ ЗВУКА  P        ПАЛИТРА" if game.sound.muted else "M       ЗВУК ВКЛ   P        ПАЛИТРА", MUTED)
+		var action := "ЗАНОВО" if game.selected == game.chapter else "НАЧАТЬ"
+		var pick := "< %02d   %s >" % [game.selected + 1, game.CHAPTERS[game.selected].name]
 		label(115, 167, "R       %s    %s" % [action, pick], GOLD)
-		centered(240, 184, "ESC  /  RESUME", AQUA, 2)
-		centered(240, 209, "Q  /  RETURN TO TITLE", MUTED)
+		centered(240, 184, "ESC  /  ПРОДОЛЖИТЬ", AQUA, 2)
+		centered(240, 209, "Q  /  ГЛАВНОЕ МЕНЮ", MUTED)
 	else:
 		var combat := game.combat
 		var clock := int(game.seconds)
 		var accuracy := int(combat.hits * 100.0 / maxi(1, combat.shots))
 		var more := game.has_next()
-		var title := "CHAPTER CLEAR" if more else "CAMPAIGN CLEAR"
-		centered(240, 61, "SIGNAL LOST" if dead else title, CORAL if dead else AQUA, 3)
-		label(132, 106, "TIME      %d:%02d" % [int(clock / 60.0), clock % 60])
-		label(132, 122, "SENTRIES  %d / %d" % [combat.kills, game.enemies])
-		label(132, 138, "ACCURACY  %d%%" % accuracy)
-		label(132, 154, "SECRET    %d / 1" % int(game.mission.secret), GOLD)
-		var action := "NEXT CHAPTER" if more else "START OVER"
-		centered(240, 185, "ENTER  /  " + ("RETRY" if dead else action), GOLD, 2)
-		centered(240, 210, "R  /  RETRY      ESC  /  TITLE", MUTED)
+		var title := "ГЛАВА ПРОЙДЕНА" if more else "ФИНАЛ КАМПАНИИ"
+		centered(240, 61, "СИГНАЛ ПОТЕРЯН" if dead else title, CORAL if dead else AQUA, 3)
+		label(132, 106, "ВРЕМЯ     %d:%02d" % [int(clock / 60.0), clock % 60])
+		label(132, 122, "ЧАСОВЫЕ   %d / %d" % [combat.kills, game.enemies])
+		label(132, 138, "ТОЧНОСТЬ  %d%%" % accuracy)
+		label(132, 154, "СЕКРЕТ    %d / 1" % int(game.mission.secret), GOLD)
+		var action := "ДАЛЬШЕ" if more else "С НАЧАЛА"
+		centered(240, 185, "ENTER  /  " + ("ЗАНОВО" if dead else action), GOLD, 2)
+		centered(240, 210, "R  /  ЗАНОВО      ESC  /  МЕНЮ", MUTED)

@@ -45,7 +45,7 @@ func shoot() -> void:
 		elif not heavy and player.shotgun and player.shells > 0:
 			player.select(2, sound)
 		else:
-			game.toast("OUT OF AMMO  /  FIND SUPPLIES", 45)
+			game.toast("ПАТРОНЫ КОНЧИЛИСЬ  /  НАЙДИ ПРИПАСЫ", 45)
 		return
 	shots += 1
 	player.muzzle = 1.0
@@ -125,7 +125,7 @@ func hit(actor: Actor, amount: int) -> void:
 		kills += 1
 	actor.destroy()
 	if actor.is_warden:
-		game.toast("WARDEN DOWN  /  REACH EXTRACTION", 165)
+		game.toast("СТРАЖ УНИЧТОЖЕН  /  ИДИ К ВЫХОДУ", 165)
 	sparks.spray(p, 52 if explosive else 26, Color("ff5418"), 1.35)
 	sound.play_at("blast", p)
 	if explosive:

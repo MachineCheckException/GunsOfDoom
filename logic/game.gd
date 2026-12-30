@@ -5,10 +5,10 @@ const Actor = preload("res://logic/actor.gd")
 const Mission = preload("res://logic/mission.gd")
 const Options = preload("res://logic/arena_options.gd")
 const CHAPTERS := [
-	{"scene": preload("res://scenes/spillway.tscn"), "title": "THE SPILLWAY", "name": "Водосброс", "action": "RESTART RELAY"},
-	{"scene": preload("res://scenes/intake.tscn"), "title": "INTAKE", "name": "Водозабор", "action": "START PUMP"},
-	{"scene": preload("res://scenes/foundry.tscn"), "title": "FOUNDRY", "name": "Литейная", "action": "START FURNACE"},
-	{"scene": preload("res://scenes/uplink.tscn"), "title": "UPLINK", "name": "Передатчик", "action": "ENABLE UPLINK"},
+	{"scene": preload("res://scenes/spillway.tscn"), "name": "Водосброс", "action": "ВКЛЮЧИ РЕЛЕ"},
+	{"scene": preload("res://scenes/intake.tscn"), "name": "Водозабор", "action": "ЗАПУСТИ НАСОС"},
+	{"scene": preload("res://scenes/foundry.tscn"), "name": "Литейная", "action": "ЗАПУСТИ ПЕЧЬ"},
+	{"scene": preload("res://scenes/uplink.tscn"), "name": "Передатчик", "action": "ВКЛЮЧИ ПЕРЕДАТЧИК"},
 ]
 const PROGRESS := "user://campaign.cfg"
 var chapter := 0
@@ -63,7 +63,7 @@ func load_chapter(index: int) -> bool:
 		chapter = index
 	selected = chapter
 	reset()
-	toast("%02d / %02d   %s" % [chapter + 1, CHAPTERS.size(), CHAPTERS[chapter].title], 155)
+	toast("%02d / %02d   %s" % [chapter + 1, CHAPTERS.size(), CHAPTERS[chapter].name], 155)
 	return true
 
 func has_next() -> bool:
