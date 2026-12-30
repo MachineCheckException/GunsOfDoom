@@ -6,6 +6,7 @@ signal disconnected_member(reason: String)
 const RETURN_MS := 20000
 const RESERVED_BASE := -1000
 const Rules = preload("res://logic/party_rules.gd")
+const Series = preload("res://logic/room_series.gd")
 const Race = preload("res://logic/gun_race.gd")
 const Layout = preload("res://logic/arena_layout.gd")
 const COUNTDOWN_TICKS := 3 * int(Wire.HZ)
@@ -23,6 +24,7 @@ var _reason := Rules.NONE
 var _results: Array[Dictionary] = []
 
 var race := Race.new()
+var series := Series.new()
 var layout := Layout.new()
 
 func _ready() -> void:
@@ -52,6 +54,7 @@ func admit(peer: int, nickname: String) -> int:
 	if members.is_empty() or members.size() == reservations.size():
 		host = id
 	members[peer] = {"id": id, "name": nick, "slot": _free_slot(), "ready": id == host, "away": false}
+	series.roster_changed()
 	humans = members.size()
 	changed.emit()
 	return id
@@ -81,6 +84,7 @@ func _configure(next: Dictionary) -> void:
 	# should never move a player whose old seat is still legal.
 	var rebalanced: bool = rules.mode != next.mode or next.mode == Rules.FFA
 	rules = next.duplicate()
+	series.configure(rules)
 	for member in moved:
 		var side := -1 if rebalanced else Wire.side(member.slot)
 		member.slot = -1
@@ -109,6 +113,9 @@ func _start_hint() -> String:
 		return "Нет игроков"
 	if members.size() < Rules.minimum(rules):
 		return "Нужно игроков: %d" % Rules.minimum(rules)
+	var series_hint := series.start_hint(members.size())
+	if not series_hint.is_empty():
+		return series_hint
 	if not _has_opponents():
 		return "Нужны два игрока" if rules.mode == Rules.FFA else "Нужен игрок в каждой команде"
 	for member: Dictionary in members.values():
@@ -121,13 +128,18 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 		return "Вы не в комнате"
 	var member := members[peer]
 	var owner: bool = member.id == host
-	if what in ["config", "start", "lobby", "move"] and not owner:
+	if what in ["config", "start", "lobby", "move", "poll", "series"] and not owner:
 		return "Только для ведущего"
-	if what != "leave":
-		var required := Rules.RESULTS if what in ["again", "lobby"] else Rules.LOBBY
+	if what == "series":
+		if phase not in [Rules.LOBBY, Rules.RESULTS]:
+			return "Действие недоступно"
+	elif what != "leave":
+		var required := Rules.RESULTS if what in ["again", "lobby", "poll", "vote"] else Rules.LOBBY
 		if phase != required:
 			return "Действие недоступно"
-	if what not in ["config", "team", "ready", "move"] and not args.is_empty():
+	if series.voting() and what not in ["vote", "leave"]:
+		return "Идёт выбор карты"
+	if what not in ["config", "team", "ready", "move", "series", "vote"] and not args.is_empty():
 		return "Неверная команда"
 	match what:
 		"config":
@@ -138,6 +150,24 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 			if args == rules:
 				return ""
 			_configure(args)
+		"series":
+			if args.size() != 1 or not (args.get("keep") is bool):
+				return "Выберите действие с серией"
+			var error := series.decision(args.keep)
+			if not error.is_empty():
+				return error
+			_reset_votes()
+		"poll":
+			var error := series.open_poll(rules, tick)
+			if not error.is_empty():
+				return error
+			_reset_votes()
+		"vote":
+			if args.size() != 1 or not (args.get("arena") is int):
+				return "Неверная карта"
+			var error := series.vote(member.id, args.arena, tick)
+			if not error.is_empty():
+				return error
 		"move":
 			if rules.mode != Rules.TEAMS or args.size() != 2 or not (args.get("id") is int) \
 					or not (args.get("team") is int) or args.team not in [0, 1] or args.id == host:
@@ -156,6 +186,7 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 				return "Команда заполнена"
 			target.slot = seat
 			target.ready = false
+			series.roster_changed()
 		"team":
 			if rules.mode != Rules.TEAMS or args.size() != 1 or not (args.get("team") is int) or args.team not in [0, 1]:
 				return "Неверная команда"
@@ -166,6 +197,7 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 				return "Команда заполнена"
 			member.slot = seat
 			member.ready = owner
+			series.roster_changed()
 		"ready":
 			if owner or args.size() != 1 or not (args.get("ready") is bool):
 				return "Не удалось изменить готовность"
@@ -265,11 +297,13 @@ func depart(peer: int) -> void:
 	var member := members[peer]
 	reservations.erase(peer)
 	members.erase(peer)
+	series.roster_changed(member.id, phase == Rules.LIVE)
 	humans = members.size()
 	if members.is_empty():
 		host = 0
 		round_id = 0
 		rules = Rules.defaults()
+		series = Series.new()
 		_lobby()
 	else:
 		if member.id == host:
@@ -329,6 +363,7 @@ func _lobby() -> void:
 
 func _begin() -> void:
 	# Leave the frozen scoreboard untouched until the host actually starts.
+	series.begin(members)
 	if phase == Rules.RESULTS and Rules.swap_sides(rules):
 		for member: Dictionary in members.values():
 			member.slot = (member.slot + Wire.TEAM_SIZE) % (2 * Wire.TEAM_SIZE)
@@ -361,6 +396,7 @@ func _launch() -> void:
 	_seconds = rules.minutes * 60
 
 func _finish(reason: int, winner: int) -> void:
+	series.record(Rules.arena(rules), winner, members)
 	if race.needed:
 		race.finish(tick)
 	_results = _rows()
@@ -372,6 +408,16 @@ func _finish(reason: int, winner: int) -> void:
 	_seconds = 0
 
 func step(delta: float) -> void:
+	if phase == Rules.RESULTS and series.voting():
+		var chosen := series.step(tick)
+		if chosen >= 0 and chosen in Rules.poll_arenas(rules):
+			if chosen:
+				rules.arena = chosen
+			else:
+				rules.erase("arena")
+		if chosen >= -1:
+			changed.emit()
+		return
 	if phase != Rules.LIVE and phase != Rules.COUNTDOWN:
 		return
 	var previous := _seconds
@@ -580,7 +626,10 @@ func _rows() -> Array[Dictionary]:
 func state() -> Dictionary:
 	var waiting := phase == Rules.LOBBY or phase == Rules.RESULTS
 	var hint := _start_hint() if waiting else ""
-	return {"phase": phase, "round_id": round_id, "tick": tick, "host": host,
+	var result := {"phase": phase, "round_id": round_id, "tick": tick, "host": host,
 			"rules": rules.duplicate(), "seconds": _seconds, "red": scores[0], "yellow": scores[1],
 			"winner": _winner, "reason": _reason, "players": _rows(), "can_start": waiting and hint.is_empty(),
 			"hint": hint, "start_tick": start_tick}
+	if waiting:
+		series.add_snapshot(result)
+	return result

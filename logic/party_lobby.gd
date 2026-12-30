@@ -4,6 +4,7 @@ extends "res://logic/arena_canvas.gd"
 signal action(what: String, args: Dictionary)
 const Rules = preload("res://logic/party_rules.gd")
 const Options = preload("res://logic/party_options.gd")
+const Series = preload("res://logic/party_series.gd")
 const Access = preload("res://logic/room_access.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Duel = preload("res://logic/duel_panel.gd")
@@ -14,9 +15,10 @@ const SOLO_FIELDS := ["mode", "size", "minutes", "limit", "cash"]
 const LABELS := {"mode": "Режим", "size": "Формат", "bots": "Боты", "minutes": "Время",
 	"limit": "Лимит убийств", "cash": "Очки на старте"}
 const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "presets", "leave", "options"]
-const INTERNET_KEYS := KEYS + ["copy", "requests"]
+const SERIES_KEYS := KEYS + ["series"]
+const INTERNET_KEYS := SERIES_KEYS + ["copy", "requests"]
 const GUESTS := ["guest0", "guest1", "guest2"]
-const TEAM_HOST_KEYS := KEYS + GUESTS
+const TEAM_HOST_KEYS := SERIES_KEYS + GUESTS
 const ONLINE_HOST_KEYS := INTERNET_KEYS + GUESTS
 const ANSWERS := ["allow0", "deny0", "allow1", "deny1", "allow2", "deny2"]
 const REVIEW_KEYS := ["back", "approval"] + ANSWERS + ["prev", "next"]
@@ -30,6 +32,7 @@ const RIGHT_EDGE := 454
 const COLUMN := 218
 var _buttons := Menu.Buttons.new()
 var options := Options.new()
+var series := Series.new()
 var _touch := OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args()
 var _origin := Vector2.ZERO
 var _scale := 1.0
@@ -56,6 +59,9 @@ func _ready() -> void:
 	add_child(options)
 	options.canceled.connect(_close_options)
 	options.applied.connect(_apply_options)
+	add_child(series)
+	series.action.connect(action.emit)
+	series.visibility_changed.connect(_series_changed)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -77,11 +83,13 @@ func _layout() -> void:
 	_scale = clampf(minf(safe.size.x / 480.0, safe.size.y / 270.0), 0.01, 1.0)
 	_origin = (safe.get_center() - PANEL * _scale * 0.5).round()
 	options.place(_origin, _scale)
+	series.place(safe.get_center(), _scale)
 	_buttons.reset()
 	_drop_side = -1
 	if not visible:
 		_page = 0
 		options.hide()
+		series.close()
 		_choosing = false
 		_forget_requests()
 		notice("")
@@ -95,12 +103,14 @@ func update_state(state: Dictionary) -> void:
 		for key in ["rules", "players", "host", "you", "can_start", "hint"]:
 			view[key] = state[key]
 		view.approval = state.get("approval", false) == true
+		view.series = state.get("series", {})
 	if _state == view:
 		return
 	var reset_page: bool = view.is_empty() or _state.is_empty() or view.you != _state.you \
 			or view.rules.mode != _state.rules.mode or view.host != _state.host
 	var changed_player: bool = view.get("you") != _state.get("you")
 	_state = view.duplicate(true)
+	series.sync(_state)
 	_me = Rules.player(_state, _state.get("you", 0))
 	_others.clear()
 	_counts = Vector2i.ZERO
@@ -180,6 +190,8 @@ func _write_clipboard(text: String) -> bool:
 	return true
 
 func notice(message: String, positive := false) -> void:
+	if series.visible and not message.is_empty():
+		series.notice(message)
 	_notice = message.strip_edges()
 	_positive = positive
 	_lifetime = 3.0
@@ -216,7 +228,7 @@ func _keys() -> Array:
 		return PICKER
 	if _can_move():
 		return TEAM_HOST_KEYS if _invite.is_empty() else ONLINE_HOST_KEYS
-	return KEYS if _invite.is_empty() else INTERNET_KEYS
+	return SERIES_KEYS if _invite.is_empty() else INTERNET_KEYS
 
 func _preset_pages() -> int:
 	return ceili(float(_catalog.size()) / CHOICES.size())
@@ -253,7 +265,7 @@ func _review_rect(key: String) -> Rect2:
 	return Rect2()
 
 func _rect(key: String) -> Rect2:
-	if options.visible:
+	if options.visible or series.visible:
 		return Rect2()
 	if _reviewing:
 		return _review_rect(key)
@@ -275,6 +287,9 @@ func _rect(key: String) -> Rect2:
 				return Rect2(157, 171, 71, 32)
 		"leave": return Rect2(LEFT_EDGE, 209, 86, 34)
 		"primary": return Rect2(320, 209, 134, 34)
+		"series":
+			if series.active():
+				return Rect2(101, 209, 214, 34)
 		"prev", "next":
 			if _pages() > 1:
 				return Rect2(124 if key == "prev" else 196, 4, 32, 32)
@@ -303,6 +318,8 @@ func button(key: String) -> Rect2:
 	return Rect2(_origin + box.position * _scale, box.size * _scale) if box.has_area() else Rect2()
 
 func _enabled(key: String) -> bool:
+	if key == "primary" and series.pending():
+		return false
 	if key in GUESTS:
 		return _rect(key).has_area() and not _guest(key).get("away", false)
 	return not _state.is_empty() and _rect(key).has_area() and (_host() or key not in FIELDS)
@@ -365,6 +382,14 @@ func _close_options() -> void:
 	_buttons.reset(KEYS.find("options"))
 	notice("")
 
+func _series_changed() -> void:
+	_buttons.reset()
+	if series.visible:
+		_choosing = false
+		_reviewing = false
+		options.hide()
+	queue_redraw()
+
 func _apply_options(rules: Dictionary) -> void:
 	if not options.visible or not _host() or Rules.scenario(_state.rules) != Rules.CLASSIC:
 		return
@@ -373,6 +398,8 @@ func _apply_options(rules: Dictionary) -> void:
 		action.emit("config", rules)
 
 func close_overlay() -> bool:
+	if series.close():
+		return true
 	if options.visible:
 		options.back()
 		return true
@@ -452,6 +479,8 @@ func _activate(key: String, step := 1) -> void:
 		_move_guest(key, 1 - Wire.side(_guest(key).slot))
 		return
 	match key:
+		"series":
+			series.open()
 		"options":
 			_buttons.reset()
 			options.begin(_state.rules, _host(), _others.size() + 1)
@@ -522,6 +551,7 @@ func _key(event: InputEventKey) -> void:
 	match code:
 		KEY_C: _activate("copy")
 		KEY_O: _activate("options")
+		KEY_V: _activate("series")
 		KEY_1, KEY_KP_1, KEY_R: _activate("red")
 		KEY_2, KEY_KP_2, KEY_Y: _activate("yellow")
 		KEY_PAGEUP: _activate("prev")
@@ -615,6 +645,9 @@ func _preset_swipe(event: InputEventScreenTouch) -> bool:
 
 func handle(event: InputEvent) -> void:
 	if not visible or _state.is_empty():
+		return
+	if series.visible:
+		series.handle(event)
 		return
 	if options.visible:
 		options.handle(event)
@@ -893,12 +926,19 @@ func _footer() -> void:
 	var start := _rect("primary")
 	var ready: bool = not _host() and _me.ready
 	var title := "Начать матч" if _host() else ("Снять готовность" if ready else "Я готов")
-	if _host() and not _state.can_start:
+	if series.pending() or (_host() and not _state.can_start):
 		draw_rect(start, PLATE)
 		caption(start.get_center().x, start.get_center().y, title, 14, Color(LIGHT, 0.60), MID, true)
 	else:
 		panel_button(start, title, not ready, _held("primary") or _focused("primary"), 14)
 	var status: String = _notice if not _notice.is_empty() else _state.hint
+	if series.active() and _notice.is_empty():
+		var rect := _rect("series")
+		draw_rect(rect, PRESSED if _focused("series") else PLATE)
+		caption(208, 219, series.title() + "  ›", 13, ORANGE, MID, true)
+		var hint := "Показать итоги серии" if status.is_empty() else status
+		caption(208, 233, hint if measure(hint, 10) <= 205 else "Подробности серии", 10, LIGHT, MID)
+		return
 	if status.is_empty() and not _host() and ready:
 		status = "Ждём ведущего"
 	elif status.is_empty() and _state.rules.bots:
@@ -939,6 +979,8 @@ func _draw() -> void:
 	if _state.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
+	if series.visible:
+		return
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfa"))
 	if options.visible:

@@ -6,6 +6,7 @@ const Rules = preload("res://logic/party_rules.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Teams = preload("res://logic/duel_panel.gd")
 const FrontMenu = preload("res://logic/front_menu.gd")
+const Series = preload("res://logic/party_series.gd")
 const ROWS := 6
 const TEAM_NAMES := ["Красные", "Жёлтые"]
 const TERMS := ["К", "С", "П", "Урон"]
@@ -24,6 +25,7 @@ var _my_index := -1
 var _ready_count := 0
 var _humans := 0
 var _buttons := FrontMenu.Buttons.new()
+var series := Series.new()
 var _items: Array[String] = []
 var _boxes := {}
 var _origin := Vector2.ZERO
@@ -32,9 +34,13 @@ var _width := 464.0
 var _height := 252.0
 var _row_height := 20.0
 var _message := ""
+var _next_arena := ""
 var _lifetime := 0.0
 
 func _ready() -> void:
+	add_child(series)
+	series.action.connect(action.emit)
+	series.visibility_changed.connect(_overlay_changed)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -44,6 +50,8 @@ func _ready() -> void:
 	_layout()
 
 func notice(message: String) -> void:
+	if series.visible:
+		series.notice(message)
 	_message = message.strip_edges()
 	if _message == _message.to_upper():
 		_message = _message.left(1) + _message.substr(1).to_lower()
@@ -57,10 +65,16 @@ func _process(delta: float) -> void:
 		notice("")
 
 func _reset() -> void:
+	if not visible:
+		series.close()
 	page = 0
 	notice("")
 	_buttons.reset()
 	_layout()
+
+func _overlay_changed() -> void:
+	_buttons.reset()
+	queue_redraw()
 
 static func _points(p: Dictionary) -> int:
 	return p.get("progress", p.kills)
@@ -93,11 +107,21 @@ func update_state(state: Dictionary) -> void:
 		for key in ["phase", "round_id", "you", "host", "rules", "players", "seconds",
 					"red", "yellow", "winner", "reason", "can_start", "hint"]:
 			view[key] = state[key]
+		if state.phase == Rules.RESULTS:
+			view.series = state.get("series", {})
+			view.poll = state.get("poll", {})
 	if view == _state:
 		return
 	var reset: bool = view.get("phase") != _state.get("phase") or view.get("round_id") != _state.get("round_id")
+	if reset or not view.get("poll", {}).is_empty():
+		_next_arena = ""
+	elif not _state.get("poll", {}).is_empty():
+		_next_arena = Rules.arena_title(Rules.arena(view.rules))
 	_state = view.duplicate(true)
+	series.sync(_state)
 	if _state.is_empty():
+		_results = false
+		_host = false
 		_reset()
 		return
 	_teams = _state.rules.mode == Rules.TEAMS
@@ -136,6 +160,7 @@ func _layout() -> void:
 			if area.size.x >= size.x * 0.75 and area.size.y >= size.y * 0.75:
 				safe = area
 	_scale = clampf(minf(safe.size.x / 480.0, safe.size.y / 270.0), 0.01, 1.0)
+	series.place(safe.get_center(), _scale)
 	_width = minf(552, floorf(safe.size.x / _scale) - 16)
 	var rows := clampi(maxi(_groups[0].size(), _groups[1].size()), 1, ROWS)
 	_row_height = 20 if rows == ROWS else 24
@@ -146,14 +171,21 @@ func _layout() -> void:
 	var y := _height - 26 - h * 0.5
 	if _results:
 		boxes.leave = Rect2(10, y, 80, h)
+		if series.active():
+			boxes.series = Rect2(_width - 164, 0, 154, h)
+	var vote := _results and _host and not series.pending() and Series.can_poll(_state.rules)
 	if pages > 1:
-		var x := (_width - 130) * 0.5 if _results and _host else _width * 0.5
-		boxes.prev = Rect2(x - 60, y, 38, h)
-		boxes.next = Rect2(x + 22, y, 38, h)
+		var x := 150.0 if _results and _host else _width * 0.5
+		boxes.prev = Rect2(x - 56, y, 38, h)
+		boxes.next = Rect2(x + 18, y, 38, h)
 	if _results:
 		if _host:
-			boxes.lobby = Rect2(_width - 220, y, 88, h)
-		boxes.again = Rect2(_width - 126, y, 116, h)
+			if vote:
+				boxes.poll = Rect2(_width - 253, y, 61, h)
+			boxes.lobby = Rect2(_width - 186, y, 98, h)
+			boxes.again = Rect2(_width - 82, y, 72, h)
+		else:
+			boxes.again = Rect2(_width - 126, y, 116, h)
 	else:
 		boxes.close = Rect2(_width - 109, y, 99, h)
 	if _state.get("phase", -1) not in [Rules.LIVE, Rules.RESULTS]:
@@ -178,7 +210,8 @@ func available(what: String) -> bool:
 	match what:
 		"prev": return page > 0
 		"next": return page + 1 < pages
-		"again": return _state.can_start if _host else not _mine.get("ready", false)
+		"again": return not series.pending() and (_state.can_start if _host else not _mine.get("ready", false))
+		"lobby": return not series.pending()
 	return true
 
 func _target(pos: Vector2) -> int:
@@ -193,6 +226,8 @@ func _choose(what: String) -> void:
 	if what in ["prev", "next"]:
 		page += 1 if what == "next" else -1
 		queue_redraw()
+	elif what == "series":
+		series.open()
 	else:
 		action.emit(what, {})
 
@@ -210,6 +245,9 @@ func _move_focus(step: int) -> void:
 func handle(event: InputEvent) -> void:
 	if not visible or _items.is_empty():
 		return
+	if series.visible:
+		series.handle(event)
+		return
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if _buttons._pointer == FrontMenu.Buttons.NONE:
 			_choose("prev" if event.button_index == MOUSE_BUTTON_WHEEL_UP else "next")
@@ -219,6 +257,9 @@ func handle(event: InputEvent) -> void:
 			return
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 		if code != KEY_ESCAPE and _buttons._pointer != FrontMenu.Buttons.NONE:
+			return
+		if code in [KEY_V, KEY_M]:
+			_choose("series" if code == KEY_V else "poll")
 			return
 		if code in [KEY_PAGEUP, KEY_PAGEDOWN] or (pages > 1 and code in [KEY_LEFT, KEY_RIGHT]):
 			_choose("prev" if code in [KEY_PAGEUP, KEY_LEFT] else "next")
@@ -270,7 +311,13 @@ func _font_size(text: String, width: float, px: int, bold := false, minimum := 1
 
 func _header() -> void:
 	var right := _width - 13
-	if _results:
+	if series.active():
+		var rect: Rect2 = _boxes.series
+		draw_rect(rect, PRESSED if _buttons.focus == _items.find("series") else PLATE)
+		var label := series.title() + "  ›"
+		caption(rect.get_center().x, 18, label, _font_size(label, 144, 13, true), ORANGE, MID, true)
+		right = rect.position.x - 8
+	elif _results:
 		var reason := _reason()
 		caption(right, 19, reason, 13, LIGHT, RIGHT)
 		right -= measure(reason, 13) + 12
@@ -354,39 +401,49 @@ func _summary() -> void:
 			_place(_my_index), _mine.kills, _mine.deaths, _mine.assists, _mine.damage]
 		var px := _font_size(personal, _width - 32 - measure(status, status_px, true), 12, true, 9)
 		caption(12, y, personal, px, BLUE, LEFT, true)
+	elif not _next_arena.is_empty():
+		caption(12, y, "Следующая карта  ·  " + _next_arena, 12, BLUE, LEFT, true)
+	elif series.active():
+		caption(12, y, _reason(), 11, LIGHT)
 	elif _teams:
 		caption(12, y, "К   убийства       С   смерти       П   помощь", 11, LIGHT)
 	if _results:
 		caption(_width - 12, y, status, status_px, ORANGE if _state.can_start else LIGHT, RIGHT, true)
 
 func _footer() -> void:
-	var labels := {"close": "Закрыть", "leave": "Выйти", "lobby": "В лобби", "again": "Начать реванш" if _host else "Хочу реванш"}
+	var labels := {"close": "Закрыть", "leave": "Закончить", "lobby": "Сменить режим", "poll": "Карта",
+			"again": "Ещё раз" if _host else "Хочу реванш"}
 	if not _host and _mine.get("ready", false):
 		labels.again = "Вы готовы"
 	for i in _items.size():
 		var key := _items[i]
+		if key == "series":
+			continue
 		var box: Rect2 = _boxes[key]
 		var enabled := available(key)
 		var point := box.get_center()
 		var primary := key in ["close", "again"]
 		var text: String = labels.get(key, "")
+		var px := _font_size(text, box.size.x - 10, 14, true)
 		if enabled:
-			panel_button(box, text, primary, _buttons.held == i)
+			panel_button(box, text, primary, _buttons.held == i, px)
 			if _buttons.focus == i:
 				draw_rect(box.grow(-1), COAL if primary else ORANGE, false, 1.0)
 		else:
 			draw_rect(box, Color(PLATE, 0.65))
-			caption(point.x, point.y, text, 14, LIGHT, MID, true)
+			caption(point.x, point.y, text, px, LIGHT, MID, true)
 		if key in ["prev", "next"]:
 			var d := -3 if key == "prev" else 3
 			stroke(point, PackedVector2Array([Vector2(-d,-6), Vector2(d,0), Vector2(-d,6)]), CHALK if enabled else PRESSED, 2.0)
 			if key == "prev":
-				caption(point.x + 41, point.y, "%d / %d" % [page + 1, pages], 12, LIGHT, MID, true)
+				caption(point.x + 37, point.y, "%d / %d" % [page + 1, pages], 12, LIGHT, MID, true)
 
 func _draw() -> void:
 	if _items.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
+	if series.visible:
+		return
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(Rect2(0, 0, _width, _height), Color("15191cfa"))
 	_header()

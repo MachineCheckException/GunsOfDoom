@@ -75,6 +75,8 @@ func _leave() -> void:
 	action.emit("leave", {})
 
 func back(live: bool) -> void:
+	if board.visible and board.series.close():
+		return
 	if live:
 		action.emit("close", {})
 	elif gate.visible:

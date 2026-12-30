@@ -7,10 +7,12 @@ const Rules = preload("res://logic/party_rules.gd")
 enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, REQUESTS }
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED, DENIED }
 const PROOF_BYTES := 16
-const VERSION := 7
+const VERSION := 8
+const Extras = preload("res://logic/room_extras.gd")
+const EXTENSIONS := 128
 const MAX_REQUESTS := 12
 const AWAY := 128
-const COMMANDS := ["config", "team", "ready", "start", "again", "lobby", "approval", "answer", "move"]
+const COMMANDS := ["config", "team", "ready", "start", "again", "lobby", "approval", "answer", "move", "series", "poll", "vote"]
 const MAX_NICK_BYTES := 2 * Rules.MAX_NAME
 const MAX_TEXT := 144
 const HEADER := 37
@@ -136,6 +138,17 @@ static func action(what: String, args: Dictionary, state: Dictionary) -> PackedB
 				return PackedByteArray()
 			data.append(args.id)
 			data.append(args.team)
+		"series":
+			if args.size() != 1 or not (args.get("keep") is bool):
+				return PackedByteArray()
+			data.append(int(args.keep))
+		"poll":
+			if not args.is_empty():
+				return PackedByteArray()
+		"vote":
+			if args.size() != 1 or not (args.get("arena") is int) or Rules.arena_capacity(args.arena) <= 0:
+				return PackedByteArray()
+			data.append(args.arena)
 		"team":
 			if args.get("team") not in [0, 1]:
 				return PackedByteArray()
@@ -182,6 +195,14 @@ static func request(data: PackedByteArray, round_id: int, phase: int) -> Diction
 			if data.size() != 9 or not data[7] or data[7] > Wire.TEAM_SLOTS or data[8] > 1:
 				return {}
 			args = {"id": data[7], "team": data[8]}
+		"series":
+			if data.size() != 8 or data[7] > 1:
+				return {}
+			args = {"keep": bool(data[7])}
+		"vote":
+			if data.size() != 8 or Rules.arena_capacity(data[7]) <= 0:
+				return {}
+			args = {"arena": data[7]}
 		"team", "ready":
 			if data.size() != 8 or data[7] > 1:
 				return {}
@@ -224,12 +245,14 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 		if race:
 			data.append(p.get("progress", 0))
 		data.append_array(nick)
+	if Extras.append(data, state):
+		data[27] |= EXTENSIONS
 	return Frame.packets(data, Kind.PIECE)
 
 static func state(data: PackedByteArray, you: int) -> Dictionary:
 	if data.size() < HEADER or data[0] != Kind.ROOM or data.size() > Wire.TEAM_STATE_BYTES \
 			or data[13] > Rules.RESULTS or data[14] < 1 or data[14] > Wire.TEAM_SLOTS \
-			or data[26] > Rules.LEFT or data[27] > 3 or data[35] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
+			or data[26] > Rules.LEFT or (data[27] & ~EXTENSIONS) > 3 or data[35] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
 		return {}
 	var config := _rules(data, 28, HEADER)
 	if config.is_empty():
@@ -280,10 +303,20 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 				return {}
 			entries[-1].progress = progress
 		at += width + size
-	if at != data.size() or not (connected & (1 << you)) or not (connected & (1 << data[14])):
+	if not (connected & (1 << you)) or not (connected & (1 << data[14])):
 		return {}
-	return {"you": you, "tick": data.decode_u32(1), "round_id": data.decode_u32(5), "start_tick": data.decode_u32(9),
+	var result := {"you": you, "tick": data.decode_u32(1), "round_id": data.decode_u32(5), "start_tick": data.decode_u32(9),
 			"phase": phase, "host": data[14], "seconds": data.decode_u16(15),
 			"red": data.decode_u32(17), "yellow": data.decode_u32(21), "winner": winner,
 			"reason": data[26], "can_start": bool(data[27] & 1), "approval": bool(data[27] & 2), "rules": r, "players": entries,
 			"hint": data.slice(hint_at, hint_at + data[35]).get_string_from_utf8()}
+	if data[27] & EXTENSIONS:
+		if not Extras.read(data, at, result):
+			return {}
+		if result.has("poll") and phase != Rules.RESULTS:
+			return {}
+		if result.has("series") and not r.get("series", 0):
+			return {}
+	elif at != data.size():
+		return {}
+	return result

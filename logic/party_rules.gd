@@ -1,7 +1,7 @@
 extends RefCounted
 ## Rules shared by the host controls, the packet reader and the match authority.
 const Options = preload("res://logic/room_options.gd")
-const OPTIONS := ["arena", "single_primary", "shields", "arsenal", "kit", "allowed_mask", "move"]
+const OPTIONS := ["arena", "single_primary", "shields", "arsenal", "kit", "allowed_mask", "move", "series", "poll"]
 const LOBBY := 0
 const COUNTDOWN := 1
 const LIVE := 2
@@ -80,6 +80,17 @@ static func arena_title(id: int) -> String:
 
 static func arena_capacity(id: int) -> int:
 	return Options.capacity(id)
+
+static func poll_arenas(rules: Dictionary) -> Array[int]:
+	var result: Array[int] = []
+	if "poll" not in OPTIONS or scenario(rules):
+		return result
+	var trial := rules.duplicate()
+	for id in Options.ARENAS.size():
+		trial.arena = id
+		if valid(trial):
+			result.append(id)
+	return result
 
 static func training(r: Dictionary) -> bool:
 	return r.get("arsenal", 0) == 3

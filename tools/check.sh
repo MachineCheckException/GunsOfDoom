@@ -43,6 +43,8 @@ run_check --headless --fixed-fps 70 --script res://tests/lan_room.gd -- --touch 
 run_check --headless --fixed-fps 70 --script res://tests/party_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/presets.gd
 run_check --headless --fixed-fps 70 --script res://tests/custom_rules.gd
+run_check --headless --fixed-fps 70 --script res://tests/series_match.gd
+run_check --headless --fixed-fps 70 --script res://tests/series_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/gun_race.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_gray.gd
@@ -60,7 +62,7 @@ run_check --headless --fixed-fps 70 --script res://tests/party_resume.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd
 run_check --headless --script res://tests/room_directory.gd
-for test in party_name room_access party_lobby party_options party_move party_catalog party_board party_client long_duel race_client auto_return original_client slots_client; do
+for test in party_name room_access party_lobby party_options party_move party_catalog party_board party_series party_client long_duel race_client auto_return original_client slots_client; do
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --mute
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --touch --mute
 done
