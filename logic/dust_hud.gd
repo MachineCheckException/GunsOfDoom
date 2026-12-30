@@ -778,11 +778,11 @@ func _team_map() -> void:
 func _map(p: Player) -> void:
 	var overview := session.layout.overview
 	draw_texture_rect(overview if overview else PLAN, Rect2(128, 26, 224, 220), false)
-	if overview:
+	if overview and not session.callouts.targets.sites:
 		var sites := session.layout.sites()
 		for code in sites:
 			_site(sites[code], code)
-	else:
+	elif not session.callouts.targets.sites:
 		_site(Vector3(28.8, 2.4, -60.4), "A")
 		_site(Vector3(-40, 0, -67.2), "B")
 	if session.team_mode:

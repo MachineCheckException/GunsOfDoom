@@ -140,7 +140,9 @@ func _process(_delta: float) -> void:
 		_run.hud.queue_redraw()
 
 func objectives() -> PackedVector3Array:
-	if not _run.online or not _run.friends or (_until and _run.arena._server_tick >= _until):
+	# Tactical sites and dropped charges are filtered in objective_targets.
+	# Never fall back to raw marks between rounds or for hidden drops.
+	if targets.sites or not _run.online or not _run.friends or (_until and _run.arena._server_tick >= _until):
 		return PackedVector3Array()
 	if _scenario != Rules.RELAY:
 		return _marks

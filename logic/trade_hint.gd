@@ -29,6 +29,12 @@ func prompt(run, action) -> bool:
 	var state: Dictionary = run.arena.room_state
 	if not run.friends or not run.team_mode or state.is_empty() or not Trade.enabled(state.rules):
 		return false
+	var base: int = run.local_team
+	if Rules.charge(state.rules):
+		if not run.shop_enabled():
+			clear()
+			return false
+		base ^= Rules.attack(state)
 	var body: Runner = run.runner
 	if not terms.is_empty():
 		if run.arena._server_tick >= terms.until:
@@ -43,7 +49,7 @@ func prompt(run, action) -> bool:
 			else:
 				action.present(&"wait", terms.id, "Ждём " + who.left(10), "Взамен " + receive_gun if terms.take else title)
 			return true
-	if body.weapon in [Guns.PISTOL, Guns.BLADE] or body.reload_ticks > 0 or not Trade.in_base(run.layout, run.local_team, body.position):
+	if body.weapon in [Guns.PISTOL, Guns.BLADE] or body.reload_ticks > 0 or not Trade.in_base(run.layout, base, body.position):
 		return false
 	var best := 0.60
 	var candidate: Dictionary = {}
@@ -54,7 +60,7 @@ func prompt(run, action) -> bool:
 			continue
 		var to: Vector3 = other.position - body.position
 		var dot := forward.dot(to.normalized())
-		if dot <= best or to.length_squared() > Trade.REACH * Trade.REACH or not Trade.in_base(run.layout, other.team, other.position):
+		if dot <= best or to.length_squared() > Trade.REACH * Trade.REACH or not Trade.in_base(run.layout, base, other.position):
 			continue
 		var mask := Runner.unpack_mask(other.gear, other.extra)
 		if mask & (1 << (body.weapon - 1)):

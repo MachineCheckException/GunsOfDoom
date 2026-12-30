@@ -14,6 +14,8 @@ const ALLY := 7
 const GOAL := 8
 const WOUND := 9
 const FLAG := 10
+const CHARGE := 12
+const SITE := 13
 const AID := Color("78f3b8")
 var _run
 var _signals
@@ -86,7 +88,7 @@ func wounded() -> PackedVector3Array:
 
 func _pin(pins: PackedVector3Array, here: Vector3, point: Vector3, kind: int, edge := true) -> void:
 	var pixel := Vector2(point.x - here.x, point.z - here.z) * SCALE
-	var ratio := pixel.abs() / (WINDOW * 0.5 - Vector2(4, 4))
+	var ratio := pixel.abs() / (WINDOW * 0.5 - Vector2.ONE * (5 if kind >= CHARGE else 4))
 	if ratio.x > 1.0 or ratio.y > 1.0:
 		if not edge:
 			return
@@ -113,9 +115,16 @@ func _sample() -> Dictionary:
 	var goals: PackedVector3Array = _signals.objectives()
 	if not _signals.targets.rows.is_empty():
 		var primary: Dictionary = _signals.targets.rows[0]
-		for row: Dictionary in _signals.targets.rows:
+		for i in range(_signals.targets.rows.size() - 1, -1, -1):
+			var row: Dictionary = _signals.targets.rows[i]
 			var kind := GOAL if row.color == ORANGE else Marks.Kind.COVER
-			_pin(pins, center, row.at, FLAG + row.side if row.has("side") else kind)
+			if row.get("charge", false):
+				kind = CHARGE
+			elif row.has("site"):
+				kind = SITE + row.site
+			elif row.has("side"):
+				kind = FLAG + row.side
+			_pin(pins, center, row.at, kind)
 		hint = "%s   %d м" % [primary.name, roundi(here.distance_to(primary.at))]
 		ink = primary.color
 	elif not goals.is_empty():
@@ -161,6 +170,15 @@ func draw_wounds(hud) -> void:
 func _pin_shape(point: Vector2, kind: int) -> void:
 	if kind == WOUND:
 		cross_mark(self, point, 3)
+	elif kind >= SITE:
+		draw_rect(Rect2(point - Vector2(4, 4), Vector2(9, 9)), COAL)
+		caption(point.x, point.y, "A" if kind == SITE else "B", 9, ORANGE if kind == SITE else BLUE, MID, true)
+	elif kind == CHARGE:
+		draw_rect(Rect2(point - Vector2(5, 4), Vector2(10, 8)), COAL)
+		draw_rect(Rect2(point - Vector2(4, 2), Vector2(8, 5)), DANGER)
+		draw_rect(Rect2(point - Vector2(2, 3), Vector2(4, 1)), DANGER)
+		for x in [-2, 0, 2]:
+			draw_rect(Rect2(point + Vector2(x, -1), Vector2(1, 3)), COAL)
 	elif kind in [BOT, ALLY]:
 		draw_circle(point, 2.0, COAL)
 		draw_circle(point, 1.1 if kind == BOT else 1.65, BLUE)

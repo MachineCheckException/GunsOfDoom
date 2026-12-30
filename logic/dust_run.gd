@@ -652,6 +652,9 @@ func shop_enabled() -> bool:
 	if not friends:
 		return true
 	var rules: Dictionary = arena.room_state.get("rules", {})
+	if PartyRules.charge(rules):
+		var objective: Dictionary = arena.room_state.get("objective", {})
+		return objective.get("stage", -1) == 0 and objective.get("until", 0) > arena._server_tick
 	if PartyRules.co_op(rules):
 		var task: Dictionary = arena.room_state.get("objective", {})
 		return task.get("total", -1) == 0 and task.get("until", 0) > arena._server_tick
@@ -1523,6 +1526,11 @@ func step(cmd: Command, delta: float) -> void:
 	# the physical button state, so silence can't fake a trigger release.
 	if mode == Mode.PLAY and options.values.assist:
 		assist.apply(self, cmd)
+	if action.held and action.kind == &"objective":
+		cmd.shoot = false
+		cmd.aim = false
+		cmd.reload = false
+		cmd.switch_to = 0
 	if equipment.slot.preparing():
 		cmd.shoot = false
 	var pressed := cmd.shoot

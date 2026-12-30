@@ -10,11 +10,13 @@ const FRAME := Rect2(128, 26, 224, 220)
 var rows: Array[Dictionary] = []
 var route := Path.new()
 var title := ""
+var sites := false
 var _bases := PackedVector3Array()
 var track := PackedVector3Array()
 
 func clear() -> void:
 	rows.clear()
+	sites = false
 	_bases.clear()
 	track.clear()
 	title = ""
@@ -24,7 +26,10 @@ func _add(at: Vector3, name: String, badge: String, color: Color) -> void:
 
 func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> void:
 	clear()
-	if not run.online or not run.friends or marks.is_empty():
+	if not run.online or not run.friends:
+		return
+	sites = scenario in [Rules.CHARGE_ONE, Rules.CHARGE, Rules.CHARGE_FIVE]
+	if marks.is_empty():
 		return
 	if scenario in [Rules.POINT, Rules.MOVING]:
 		title = "Захват"
@@ -35,16 +40,63 @@ func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> 
 		_flags(marks, status, run.local_team, run.local_slot)
 	elif scenario == Rules.PAYLOAD:
 		_cargo(marks, status, run.layout.arena)
+	elif sites:
+		_charge(marks, status, run, scenario == Rules.CHARGE_ONE)
+
+func _charge(marks: PackedVector3Array, status: Dictionary, run, single: bool) -> void:
+	var stage: int = status.get("stage", 0)
+	if stage < 0 or stage >= 5 or run.local_team not in [0, 1] or (not single and marks.size() < 2):
+		return
+	# Dropping a malformed coordinate would change the meaning of later slots.
+	if marks.size() != status.get("marks", []).size():
+		return
+	var here: Vector3 = run.runner.position
+	var carrier: int = status.get("carrier", -1)
+	var has_charge := marks.size() >= 3
+	var nearest := 0
+	var labels := ["A", "B"]
+	if not single and here.distance_squared_to(marks[1]) < here.distance_squared_to(marks[0]):
+		nearest = 1
+	# Only a coordinate sent explicitly by the server can locate the charge.
+	# Never follow the carrier or infer the site from a peer's transform.
+	if stage >= 3:
+		if not has_charge:
+			return
+		var planted := 0
+		if not single and marks[2].distance_squared_to(marks[1]) < marks[2].distance_squared_to(marks[0]):
+			planted = 1
+		title = "Установлен" if stage == 3 else "Обезвреживание"
+		_add(marks[2], "Заряд " + labels[planted], "", Canvas.DANGER)
+		rows.back().charge = true
+		if stage == 4:
+			_progress(rows.back(), status)
+		return
+	title = "Площадка" if single else "Площадки"
+	if stage == 1 and has_charge and carrier < 0:
+		_add(marks[2], "Заряд", "", Canvas.DANGER)
+		rows.back().charge = true
+		rows.back().detail = "Выпал"
+	if stage == 2:
+		title = "Установка"
+	for i in (1 if single else 2):
+		var index := nearest if i == 0 else 1 - nearest
+		_add(marks[index], "Точка " + labels[index], labels[index], Canvas.ORANGE if index == 0 else Canvas.BLUE)
+		rows.back().site = index
+	if stage == 2 and carrier >= 0 and carrier == run.local_slot:
+		_progress(rows[0], status)
+
+func _progress(row: Dictionary, status: Dictionary) -> void:
+	var total: int = status.get("total", 0)
+	if total > 0:
+		var fraction := clampf(float(status.get("progress", 0)) / total, 0, 1)
+		row.detail = "%d%%" % roundi(fraction * 100)
+		row.progress = fraction
 
 func _cargo(marks: PackedVector3Array, status: Dictionary, arena: int) -> void:
 	title = "Попытка %d" % clampi(status.get("stage", 1), 1, 2)
 	_add(marks[0], "Груз", "", Canvas.ORANGE)
 	rows.back().cargo = true
-	var total: int = status.get("total", 0)
-	if total > 0:
-		var fraction := clampf(float(status.get("progress", 0)) / total, 0, 1)
-		rows.back().detail = "%d%%" % roundi(fraction * 100)
-		rows.back().progress = fraction
+	_progress(rows.back(), status)
 	if marks.size() < 2:
 		return
 	_add(marks[1], "Рубеж", ">", Canvas.BLUE)
@@ -130,7 +182,7 @@ func _world(panel, row: Dictionary, area: Rect2) -> void:
 	if row.has("progress"):
 		panel.draw_rect(Rect2(box.position.x + 3, box.end.y - 2, (box.size.x - 6) * row.progress, 1.5), row.color)
 	if area.has_point(aim) and panel._free(Rect2(aim - Vector2(5, 5), Vector2(10, 10))):
-		if row.get("flag", false) or row.get("cargo", false):
+		if row.get("flag", false) or row.get("cargo", false) or sites:
 			_badge(panel, aim.round(), row)
 			return
 		panel.draw_circle(aim, 4, Canvas.COAL)
@@ -163,6 +215,12 @@ func _walk(hud, run, end: Vector3, color: Color) -> float:
 
 func _badge(hud, at: Vector2, row: Dictionary) -> void:
 	hud.draw_circle(at, 9.0, Canvas.COAL)
+	if row.get("charge", false):
+		hud.draw_rect(Rect2(at - Vector2(6, 3), Vector2(12, 8)), row.color)
+		hud.draw_rect(Rect2(at - Vector2(3, 5), Vector2(6, 2)), row.color)
+		for x in [-3, 0, 3]:
+			hud.draw_line(at + Vector2(x, -1), at + Vector2(x, 3), Canvas.COAL, 1.4)
+		return
 	if row.get("cargo", false):
 		hud.draw_rect(Rect2(at - Vector2(5, 4), Vector2(10, 8)), row.color, false, 1.5)
 		hud.draw_line(at + Vector2(-4, 3), at + Vector2(4, -3), row.color, 1.5, true)
@@ -206,7 +264,9 @@ func draw_map(hud, run) -> void:
 	for i in rows.size():
 		var row := rows[i]
 		var point: Vector2 = hud._project(row.at)
-		_badge(hud, point.clamp(frame.position, frame.end).round(), row)
+		# A planted or dropped charge wins over a nearby site letter.
+		if i == 0 or not rows[0].get("charge", false) or point.distance_to(hud._project(rows[0].at)) >= 17:
+			_badge(hud, point.clamp(frame.position, frame.end).round(), row)
 		var distance := roundi(row.at.distance_to(run.runner.position))
 		var y := 82 + i * 27
 		_badge(hud, Vector2(375, y), row)
