@@ -11,6 +11,7 @@ const BARRIER := 8
 const DATA := {
 	LONG: preload("res://logic/arena_long.gd"),
 	MID: preload("res://logic/arena_mid.gd"),
+	TUNNELS: preload("res://logic/arena_tunnels.gd"),
 }
 const UNITS := 40.0
 const RECENT := 12 * 70

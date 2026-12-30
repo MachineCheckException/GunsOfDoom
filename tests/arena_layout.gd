@@ -213,6 +213,21 @@ func _physics_process(_dt: float) -> bool:
 		_isolation(_at(Vector2(232, 1444)), Vector3.RIGHT)
 		_isolation(_at(Vector2(-162, 1520)), Vector3.FORWARD)
 		_isolation(_at(Vector2(-498, 1520), -3.195), Vector3.FORWARD)
+		layout.configure(Layout.TUNNELS, true)
+		return false
+	if layout.arena == Layout.TUNNELS:
+		_set_mask(Layout.TUNNELS)
+		var data: GDScript = Layout.DATA[Layout.TUNNELS]
+		_routes(data)
+		_respawns(data)
+		_ffa(4)
+		var shooter := _at(Vector2(-1860, 1236), 0.805 + Runner.EYE)
+		_check(layout.exposed(space, shooter, _at(Vector2(-1550, 1236), 0.805)), "main corridor obscured")
+		_check(not layout.exposed(space, shooter, _at(Vector2(-1600, 1072), 0.805)), "no cover on back route")
+		_isolation(_at(Vector2(-1680, 812), 0.805), Vector3.BACK)
+		_isolation(_at(Vector2(-1980, 1624), 0.805), Vector3.FORWARD)
+		_isolation(_at(Vector2(-1304, 1100), 0.805), Vector3.RIGHT)
+		_isolation(_at(Vector2(-2084, 1216), 0.805), Vector3.LEFT)
 		layout.configure(Layout.FULL, false)
 		return false
 	_check(layout.get_child_count() == 0, "barriers still present")
