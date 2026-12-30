@@ -3,6 +3,7 @@ extends RefCounted
 ## The duel pilot supplies navigation, aim error and live line-of-sight checks.
 const Pilot = preload("res://logic/arena_bot.gd")
 const Routes = preload("res://logic/team_routes.gd")
+const Order = preload("res://logic/team_order.gd")
 const Runner = preload("res://logic/runner.gd")
 const Command = preload("res://logic/controls.gd")
 const Landmarks = preload("res://logic/net_spawns.gd")
@@ -30,6 +31,8 @@ class SquadPilot extends Pilot:
 	var departing := true
 	var routes: Routes
 	var fixed_goal := false
+	var directed := false
+	var steering_point := Vector3.INF
 	var skill := Skill.STANDARD
 	var smoke_test := Callable()
 	var _eye := Vector3.ZERO
@@ -95,14 +98,16 @@ class SquadPilot extends Pilot:
 
 	func _route(space: PhysicsDirectSpaceState3D, actor: Runner, destination: Vector3,
 			delta: float) -> Vector3:
-		if routes:
+		if routes or directed:
 			# Crossing a surveyed corner must not inherit the 650 ms
 			# pursuit cooldown for a moving enemy. Never cut the first door.
-			if fixed_goal and _destination != destination:
+			if fixed_goal and _destination != destination and (not directed or _replan <= 0.0
+					or _destination.distance_squared_to(destination) > 4.0):
 				_path.clear()
 				_replan = 0.0
 				_destination = Vector3.INF
-			return super._route(space, actor, destination, delta)
+			steering_point = super._route(space, actor, destination, delta)
+			return steering_point
 		var point := super._route(space, actor, destination, delta)
 		if not departing:
 			return point
@@ -122,6 +127,10 @@ class SquadPilot extends Pilot:
 		return point
 
 	func _attack(actor: Runner, cmd: Command, distance: float, aim_error: float) -> void:
+		if actor.weapon == Runner.Ballistics.BLADE:
+			cmd.shoot = distance <= Runner.Ballistics.shot_range(actor.weapon) and aim_error <= 0.11 \
+					and actor.cooldown <= 1 and _reaction <= 0 and _pause <= 0
+			return
 		if actor.weapon == Runner.Ballistics.RIVET:
 			cmd.aim = distance >= 6 and distance <= hold_range
 		if distance < 4.4 and actor.has_weapon(2) and actor.weapon == 1:
@@ -139,6 +148,8 @@ class SquadPilot extends Pilot:
 		cmd.shoot = actor.is_on_floor() and (distance < 9 or actor.ballistics.pace < 0.2)
 
 	func confirm_shot(actor: Runner) -> void:
+		if actor.weapon == Runner.Ballistics.BLADE:
+			return
 		# Only count an actual shot. An ally crossing the muzzle must not
 		# consume a round or put the bot into a full burst recovery.
 		if _rounds == 0:
@@ -151,6 +162,8 @@ class SquadPilot extends Pilot:
 			_pause = _rng.randf_range(0.52, 0.76)
 
 var _pilot := SquadPilot.new()
+var task := Order.new()
+var melee_only := false
 var _full_map := _pilot._lanes
 var _lane := PackedVector3Array()
 var _patrol := PackedVector3Array()
@@ -172,7 +185,10 @@ var _shift := 0.0
 var _nearby: Array[Runner] = []
 
 func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> void:
+	task.reset()
+	melee_only = false
 	_pilot.reset()
+	_pilot.directed = false
 	_pilot.routes = null
 	_pilot.fixed_goal = false
 	_pilot._lanes = _full_map
@@ -224,6 +240,19 @@ func set_routes(routes: Routes, start: int, member: int, deaths: int, joining :=
 func drop_contact(actor: Runner) -> void:
 	forget(actor)
 	_nearby.erase(actor)
+
+func order(point: Vector3, priority := 50, ttl := 2.0, role := &"move", watch := Vector3.INF) -> bool:
+	var new_task := role != task.role or priority != task.priority
+	if not task.set_goal(point, priority, ttl, role, watch):
+		return false
+	if new_task:
+		_pilot._destination = Vector3.INF
+		_pilot._path.clear()
+		_pilot._replan = 0.0
+	return true
+
+func mark(point: Vector3, ttl := 4.0) -> bool:
+	return order(point, Order.MARK, ttl, &"mark")
 
 func forget(target: Runner) -> void:
 	if _pilot.scanned == target:
@@ -347,6 +376,11 @@ func _scan_enemies(actor: Runner, enemies: Array[Runner], allies: Array[Runner])
 
 func _destination(actor: Runner, enemies: Array[Runner]) -> Vector3:
 	_pilot.fixed_goal = false
+	_pilot.directed = task.time > 0.0 and not ((_focus or (_last_seen.is_finite() and _pursuit > 0.0))
+			and (melee_only or actor.weapon == Runner.Ballistics.BLADE or task.role in [&"attack", &"mark"]))
+	if _pilot.directed:
+		_pilot.fixed_goal = true
+		return task.point
 	if _pursuit > 0 and not _glance:
 		var point := _last_seen if _last_seen.is_finite() else _heard
 		if actor.position.distance_squared_to(point) > 0.65:
@@ -355,13 +389,19 @@ func _destination(actor: Runner, enemies: Array[Runner]) -> Vector3:
 	_pilot.fixed_goal = true
 	while _leg < _lane.size():
 		var marker := _lane[_leg]
-		if not _reached(actor.position, marker):
+		var bypass := task.remaining > 0.0 and _leg + 1 < _lane.size() and marker.distance_to(task.alert) < task.reach
+		if not bypass and not _reached(actor.position, marker):
 			return marker
 		_leg += 1
 	if enemies.is_empty():
-		return Vector3.INF
+		return actor.position if task.remaining > 0.0 else Vector3.INF
 	if _reached(actor.position, _patrol[_waypoint]):
 		_waypoint = (_waypoint + 1) % _patrol.size()
+	if task.remaining > 0.0:
+		for i in _patrol.size():
+			if _patrol[_waypoint].distance_to(task.alert) >= task.reach:
+				break
+			_waypoint = (_waypoint + 1) % _patrol.size()
 	return _patrol[_waypoint]
 
 func _reached(feet: Vector3, marker: Vector3) -> bool:
@@ -416,6 +456,128 @@ func _space_out(actor: Runner, cmd: Command) -> void:
 		pace = minf(pace, clampf((gap - 0.60) / 1.5, 0.33, 1))
 	cmd.move *= pace
 
+func _watch(actor: Runner, cmd: Command, at: Vector3, delta: float) -> void:
+	var offset := at - actor.position
+	if absf(offset.x) + absf(offset.z) < 0.05:
+		return
+	var turn := wrapf(atan2(offset.z, offset.x) - actor.yaw, -PI, PI)
+	var yaw := clampf(turn, -Pilot.TURN_RATE * delta, Pilot.TURN_RATE * delta)
+	# Preserve world-space steering while looking across the route.
+	cmd.move = cmd.move.rotated(cmd.look.x - yaw)
+	cmd.look.x = yaw
+	_pilot.heading = Vector2.from_angle(actor.yaw + yaw)
+
+func _local_move(cmd: Command, direction: Vector2) -> void:
+	cmd.move = Vector2(_pilot.heading.dot(direction), _pilot.heading.cross(direction))
+	cmd.sprint = true
+
+func _follow_order(actor: Runner, cmd: Command, delta: float) -> void:
+	if task.arrived(actor.position):
+		cmd.move = Vector2.ZERO
+		cmd.sprint = false
+		cmd.jump = false
+		if not _focus:
+			if task.watch.is_finite():
+				_watch(actor, cmd, task.watch, delta)
+			elif _heard.is_finite():
+				_watch(actor, cmd, _heard, delta)
+			else:
+				cmd.look.x = 0.0
+				_pilot.heading = Vector2.from_angle(actor.yaw)
+		return
+	# Couriers have to touch the item or reach the base even under fire.
+	# Escorts and guards can stop to return fire, then rejoin the group.
+	if not cmd.sprint and task.role in [&"carry", &"move", &"flank"]:
+		_local_move(cmd, _pilot._steer(actor, _pilot.steering_point, cmd, delta))
+
+func _close_in(actor: Runner, cmd: Command) -> void:
+	var diff := _focus.position - actor.position
+	var direction := Vector2(diff.x, diff.z)
+	if direction.length_squared() <= 1.10:
+		cmd.move = Vector2.ZERO
+		cmd.sprint = false
+		return
+	# A visible enemy can still stand on the far side of a railing or pit.
+	# Keep following the route if the next metre is not walkable.
+	direction = direction.normalized()
+	if _pilot._can_step(actor.get_world_3d().direct_space_state, actor.position, direction):
+		_local_move(cmd, direction)
+	elif not cmd.sprint:
+		var point := _pilot._lanes.get_point_position(_pilot._path[_pilot._leg]) \
+				if _pilot._leg < _pilot._path.size() else _pilot._destination
+		var move := Vector2(point.x - actor.position.x, point.z - actor.position.z)
+		if move.is_finite():
+			_local_move(cmd, move.limit_length(0.65) / 0.65)
+
+func _rejoin(actor: Runner, space: PhysicsDirectSpaceState3D) -> bool:
+	# After circling the hazard the old path can still point to its centre.
+	# Skip only threatened vertices and only if the visible, level floor now
+	# leads to the following corner. Never cut across a railing or drop.
+	var next := _pilot._leg
+	while next < _pilot._path.size():
+		var point := _pilot._lanes.get_point_position(_pilot._path[next])
+		if point.distance_to(task.alert) > task.reach + 0.40:
+			break
+		next += 1
+	if next == _pilot._leg:
+		return false
+	var goal := _pilot._lanes.get_point_position(_pilot._path[next]) if next < _pilot._path.size() else _pilot._destination
+	var motion := goal - actor.position
+	if absf(motion.y) > 0.3 or motion.length_squared() > 144.0 or motion.dot(actor.position - task.alert) < 0:
+		return false
+	motion.y = 0.0
+	if actor.test_move(actor.global_transform, motion):
+		return false
+	var samples := maxi(1, ceili(motion.length() / 0.55))
+	for i in range(1, samples + 1):
+		var step := actor.position + motion * (float(i) / samples)
+		if _pilot._clear(space, step + Vector3.UP * 0.25, step - Vector3.UP * 0.45):
+			return false
+	_pilot._leg = next
+	task.escape = Vector2(motion.x, motion.z).normalized()
+	return true
+
+func _avoid(actor: Runner, cmd: Command) -> void:
+	var diff := actor.position - task.alert
+	var away := Vector2(diff.x, diff.z)
+	var distance := diff.length()
+	if distance > task.reach + 1.45 or absf(diff.y) >= task.reach:
+		return
+	var intended := _pilot.heading * cmd.move.x - _pilot.heading.orthogonal() * cmd.move.y
+	away = away.normalized() if not away.is_zero_approx() else _pilot.heading
+	# A bot already outside the area can leave freely, but may not follow
+	# its next patrol waypoint straight back into the same active hazard.
+	if distance > task.reach + 0.40 and intended.dot(away) >= -0.02:
+		return
+	_pilot._stalled = 0.0
+	_pilot._best = INF
+	if task.retry <= 0.0:
+		task.retry = 0.085
+		task.escape = Vector2.ZERO
+		var space := actor.get_world_3d().direct_space_state
+		if distance > task.reach and _rejoin(actor, space):
+			_local_move(cmd, task.escape)
+			return
+		var best := -INF
+		var desired := away if distance <= task.reach else away.orthogonal() * _side
+		for angle: float in [0.0, 0.58, -0.58, 1.14, -1.14, 1.57, -1.57]:
+			var heading := desired.rotated(angle * _side)
+			var gain := heading.dot(away)
+			var score := 2.0 * gain + 0.45 * heading.dot(intended) if distance <= task.reach else \
+					heading.dot(intended) + 0.25 * heading.dot(desired)
+			if gain < -0.01 or score <= best or not _pilot._can_step(space, actor.position, heading):
+				continue
+			if actor.test_move(actor.global_transform, Vector3(heading.x, 0, heading.y) * 0.55):
+				continue
+			task.escape = heading
+			best = score
+	if task.escape.is_zero_approx():
+		cmd.move = Vector2.ZERO
+		cmd.sprint = false
+	else:
+		_local_move(cmd, task.escape)
+	cmd.jump = false
+
 func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta: float,
 		cmd: Command = null) -> Command:
 	if cmd == null:
@@ -432,6 +594,12 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		cmd.reload = false
 		cmd.switch_to = 0
 	if actor.hp <= 0:
+		return cmd
+	if task.time > 0.0 or task.remaining > 0.0:
+		task.advance(delta)
+	if melee_only and actor.weapon != Runner.Ballistics.BLADE:
+		if actor.has_weapon(Runner.Ballistics.BLADE):
+			cmd.switch_to = Runner.Ballistics.BLADE
 		return cmd
 	_stagger -= delta
 	_shift -= delta
@@ -460,7 +628,7 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 	var goal := _destination(actor, enemies)
 	if not goal.is_finite():
 		return cmd
-	if not _focus and _pursuit > 0 and not _glance:
+	if not _focus and _pursuit > 0 and not _glance and not _pilot.directed and task.remaining <= 0.0:
 		# Turn to investigate a sound before continuing down the old route.
 		# Seeing the target still requires a fresh scan and reaction time.
 		var turn := wrapf(atan2(goal.z - actor.position.z, goal.x - actor.position.x) - actor.yaw, -PI, PI)
@@ -470,14 +638,8 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 			return cmd
 	_pilot.pursue(actor, _focus, goal, delta, cmd)
 	_pilot.scanned = null
-	if _glance and not _focus:
-		var offset := _heard - actor.position
-		var turn := wrapf(atan2(offset.z, offset.x) - actor.yaw, -PI, PI)
-		var yaw := clampf(turn, -Pilot.TURN_RATE * delta, Pilot.TURN_RATE * delta)
-		# Preserve world-space steering while looking across the route.
-		cmd.move = cmd.move.rotated(cmd.look.x - yaw)
-		cmd.look.x = yaw
-		_pilot.heading = Vector2.from_angle(actor.yaw + yaw)
+	if _glance and not _focus and not _pilot.directed:
+		_watch(actor, cmd, _heard, delta)
 	if _focus:
 		if _pilot._aim.is_finite():
 			_remember(_focus)
@@ -514,4 +676,10 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		_pilot._sidestep = _side
 	if _stagger > 0.0 or not _nearby.is_empty():
 		_space_out(actor, cmd)
+	if _pilot.directed:
+		_follow_order(actor, cmd, delta)
+	if _focus and actor.weapon == Runner.Ballistics.BLADE:
+		_close_in(actor, cmd)
+	if task.remaining > 0.0:
+		_avoid(actor, cmd)
 	return cmd

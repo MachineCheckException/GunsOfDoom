@@ -58,6 +58,69 @@ func set_smoke_test(test: Callable) -> void:
 	for brain in _brains:
 		brain._pilot.smoke_test = test
 
+func _active_bot(slot: int) -> Fighter:
+	if slot < 0 or slot >= Wire.TEAM_SLOTS:
+		return null
+	var f: Fighter = fighters.get(-1 - slot)
+	return f if f and f.bot and f.body.hp > 0 and not f.eliminated else null
+
+func bot_order(slot: int, point: Vector3, priority := 50, ttl := 2.0,
+		role := &"move", watch := Vector3.INF) -> bool:
+	return _active_bot(slot) != null and _brains[slot].order(point, priority, ttl, role, watch)
+
+func bot_clear_order(slot: int) -> void:
+	if _active_bot(slot):
+		_brains[slot].task.clear()
+
+func bot_at_goal(slot: int) -> bool:
+	var f := _active_bot(slot)
+	return f != null and _brains[slot].task.arrived(f.body.position)
+
+func bot_has_contact(slot: int) -> bool:
+	if not _active_bot(slot):
+		return false
+	var brain := _brains[slot]
+	return brain._focus != null and brain._pilot._aim.is_finite()
+
+func bot_melee(slot: int, enabled := true) -> bool:
+	var f := _active_bot(slot)
+	if not f or (enabled and not f.body.has_weapon(Ballistics.BLADE)):
+		return false
+	_brains[slot].melee_only = enabled
+	return true
+
+func bot_mark(team: int, at: Vector3, ttl := 4.0, responders := 2) -> int:
+	if team < 0 or team > 1 or not at.is_finite() or not is_finite(ttl) or ttl <= 0.0:
+		return 0
+	_refresh_contacts()
+	var choices: Array[Fighter] = []
+	for f in _sides[team].listeners:
+		var brain := _brains[f.slot]
+		if not f.eliminated and brain.task.priority <= Brain.Order.MARK:
+			choices.append(f)
+	choices.sort_custom(func(a: Fighter, b: Fighter) -> bool:
+		return a.body.position.distance_squared_to(at) < b.body.position.distance_squared_to(at))
+	var count := clampi(responders, 0, choices.size())
+	for i in count:
+		_brains[choices[i].slot].mark(at, ttl)
+	return count
+
+func bot_avoid(team: int, at: Vector3, radius: float, ttl: float) -> int:
+	if team < -1 or team > 1 or not at.is_finite() or not is_finite(radius) or radius <= 0.0:
+		return 0
+	if not is_finite(ttl) or ttl <= 0.0:
+		return 0
+	_refresh_contacts()
+	var count := 0
+	var limit := radius + Runner.RUN * ttl + 1.5
+	for side in 2:
+		if team >= 0 and team != side:
+			continue
+		for f in _sides[side].listeners:
+			if f.body.position.distance_squared_to(at) <= limit * limit and not f.eliminated:
+				count += int(_brains[f.slot].task.avoid(f.body.position, at, radius, ttl))
+	return count
+
 func noise(team: int, at: Vector3, radius: float, kind := &"alarm") -> void:
 	if radius <= 0.0 or not is_finite(radius) or team < -1 or team > 1 or not at.is_finite():
 		return
@@ -191,7 +254,9 @@ func _setup_brain(f: Fighter, joining: bool) -> void:
 
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	super._die(victim, attacker)
-	_drop_contacts(victim.body)
+	if victim.body.hp <= 0:
+		_brains[victim.slot].task.reset()
+		_drop_contacts(victim.body)
 
 func _invalidate_contacts() -> void:
 	if _contacts_dirty:
@@ -212,6 +277,8 @@ func _refresh_contacts() -> void:
 	_contacts_dirty = false
 
 func _bot_primary(fighter: Fighter) -> int:
+	if _brains[fighter.slot].melee_only:
+		return 0
 	# The last wave covers the five lanes from behind the first pairs.
 	# Save for a box gun only in those slots. Human purchases stay manual.
 	var member := fighter.slot % Wire.TEAM_SIZE
