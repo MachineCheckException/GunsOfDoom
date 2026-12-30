@@ -32,6 +32,9 @@ class SquadPilot extends Pilot:
 	var routes: Routes
 	var fixed_goal := false
 	var directed := false
+	var moving_goal := false
+	var shortcut := false
+	var shortcut_time := 0.0
 	var steering_point := Vector3.INF
 	var skill := Skill.STANDARD
 	var smoke_test := Callable()
@@ -96,12 +99,50 @@ class SquadPilot extends Pilot:
 			_reaction = _rng.randi_range(bounds.x, bounds.y) / Wire.HZ - 0.000001
 		return angle + _error * (AIM_ERROR[skill] - 1.0)
 
+	func _straight(space: PhysicsDirectSpaceState3D, start: Vector3, end: Vector3) -> bool:
+		# A moving escort must not walk back to its previous graph node on
+		# every update. Check a short corridor at body width, including
+		# support along the full segment and changes of floor elevation.
+		var line := end - start
+		if absf(line.y) > 1.5 or line.length_squared() > 36.0:
+			return false
+		var side := Vector3(-line.z, 0, line.x).normalized() * (Runner.RADIUS + 0.025)
+		var lift := Vector3.UP * 0.56
+		if not _clear(space, start + lift, end + lift) \
+				or not _clear(space, start + lift + side, end + lift + side) \
+				or not _clear(space, start + lift - side, end + lift - side):
+			return false
+		var samples := maxi(1, ceili(line.length() / 0.45))
+		for i in range(1, samples + 1):
+			var spot := start.lerp(end, float(i) / samples)
+			if _clear(space, spot + Vector3.UP * 0.48, spot - Vector3.UP * 0.48):
+				return false
+		return true
+
 	func _route(space: PhysicsDirectSpaceState3D, actor: Runner, destination: Vector3,
 			delta: float) -> Vector3:
+		if directed and moving_goal:
+			shortcut_time -= delta
+			if shortcut_time <= 0.0 or (steering_point != destination and shortcut):
+				shortcut_time = 0.15
+				var direct := _stalled < 0.48 and _straight(space, actor.position, destination)
+				if shortcut != direct:
+					_path.clear()
+					_replan = 0.0
+					_destination = Vector3.INF
+					_stalled = 0.0
+					_best = INF
+				shortcut = direct
+			if shortcut:
+				steering_point = destination
+				return destination
+		else:
+			shortcut = false
+			shortcut_time = 0.0
 		if routes or directed:
 			# Crossing a surveyed corner must not inherit the 650 ms
 			# pursuit cooldown for a moving enemy. Never cut the first door.
-			if fixed_goal and _destination != destination and (not directed or _replan <= 0.0
+			if fixed_goal and _destination != destination and (not directed or (not moving_goal and _replan <= 0.0)
 					or _destination.distance_squared_to(destination) > 4.0):
 				_path.clear()
 				_replan = 0.0
@@ -189,6 +230,9 @@ func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> vo
 	melee_only = false
 	_pilot.reset()
 	_pilot.directed = false
+	_pilot.moving_goal = false
+	_pilot.shortcut = false
+	_pilot.shortcut_time = 0.0
 	_pilot.routes = null
 	_pilot.fixed_goal = false
 	_pilot._lanes = _full_map
@@ -245,7 +289,10 @@ func order(point: Vector3, priority := 50, ttl := 2.0, role := &"move", watch :=
 	var new_task := role != task.role or priority != task.priority
 	if not task.set_goal(point, priority, ttl, role, watch):
 		return false
+	_pilot.moving_goal = false
 	if new_task:
+		_pilot.shortcut = false
+		_pilot.shortcut_time = 0.0
 		_pilot._destination = Vector3.INF
 		_pilot._path.clear()
 		_pilot._replan = 0.0

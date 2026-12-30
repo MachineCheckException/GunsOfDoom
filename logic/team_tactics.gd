@@ -51,7 +51,8 @@ func _ours(f: Match.Fighter) -> bool:
 	return f.life == last.life and f.team == last.team and task.role == last.role and task.point == last.point \
 			and task.priority == last.priority and task.watch == last.watch
 
-func _tell(f: Match.Fighter, point: Vector3, job: StringName, priority: int, watch := Vector3.INF) -> bool:
+func _tell(f: Match.Fighter, point: Vector3, job: StringName, priority: int,
+		watch := Vector3.INF, mobile := false) -> bool:
 	var task := _room._brains[f.slot].task
 	# A carrier can become an escort immediately. Do not cancel a newer
 	# instruction from the mode itself or an allied player's mark.
@@ -59,6 +60,7 @@ func _tell(f: Match.Fighter, point: Vector3, job: StringName, priority: int, wat
 		_room.bot_clear_order(f.slot)
 	if not _room.bot_order(f.slot, point, priority, TTL, job, watch):
 		return false
+	_room._brains[f.slot]._pilot.moving_goal = mobile
 	_assigned[f.slot] = {"life": f.life, "team": f.team, "role": job, "point": point,
 			"priority": priority, "watch": watch}
 	return true
@@ -93,7 +95,8 @@ func _closest(squad: Array[Match.Fighter], at: Vector3, priority := DIRECT) -> M
 			best = distance
 	return choice
 
-func _lead(squad: Array[Match.Fighter], job: StringName, at: Vector3, priority := DIRECT) -> Match.Fighter:
+func _lead(squad: Array[Match.Fighter], job: StringName, at: Vector3, priority := DIRECT,
+		moving := false) -> Match.Fighter:
 	# Keep the assignment stable while two runners pass one another.
 	if squad.is_empty():
 		return null
@@ -101,7 +104,7 @@ func _lead(squad: Array[Match.Fighter], job: StringName, at: Vector3, priority :
 	if leaders.has(job):
 		var current: Dictionary = leaders[job]
 		var actor := _room._active_bot(current.slot)
-		if actor and actor.life == current.life and actor in squad and at == current.point \
+		if actor and actor.life == current.life and actor in squad and (moving or at == current.point) \
 				and (_room._brains[actor.slot].task.priority <= priority or _ours(actor)):
 			return actor
 	var candidate := _closest(squad, at, priority)
@@ -440,4 +443,54 @@ func charge(team: int, attacking: bool, site := Vector3.INF, carrier := -1,
 		var approach: Vector3 = enemy if i % 2 == 0 else _goals.center
 		var post := _cover(f, guard, approach, 1.65 + 1.35 * i)
 		count += int(_tell(f, post, &"hold", DUTY if i < 2 else FREE, _view(f, post, approach)))
+	return count
+
+func _ahead(at: Vector3, distance: float) -> Vector3:
+	# Work along the surveyed cargo route, not a straight projection through
+	# the next wall. Negative distances traverse it from yellow to red.
+	var path: Array[Vector3] = _goals.route
+	var best := INF
+	var leg := 0
+	var spot := at
+	for i in range(1, path.size()):
+		var closest := Geometry3D.get_closest_point_to_segment(at, path[i - 1], path[i])
+		var square := closest.distance_squared_to(at)
+		if square < best:
+			best = square
+			leg = i
+			spot = closest
+	var step := 1 if distance >= 0.0 else -1
+	if step < 0:
+		leg -= 1
+	var left := absf(distance)
+	while leg >= 0 and leg < path.size():
+		var length := spot.distance_to(path[leg])
+		if length >= left:
+			return spot.move_toward(path[leg], left)
+		left -= length
+		spot = path[leg]
+		leg += step
+	return spot
+
+func payload(team: int, cargo: Vector3, attacking: bool) -> int:
+	if not cargo.is_finite():
+		return 0
+	var squad := _squad(team)
+	var lead := _lead(squad, &"cargo", cargo, DIRECT, true)
+	if not lead:
+		return 0
+	squad.erase(lead)
+	var forward := 1.0 if (team == 0) == attacking else -1.0
+	var watch := _ahead(cargo, 7.0 if team == 0 else -7.0)
+	var close := _ahead(cargo, forward * (0.65 if attacking else 1.0))
+	var count := int(_tell(lead, close, &"move", DIRECT, watch, true))
+	for i in squad.size():
+		var f := squad[i]
+		var guard := i == 0
+		var at := _ahead(cargo, forward * 4.0) if guard else cargo
+		var job := &"hold" if guard else &"escort"
+		if i >= 2:
+			at = _cover(f, cargo, _goals.a if i % 2 == 0 else _goals.b, 4.0)
+			job = &"attack"
+		count += int(_tell(f, at, job, DUTY if guard else FREE, watch, true))
 	return count
