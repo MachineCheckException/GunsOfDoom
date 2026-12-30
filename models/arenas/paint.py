@@ -155,7 +155,8 @@ def bake_floor():
             continue
         if bottom < .2:
             rect(contact, x0 - .055, y0 - .055, x1 - x0 + .11, y1 - y0 + .11, 42)
-        shadow.polygon(shadow_hull(x0, y0, x1, y1, top * .56, top * .83), fill=255)
+        if PLAN["name"] == "terminal" or (bottom < .2 and top < 6):
+            shadow.polygon(shadow_hull(x0, y0, x1, y1, top * .56, top * .83), fill=255)
     if PLAN["name"] == "terminal":
         # Cast the bridge and cable shadows across the loading lane.
         for x in [-12.8, 11.9]:
@@ -172,6 +173,9 @@ def bake_floor():
     shadowed = ImageChops.multiply(base, Image.new("RGB", base.size, (157, 179, 209)))
     base = Image.composite(shadowed, base, cast.filter(ImageFilter.GaussianBlur(1.7)))
     base = multiply(base, ao.filter(ImageFilter.GaussianBlur(9)))
+    if PLAN["name"] == "factory":
+        from factory_floor import daylight
+        base = daylight(base, point)
     base.save(ROOT / "deck.png")
 
 

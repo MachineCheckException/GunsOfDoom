@@ -2,7 +2,7 @@ extends "res://tests/arena_layout.gd"
 ## Keep a genuine Dust body in the shared world during all checks.
 const Frame = preload("res://logic/net_frame.gd")
 var desert := Environment.new()
-var ids := [Layout.TERMINAL]
+var ids := [Layout.TERMINAL, Layout.FACTORY]
 var stage := 0
 
 func _initialize() -> void:
@@ -79,7 +79,7 @@ func _physics_process(_dt: float) -> bool:
 			_edges(data)
 			_routes(data)
 			_respawns()
-			_ffa(6)
+			_ffa(10 if id == Layout.FACTORY else 6)
 			_blocked_respawn()
 			layout.configure(Layout.FULL, false)
 		5:

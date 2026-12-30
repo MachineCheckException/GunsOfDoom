@@ -11,7 +11,7 @@ func _run() -> void:
 	await _enter(a, "Шлюз")
 	await _enter(b, "Кран")
 	var old_env := a.get_world_3d().environment
-	for card in [Rules.TERMINAL_BRAWL, Rules.LONG_DUEL]:
+	for card in [Rules.TERMINAL_BRAWL, Rules.SHIFT, Rules.LONG_DUEL]:
 		await _card(a, card)
 		await _lobby(b, "primary")
 		await _lobby(a, "primary")
@@ -31,6 +31,7 @@ func _run() -> void:
 			await _wait(3)
 			await _capture("overview%d" % card)
 			a.change_mode(Run.Mode.PLAY)
+		if room.rules.mode == Rules.FFA:
 			room.fighters[a.arena._peer.get_unique_id()].kills = room.rules.limit
 		else:
 			room.scores[0] = room.rules.limit

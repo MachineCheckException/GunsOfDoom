@@ -12,4 +12,6 @@ The Tide and Ember models, Pulse, Scatter, Viper, Pike and DART equipment, first
 
 The original [Overload container terminal](docs/arenas/terminal.md), its simplified collision shapes, mini-map, handmade industrial materials and Blender source were created for this project. The terminal does not use any of the supplied Dust II geometry or textures.
 
+The [Shift factory](docs/arenas/factory.md) includes an original Blender model, textures, overview and traversal layout made for this game.
+
 [Godot Engine](https://godotengine.org/license/) is distributed separately. The local macOS development bundle includes a copy of the user's Godot executable. Its credits and third-party notices are generated from the local engine into `Contents/Resources/Licenses`.

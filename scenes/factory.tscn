@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://art/factory/geometry.res" id="1_foundry"]
+[ext_resource type="Environment" path="res://art/factory/sky.tres" id="2_air"]
+
+[node name="Factory" type="Node3D"]
+metadata/environment = ExtResource("2_air")
+
+[node name="MachineHall" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_foundry")
+cast_shadow = 0
+
+[node name="Clerestory" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-1.06, -0.317, 0)
+light_color = Color(1, 0.912, 0.777, 1)
+light_energy = 0.8

@@ -22,6 +22,7 @@ const SNIPERS := 2
 const GUN_GAME := 3
 const QUICK_RACE := 4
 const TERMINAL_BRAWL := 5
+const SHIFT := 6
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -34,7 +35,9 @@ const CARDS := {
 	QUICK_RACE: {"title": "Быстрая гонка", "summary": "Mid · 1 убийство на ствол", "arena": 2,
 		"weapon": 1, "mode": FFA, "size": 6, "minutes": 5, "limit": 6, "single": true, "race": 1},
 	TERMINAL_BRAWL: {"title": "Перегрузка", "summary": "Терминал · PULSE + DART", "arena": 5,
-		"weapon": 1, "mode": FFA, "size": 6, "minutes": 5, "limit": 20}
+		"weapon": 1, "mode": FFA, "size": 6, "minutes": 5, "limit": 20},
+	SHIFT: {"title": "Смена", "summary": "Завод · команды 3×3 · магазин", "arena": 6,
+		"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 25, "cash": 400}
 }
 
 static func presets() -> Array[int]:

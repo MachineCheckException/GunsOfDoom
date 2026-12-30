@@ -10,6 +10,14 @@ const VIEWS := {
 		["tunnel", Vector3(17, 1.6, -10.35), Vector3(-6, 1.55, -10.35)],
 		["gate", Vector3(-22.4, 1.6, 1.4), Vector3(-16, 1.5, 4.2)],
 		["yard", Vector3(16, 15, 14), Vector3(-3, 0, -2)]
+	],
+	"factory": [
+		["hall", Vector3(-20.7, 1.62, 1.11), Vector3(4.8, 3.36, -1.3)],
+		["pump", Vector3(-10.4, 1.62, -10.08), Vector3(.36, 2.22, -14.15)],
+		["gallery", Vector3(11.4, 2.8, 10.25), Vector3(.15, 3.28, 13.71)],
+		["hoist", Vector3(8.47, 2.81, 10.3), Vector3(-5.1, 4.02, -1.3)],
+		["switchgear", Vector3(-29, 1.62, -2.95), Vector3(-15, 2.1, 3.25)],
+		["aisle", Vector3(-21, 1.62, -15.85), Vector3(-10.2, 2.3, -14.64)]
 	]
 }
 var map := Layout.new()
