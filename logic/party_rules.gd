@@ -131,7 +131,7 @@ const CARDS := {
 		"mode": FFA, "size": 12, "bots": true, "minutes": 2, "limit": 0, "weapon": 5, "single_primary": true},
 	ESCAPE: {"title": "Побег с грузом", "summary": "Смена · 2×2 · вывезите кейс", "arena": 6,
 		"mode": TEAMS, "size": 2, "bots": true, "minutes": 5, "limit": 1, "weapon": 1},
-	BARRAGE: {"title": "Навесной огонь", "summary": "Крыши · HAMMER · до 6 за 3 минуты", "arena": 7,
+	BARRAGE: {"title": "Навесной огонь", "summary": "Крыши · только HAMMER", "arena": 7,
 		"weapon": 15, "mode": FFA, "size": 6, "bots": true, "minutes": 3, "limit": 6, "single": true}
 }
 
