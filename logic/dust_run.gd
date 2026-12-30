@@ -481,8 +481,11 @@ func edit_controls() -> void:
 func _finish_edit() -> void:
 	change_mode(Mode.SETTINGS)
 
+func shop_enabled() -> bool:
+	return not friends or PartyRules.shop_enabled(arena.room_state.get("rules", {}))
+
 func open_armory() -> void:
-	if mode != Mode.PLAY or runner.hp <= 0 or connecting or _awaiting_weapon:
+	if mode != Mode.PLAY or runner.hp <= 0 or connecting or _awaiting_weapon or not shop_enabled():
 		return
 	_sync_armory()
 	change_mode(Mode.ARMORY)
@@ -497,6 +500,8 @@ func select_weapon(which: int) -> void:
 	if runner.has_weapon(which):
 		_close_armory()
 		_pending.switch_to = which
+		return
+	if not shop_enabled():
 		return
 	if mode != Mode.ARMORY:
 		# A shortcut for a locked gun brings up the price. It never spends.
@@ -876,7 +881,12 @@ func _snapshot(states: Array) -> void:
 		trails.reset()
 		if friends:
 			print("FRIENDS PLAY slot=", local_slot, " roster=", peers.size())
-			toast("Таблица по нажатию на счёт" if mobile else "Tab    Таблица       G    Карта", 119)
+			var rules: Dictionary = arena.room_state.rules
+			var scenario := PartyRules.scenario(rules)
+			if scenario:
+				toast(PartyRules.title(scenario) + ("   ·   до %d" % rules.limit if rules.limit else ""), 148)
+			else:
+				toast("Таблица по нажатию на счёт" if mobile else "Tab    Таблица       G    Карта", 119)
 		elif bot_mode:
 			print("Practice duel ready / VS BOT")
 		elif team_mode:

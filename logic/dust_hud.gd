@@ -395,7 +395,8 @@ func _hit_feedback(p: RunnerType) -> void:
 func _dust_gauges(p: RunnerType) -> void:
 	health_readout(Vector2(11, 233), p.hp, p.armor)
 	ammo_readout(Vector2(375, 235), p.weapon, p.ammo(), p.reload_ticks > 0, false)
-	credits_readout(Vector2(363, 10), p.credits, session.online, false)
+	if session.shop_enabled():
+		credits_readout(Vector2(363, 10), p.credits, session.online, false)
 
 func _announce(y: int, text: String, ink := CHALK) -> void:
 	var px := 11 if text.length() <= 35 else 10
@@ -451,7 +452,11 @@ func _friends_score() -> void:
 		return
 	var clock := Run.PartyRules.clock(state.seconds) if state.rules.minutes else "до %d" % state.rules.limit
 	cut(Rect2(168, 10, 144, 26), Color(COAL, 0.9))
-	caption(240, 22, clock, 13, CHALK, MID, true)
+	if state.rules.minutes and state.rules.limit and Run.PartyRules.scenario(state.rules):
+		caption(240, 18, clock, 11, CHALK, MID, true)
+		caption(240, 29, "до %d" % state.rules.limit, 9, LIGHT, MID)
+	else:
+		caption(240, 22, clock, 13, CHALK, MID, true)
 	if session.team_mode:
 		for side in 2:
 			var points := _score_left if side == 0 else _score_right
@@ -525,14 +530,15 @@ func _eliminated() -> void:
 	var x := roundf(size.x * 0.5)
 	var y := roundf(size.y * 0.5)
 	var recap := not session.defeat_detail.is_empty()
-	cut(Rect2(x - 112, y - 45, 224, 108 if recap else 90), Color(COAL, 0.94), 11)
+	var budget := recap and session.shop_enabled()
+	cut(Rect2(x - 112, y - 45, 224, 108 if budget else 90), Color(COAL, 0.94), 11)
 	caption(x, y - (28 if recap else 21), "Вы погибли", 19, CHALK, MID, true)
 	if recap:
 		caption(x, y - 9, session.defeat_detail, 11, LIGHT, MID)
 	var time := ("%.1f" % session.respawn).replace(".", ",")
 	caption(x, y + 9, "Возрождение через %s с" % time, 13, ORANGE, MID, true)
 	caption(x, y + 28, "Убийства   %d         Смерти   %d" % [session.kills, session.deaths], 10, LIGHT, MID)
-	if recap:
+	if budget:
 		var balance := Ballistics.respawn_credits(session.runner.credits)
 		caption(x, y + 46, "После возрождения   %d очк." % balance, 12, CHALK, MID, true)
 
@@ -562,6 +568,8 @@ func _pause() -> void:
 		caption(240, 53, summary, 11, ORANGE if live else LIGHT, MID)
 	var left := [["WASD", "Движение"], ["Shift", "Бег"], ["C", "Присесть"], ["Пробел", "Прыжок"]]
 	var right := [["ЛКМ", "Огонь"], ["ПКМ", "Прицел"], ["R", "Перезарядка"], ["B", "Магазин"]]
+	if not session.shop_enabled():
+		right[3] = ["Tab", "Таблица"]
 	for col in 2:
 		var rows := left if col == 0 else right
 		var x := 130 + col * 135

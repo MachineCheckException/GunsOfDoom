@@ -214,7 +214,7 @@ func _begin(id: int, pos: Vector2) -> void:
 	if touch_layout.hit("map", pos):
 		game.change_mode(Mode.MAP)
 		return
-	if dust and touch_layout.hit("armory", pos):
+	if dust and dust.shop_enabled() and touch_layout.hit("armory", pos):
 		dust.open_armory()
 		return
 	if dust and touch_layout.hit("reload", pos):
@@ -508,7 +508,7 @@ func _controls() -> void:
 		_scope_icon()
 	if dust and touch_layout.enabled("reload"):
 		_reload_icon()
-	if dust and touch_layout.enabled("armory"):
+	if dust and dust.shop_enabled() and touch_layout.enabled("armory"):
 		credits_readout(armory.position + Vector2(0, 3), dust.runner.credits, dust.online, true)
 	if touch_layout.enabled("weapon"):
 		if dust:
