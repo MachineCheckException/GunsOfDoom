@@ -44,6 +44,7 @@ var layout := Layout.new()
 var range_session := RangeSession.new()
 var _equip_on_sync := 0
 var ground_view := preload("res://logic/ground_view.gd").new()
+var assist := preload("res://logic/trigger_assist.gd").new()
 var highlights := preload("res://logic/highlights.gd").new()
 var spectator := preload("res://logic/spectator.gd").new()
 var action := preload("res://logic/context_action.gd").new()
@@ -269,6 +270,7 @@ func set_quality(level: int) -> void:
 		actor.quality = level
 
 func change_mode(next: Mode) -> void:
+	assist.reset()
 	if _finding_side == -1 and next != Mode.PAUSE:
 		_cancel_search()
 	_right_held = false
@@ -1061,6 +1063,7 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, mask))
 
 func _clear_round() -> void:
+	assist.reset()
 	_stop_range()
 	trade_hint.clear()
 	highlights.reset()
@@ -1432,6 +1435,8 @@ func step(cmd: Command, delta: float) -> void:
 		cmd.sprint = false
 	# Locally withhold shots during promotion. The server still receives
 	# the physical button state, so silence can't fake a trigger release.
+	if mode == Mode.PLAY and options.values.assist:
+		assist.apply(self, cmd)
 	var pressed := cmd.shoot
 	if friends and arena.release_required:
 		arena.release_required = pressed

@@ -9,6 +9,7 @@ const TABS := ["Управление", "Интерфейс", "Графика", "
 const MOBILE_TABS := TABS + ["Стики", "Гироскоп"]
 const MOBILE_EDGES := [11, 94, 172, 240, 294, 358, 439]
 const LABELS := {
+	"assist": "Автоогонь при удержании цели",
 	"shake": "Качание камеры", "flash": "Яркие вспышки",
 	"awards": "Уведомления о сериях", "replay": "Запись повтора на время матча",
 	"restore": "Вернуть прицел после перезарядки",
@@ -39,6 +40,7 @@ const STICK_UP := STICK_DOWN + 2
 const GYRO_MODE := STICK_UP + 2
 const CALIBRATE := GYRO_MODE + 3
 const COMFORT := CALIBRATE + 1
+const HELP := COMFORT + 1
 const STICK_INSET := 10.0
 const PANEL := Vector2(448, 250)
 var page := 0
@@ -99,6 +101,8 @@ func _origin() -> Vector2:
 	return ((size - PANEL) * 0.5).round()
 
 func rect(action: int) -> Rect2:
+	if action == HELP:
+		return Rect2(212, 2, 60, 29)
 	if action == COMFORT:
 		return Rect2(131, 2, 78, 29)
 	if page == Options.GYRO_TAB and action >= ROW:
@@ -143,6 +147,8 @@ func _key(row: int) -> String:
 	return _prefs.rows(page)[row]
 
 func _target(pos: Vector2) -> int:
+	if rect(HELP).has_point(pos):
+		return HELP
 	if rect(COMFORT).has_point(pos):
 		return COMFORT
 	for tab in _tabs.size():
@@ -216,9 +222,9 @@ func _activate(id: int, x := 400.0) -> void:
 		return
 	if id != RESET:
 		_confirm = false
-	if id == COMFORT:
+	if id in [COMFORT, HELP]:
 		_stop_calibration()
-		page = Options.COMFORT_TAB
+		page = Options.COMFORT_TAB if id == COMFORT else Options.HELP_TAB
 		_focus = 0
 	elif id < _tabs.size():
 		if page == Options.GYRO_TAB and id != page:
@@ -310,6 +316,7 @@ func handle(event: InputEvent) -> void:
 			KEY_ESCAPE, KEY_F1: closed.emit()
 			KEY_TAB: _activate(wrapi(page + (-1 if event.shift_pressed else 1), 0, _tabs.size()))
 			KEY_7: _activate(COMFORT)
+			KEY_8: _activate(HELP)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 				if key - KEY_1 < _tabs.size():
 					_activate(key - KEY_1)
@@ -480,6 +487,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfa"))
 	caption(16, 17, "Настройки", 20, CHALK, LEFT, true)
 	panel_button(rect(COMFORT), "Эффекты", page == Options.COMFORT_TAB, _pressed == COMFORT, 12)
+	panel_button(rect(HELP), "Бой", page == Options.HELP_TAB, _pressed == HELP, 12)
 	var live: bool = _game.online and not _game.bot_mode
 	if _save_failed:
 		caption(431, 17, "Не удалось сохранить", 11, DANGER, RIGHT)
@@ -505,6 +513,9 @@ func _draw() -> void:
 				_stick_slider(row)
 			else:
 				_axis_toggle(row)
+	if page == Options.HELP_TAB:
+		caption(18, 169, "Автоогонь доступен в тире, против бота и с разрешения ведущего.", 11, LIGHT)
+		caption(18, 190, "Удерживай цель на мушке. Наводить оружие нужно вручную.", 11, LIGHT)
 	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 13)
 	if page != Options.GYRO_TAB or _game.touch.gyro.available:
 		panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)

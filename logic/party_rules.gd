@@ -1,7 +1,7 @@
 extends RefCounted
 ## Rules shared by the host controls, the packet reader and the match authority.
 const Options = preload("res://logic/room_options.gd")
-const OPTIONS := ["arena", "single_primary", "shields", "arsenal", "kit", "allowed_mask", "move", "series", "poll", "skill", "bot_limit", "headshots", "friendly_fire"]
+const OPTIONS := ["arena", "single_primary", "shields", "arsenal", "kit", "allowed_mask", "move", "series", "poll", "skill", "bot_limit", "headshots", "friendly_fire", "auto_fire"]
 const LOBBY := 0
 const COUNTDOWN := 1
 const LIVE := 2
