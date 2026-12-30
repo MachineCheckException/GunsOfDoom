@@ -29,6 +29,7 @@ var magazines := PackedInt32Array()
 var reload_ticks := 0
 var spin := 0
 var trigger_locked := false
+var salvo := 0
 const SWAP_TICKS := 14
 const HIP_FOV := 65.0
 const HIP_TAN := 0.6370702608074932 # tan(65 degrees / 2)
@@ -51,6 +52,7 @@ func _init() -> void:
 	_refill()
 
 func _refill() -> void:
+	salvo = 0
 	trigger_locked = false
 	spin = 0
 	for i in magazines.size():
@@ -158,10 +160,12 @@ const EXTRA_MASK := (1 << (Ballistics.HAMMER - Ballistics.RIVET)) - 1
 # eight weapons send the missing rounds so a full magazine costs zero.
 const ROUNDS_AT := 9
 const TRIGGER_BIT := 1 << 49
+const SALVO_SHIFT := 50
+const SALVO_BITS := 3 << SALVO_SHIFT
 const CHAMBER_BIT := 1 << 52
 
 func extra_gear() -> int:
-	var packed := (owned_mask >> Ballistics.RIVET) | (TRIGGER_BIT if trigger_locked else 0) | (CHAMBER_BIT if one_round else 0)
+	var packed := (owned_mask >> Ballistics.RIVET) | (TRIGGER_BIT if trigger_locked else 0) | (CHAMBER_BIT if one_round else 0) | (salvo << SALVO_SHIFT)
 	for i in range(Ballistics.JUDGE, magazines.size() + 1):
 		var spent := Ballistics.capacity(i) - magazines[i - 1]
 		packed |= spent << (ROUNDS_AT + (i - Ballistics.JUDGE) * 5)
@@ -190,6 +194,7 @@ func restore_gear(state: Dictionary) -> void:
 	var extra: int = state.get("extra", 0)
 	trigger_locked = bool(extra & TRIGGER_BIT)
 	one_round = bool(extra & CHAMBER_BIT)
+	salvo = (extra >> SALVO_SHIFT) & 3
 	for i in Ballistics.WEAPON_COUNT:
 		magazines[i] = unpack_ammo(packed, extra, i + 1)
 	spin = (packed >> SPIN_SHIFT) & 63
@@ -232,6 +237,7 @@ func take_weapon(which: int, rounds: int) -> void:
 	owned_mask |= 1 << (which - 1)
 	magazines[which - 1] = rounds
 	if old and old == weapon:
+		salvo = 0
 		clear_aim()
 		reload_ticks = 0
 		spin = 0
@@ -270,7 +276,7 @@ func ammo() -> int:
 	return magazines[weapon - 1] if Ballistics.valid_weapon(weapon) and not magazines.is_empty() else 0
 
 func wants_shot(held: bool) -> bool:
-	return held and (not trigger_locked or not Ballistics.needs_release(weapon)) and can_fire()
+	return (salvo > 0 or (held and (not trigger_locked or not Ballistics.needs_release(weapon)))) and can_fire()
 
 func can_fire() -> bool:
 	return hp > 0 and cooldown == 0 and reload_ticks == 0 and ammo() > 0
@@ -298,6 +304,7 @@ func select(which: int, sound: Sound) -> void:
 	if sound:
 		previous = weapon
 	weapon = which
+	salvo = 0
 	spin = 0
 	reload_ticks = 0
 	cooldown = maxi(cooldown, SWAP_TICKS)
@@ -338,6 +345,7 @@ func reload_progress() -> float:
 	return 1.0 - float(reload_ticks) / Ballistics.reload_duration(weapon) if reload_ticks > 0 else 0.0
 
 func _start_reload() -> void:
+	salvo = 0
 	spin = 0
 	reload_ticks = Ballistics.reload_duration(weapon)
 
@@ -372,8 +380,13 @@ func _tick_trigger(held: bool, synthetic := false) -> void:
 		spin = maxi(0, spin - 2)
 
 func _consume_round() -> void:
-	trigger_locked = Ballistics.needs_release(weapon)
-	cooldown = Ballistics.cooldown_ticks(weapon, spin)
+	if salvo:
+		salvo -= 1
+	else:
+		trigger_locked = Ballistics.needs_release(weapon)
+		if weapon == Ballistics.TRIDENT:
+			salvo = mini(2, ammo() - 1)
+	cooldown = Ballistics.SALVO_GAP if salvo else Ballistics.cooldown_ticks(weapon, spin)
 	if weapon == Ballistics.BLADE:
 		return
 	if weapon == Ballistics.RIVET:

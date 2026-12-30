@@ -525,6 +525,9 @@ func _stats(which: int, box: Rect2) -> void:
 		labels[3] = "Перезар."
 	if which == Ballistics.RIVET:
 		labels[1] = "В/мин" if box.size.x < 80 else "Темп/мин"
+	if which == Ballistics.TRIDENT:
+		labels[1] = "Отсечка"
+		values[1] = "3 × 0,07 с" if box.size.x >= 90 else "3 пули"
 	_stat_rows(box, labels, values)
 
 func _stat_rows(box: Rect2, labels: Array, values: Array) -> void:

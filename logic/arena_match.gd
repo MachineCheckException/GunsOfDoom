@@ -227,6 +227,12 @@ func _move(f: Fighter, delta: float) -> bool:
 		return false
 	var cmd := _next_command(f, delta)
 	if cmd == null:
+		# After accepting an edge the host owes the remaining rounds, even
+		# if the next datagram is late. Do not replay movement or a trigger.
+		if body.salvo:
+			body.cooldown = maxi(0, body.cooldown - 1)
+			body.ballistics.tick(delta, body.velocity, body.is_on_floor(), body.crouched)
+			return body.wants_shot(false)
 		body.tick_reload(false)
 		return false
 	if f.bot and body.trigger_locked:
@@ -246,7 +252,7 @@ func _move(f: Fighter, delta: float) -> bool:
 	# skipped. Never accelerate weapon timers or resolve two shots at once.
 	# At most one extra movement step can be recovered per tick.
 	if f.skipped > 0 and tick <= f.recover_until and not f.queue.is_empty() \
-			and not cmd.shoot and body.cooldown == 0 and body.reload_ticks == 0 and body.position.y >= -8.0:
+			and not cmd.shoot and not body.salvo and body.cooldown == 0 and body.reload_ticks == 0 and body.position.y >= -8.0:
 		f.skipped -= 1
 		cmd = _next_command(f, delta)
 		body.run_tick(cmd, delta, _sound)

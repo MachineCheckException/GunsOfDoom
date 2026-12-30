@@ -91,9 +91,59 @@ func _judge() -> void:
 	check(f.body.purchase(Guns.JUDGE) and not f.body.has_weapon(Guns.PISTOL) and f.body.has_weapon(Guns.BLADE), "replace sidearm")
 	check(f.body.weapon == Guns.JUDGE and not f.body.credits and f.body.ammo() == 6, "paid cylinder")
 
+func _trident() -> void:
+	arm(Guns.TRIDENT)
+	var body := f.body
+	check(Guns.price(body.weapon) == 250 and Guns.damage(body.weapon, 20.0) == 19, "TRIDENT role")
+	step(true)
+	var at := room.tick
+	var mirror := Match.Runner.new()
+	mirror.hp = body.hp
+	mirror.restore_gear(Frame.players(Frame.encode(room.tick, [f], []))[0])
+	check(body.salvo == 2 and mirror.salvo == 2 and body.ammo() == 29, "start salvo")
+	for i in 30:
+		step(false)
+		mirror.replay_equipment(body.weapon, false, false)
+		check(body.gear() == mirror.gear() and body.extra_gear() == mirror.extra_gear(), "server and replay tick %d" % i)
+	mirror.free()
+	check(shots == [at, at + 5, at + 10] and body.ammo() == 27 and not body.salvo, "tap fires three")
+	step(true)
+	for i in 60:
+		step(true)
+	check(shots.slice(3) == [at + 31, at + 36, at + 41], "post-burst delay and release")
+	for left in [1, 2, 3]:
+		arm(Guns.TRIDENT)
+		body.magazines[body.weapon - 1] = left
+		step(true)
+		for i in 12:
+			step(false)
+		check(shots.size() == left and not body.salvo and not body.ammo() and body.reload_ticks > 0, "last rounds %d" % left)
+	arm(Guns.TRIDENT)
+	step(true)
+	step(false, true)
+	for i in 32:
+		step(true)
+	check(shots.size() == 1 and not body.salvo and body.reload_ticks > 0, "manual reload interrupts")
+	arm(Guns.TRIDENT)
+	step(true)
+	body.select(Guns.PISTOL, null)
+	check(not body.salvo, "swap cancels salvo")
+	arm(Guns.TRIDENT)
+	step(true)
+	room._die(f, null)
+	check(not body.salvo and body.hp == 0, "death cancels salvo")
+	arm(Guns.TRIDENT)
+	step(true)
+	at = room.tick
+	for i in 11:
+		step(true, false, false)
+	check(shots == [at, at + 5, at + 10], "lost packets cannot swallow or multiply shots")
+	check(not Wire.valid_gear(body.gear(), 0, body.weapon, false, body.extra_gear() | Match.Runner.SALVO_BITS), "invalid salvo")
+
 func _run() -> void:
 	f = room._create_fighter(1)
 	_judge()
+	_trident()
 	if not failed:
 		print("PASS: weapon trigger state, release, loss, cooldown, damage bands and slot ownership")
 	quit(int(failed))
