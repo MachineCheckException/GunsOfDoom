@@ -34,6 +34,7 @@ var room_state := {}
 var _nickname := ""
 var _proof := PackedByteArray()
 var _returning := PackedByteArray()
+var _ticket := PackedByteArray()
 var interrupted := PackedByteArray()
 var _member := 0
 var _room_assembly := Frame.Assembly.new()
@@ -80,13 +81,16 @@ func join_server(host: String, port: int = 31820, team := -1) -> Error:
 	_last_receive = Time.get_ticks_msec()
 	return OK
 
-func join_friends(host: String, port: int, nick: String) -> Error:
+func join_friends(host: String, port: int, nick: String, ticket := PackedByteArray()) -> Error:
+	if not ticket.is_empty() and ticket.size() != 16:
+		return ERR_INVALID_PARAMETER
 	var clean := Rules.clean(nick)
 	if clean.is_empty():
 		return ERR_INVALID_PARAMETER
 	var result := join_server(host, port)
 	if result == OK:
 		_nickname = clean
+		_ticket = ticket
 	return result
 
 func return_packet() -> PackedByteArray:
@@ -132,6 +136,7 @@ func leave(deliberate := true) -> void:
 			old.close()
 	_nickname = ""
 	_proof = PackedByteArray()
+	_ticket = PackedByteArray()
 	_returning = PackedByteArray()
 	_member = 0
 	_next_ping = 0
@@ -199,7 +204,8 @@ func _physics_process(_delta: float) -> void:
 			Wire.send(link, 1, _returning)
 			_returning = PackedByteArray()
 		elif not _nickname.is_empty():
-			Wire.send(link, 1, RoomWire.join(_nickname))
+			Wire.send(link, 1, RoomWire.join(_nickname) if _ticket.is_empty() else RoomWire.invitation(_nickname, _ticket))
+			_ticket = PackedByteArray()
 		else:
 			Wire.send(link, 1, Wire.hello(_team))
 			Wire.send(link, 1, Wire.options())

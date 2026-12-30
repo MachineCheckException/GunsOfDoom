@@ -16,6 +16,7 @@ const ArmoryPanel = preload("res://logic/armory_panel.gd")
 const DuelPanel = preload("res://logic/duel_panel.gd")
 const PartyScreen = preload("res://logic/party_screen.gd")
 const PartyRules = preload("res://logic/party_rules.gd")
+const RoomDirectory = preload("res://logic/room_directory.gd")
 const ReturnWindow = preload("res://logic/return_window.gd")
 const Layout = preload("res://logic/arena_layout.gd")
 const FRIEND_SEARCH := -3
@@ -33,6 +34,11 @@ const TEAM_LABELS := ["КРАСНЫЕ", "ЖЁЛТЫЕ"]
 @onready var duel: DuelPanel = $Interface/Deathmatch
 var arena := ArenaLink.new()
 var recovery := ReturnWindow.new()
+var directory := RoomDirectory.new()
+var invite := ""
+var _remote_room := false
+var _room_host := ""
+var _room_port := 0
 var layout := Layout.new()
 var race_step := 0
 var race_points := 0
@@ -151,6 +157,10 @@ func _ready() -> void:
 	party.name = "Friends"
 	party.hide()
 	$Interface.add_child(party)
+	add_child(directory)
+	directory.allocated.connect(_allocated)
+	directory.refused.connect(_internet_error)
+	party.gate.internet.connect(_request_room)
 	party.requested.connect(_find_friends)
 	party.action.connect(_room_action)
 	arena.room_updated.connect(_room_updated)
@@ -589,6 +599,37 @@ func open_friends() -> void:
 	party.entry(not automated and DisplayServer.get_name() != "headless")
 	change_mode(Mode.FRIENDS)
 
+func _request_room(nick: String, code: String) -> void:
+	if not friends or connecting or not arena.room_state.is_empty():
+		return
+	_cancel_search()
+	_remote_room = true
+	_save_address = false
+	connecting = true
+	_nick = nick
+	party.wait_for("Создаём комнату…" if code.is_empty() else "Ищем комнату…")
+	directory.open(party.gate.endpoint(), code)
+
+func _allocated(code: String, host: String, port: int, ticket: PackedByteArray) -> void:
+	if not _remote_room or not connecting:
+		return
+	invite = code
+	party.lobby.set_invite(code)
+	_room_host = host
+	_room_port = port
+	party.wait_for("Подключаемся к комнате…")
+	if arena.join_friends(host, port, _nick, ticket) != OK:
+		_internet_error("unavailable")
+
+func _internet_error(reason: String) -> void:
+	if not _remote_room:
+		return
+	_clear_match()
+	friends = true
+	reset(Mode.FRIENDS)
+	party._show_page(party.gate)
+	party.gate.internet_error(reason)
+
 func _find_friends(nick: String) -> void:
 	if not friends or connecting or not arena.room_state.is_empty():
 		return
@@ -677,7 +718,9 @@ func _wait_to_return(now: int) -> void:
 		recovery.shown = remaining
 		party.wait_for("Восстанавливаем связь · %d с" % remaining)
 	if arena._peer == null and recovery.due(now):
-		arena.resume_friends(server_address, server_port, _nick, recovery.packet)
+		var endpoint := _room_host if _remote_room else server_address
+		var port := _room_port if _remote_room else server_port
+		arena.resume_friends(endpoint, port, _nick, recovery.packet)
 
 func _interrupted() -> void:
 	var now := Time.get_ticks_msec()
@@ -692,6 +735,12 @@ func _interrupted() -> void:
 	_wait_to_return(now)
 
 func _room_failed(reason: String) -> void:
+	if _remote_room:
+		var message := {"MATCH IN PROGRESS": "busy", "LOBBY FULL": "full", "BAD TICKET": "closed",
+			"VERSION MISMATCH": "Обновите игру и сервер", "RETURN EXPIRED": "Время возврата истекло",
+			"DENIED": "Ведущий отклонил заявку", "BAD NAME": "Проверьте ник"}
+		_internet_error(message.get(reason, "unavailable"))
+		return
 	var retry := _retry_default and connecting and reason in ["NO CONNECTION", "SERVER TIMED OUT", "SERVER UNAVAILABLE"]
 	_clear_match()
 	friends = true
@@ -863,6 +912,13 @@ func leave_match() -> void:
 	toast("Свободная игра", 80)
 
 func _clear_match() -> void:
+	directory.cancel()
+	if _remote_room:
+		party.lobby.set_invite("")
+		_remote_room = false
+		invite = ""
+		_room_host = ""
+		_room_port = 0
 	recovery.clear()
 	_cancel_search()
 	var was_online := online

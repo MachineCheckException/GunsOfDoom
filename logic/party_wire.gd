@@ -35,6 +35,12 @@ static func join(nick: String) -> PackedByteArray:
 	data.append_array(Rules.clean(nick).to_utf8_buffer())
 	return data
 
+static func invitation(nick: String, ticket: PackedByteArray) -> PackedByteArray:
+	if ticket.size() != 16:
+		return PackedByteArray()
+	var payload := join(nick)
+	return payload.slice(0, 1) + ticket + payload.slice(1)
+
 static func nickname(data: PackedByteArray) -> String:
 	if data.size() < 8 or data.size() > 7 + MAX_NICK_BYTES or data[0] != Kind.JOIN \
 			or data.decode_u32(1) != Wire.MAGIC or data[5] != Wire.REVISION or data[6] != VERSION:

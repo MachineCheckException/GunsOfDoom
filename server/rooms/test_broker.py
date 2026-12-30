@@ -113,9 +113,26 @@ def gameplay(godot):
         assert request(port)["failed"] == 0
 
 
+def client_game(godot):
+    with broker(godot, 30) as (port, tmp):
+        run = subprocess.run(
+            [godot, "--headless", "--path", str(ROOT), "--log-file", str(tmp / "game.log"),
+             "--script", "res://tests/online_room.gd", "--", "--touch", "--mute"],
+            cwd=ROOT, env=dict(os.environ, DUSK_TEST_HTTP_PORT=str(port), TMPDIR=str(tmp)),
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=70,
+        )
+        print(run.stdout, end="")
+        if run.returncode or "PASS: game UI" not in run.stdout or "ERROR:" in run.stdout or "ObjectDB instances were leaked" in run.stdout:
+            raise RuntimeError("Directory client integration failed")
+        assert request(port)["failed"] == 0
+
+
 if __name__ == "__main__":
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument("--godot", default="godot")
-    engine = options.parse_args().godot
-    gameplay(engine)
-    lifecycle(engine)
+    options.add_argument("--game", action="store_true", help="Only run the interactive client integration")
+    args = options.parse_args()
+    if not args.game:
+        gameplay(args.godot)
+        lifecycle(args.godot)
+    client_game(args.godot)
