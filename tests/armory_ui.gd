@@ -73,7 +73,7 @@ func _panel() -> void:
 	panel.selected.connect(func(which): choices.append(which))
 	panel.canceled.connect(func(): canceled += 1)
 	var viewports := [Vector2(420, 240)] + SIZES
-	_check(panel.PROFILES.size() == Ballistics.WEAPON_COUNT and panel.PROFILES[5] != panel.PROFILES[0],
+	_check(panel.PROFILES.size() >= Ballistics.WEAPON_COUNT and panel.PROFILES[5] != panel.PROFILES[0],
 			"distinct machine gun thumbnail")
 	for size: Vector2 in viewports:
 		viewport.size = size
@@ -83,14 +83,15 @@ func _panel() -> void:
 		var bounds := Rect2(panel.card.position * panel._scale, panel.card.size * panel._scale)
 		_check(frame.encloses(bounds), "armory clipped")
 		var buttons: Array[Rect2] = [Rect2(panel.back.position * panel._scale, panel.back.size * panel._scale)]
-		for which in range(1, Ballistics.ITEM_COUNT + 1):
+		for which: int in [1, 2, 3, 4, 5, 6, Ballistics.LIGHT_SHIELD, Ballistics.HEAVY_SHIELD]:
 			var box := panel.weapon_button(which)
-			buttons.append(Rect2(box.position * panel._scale, box.size * panel._scale))
-			for corner in [buttons[which].position + Vector2.ONE, buttons[which].end - Vector2.ONE]:
+			var button := Rect2(box.position * panel._scale, box.size * panel._scale)
+			buttons.append(button)
+			for corner in [button.position + Vector2.ONE, button.end - Vector2.ONE]:
 				_check(panel._target(center + corner) == which, "scaled card edge")
 		_layout(bounds, buttons)
 		_tap(panel.handle, center + buttons[0].get_center())
-		for which in range(1, Ballistics.WEAPON_COUNT + 1):
+		for which in range(1, Armory.PER_PAGE + 1):
 			_tap(panel.handle, center + buttons[which].get_center())
 		_check(choices == [Ballistics.PISTOL], "starter or unaffordable gun on %s" % size)
 		choices.clear()
@@ -167,22 +168,36 @@ func _shortcuts(panel: Armory) -> void:
 	panel.armor = 0
 	for first in [KEY_1, KEY_KP_1]:
 		choices.clear()
-		for i in Ballistics.ITEM_COUNT:
+		var count := mini(9, Ballistics.WEAPON_COUNT)
+		for i in count:
 			_key(panel.handle, first + i)
-		_check(choices == [1, 2, 3, 4, 5, 6, 7, 8], "number row and keypad")
+		if panel.pages() == 1:
+			_key(panel.handle, first + 6)
+			_key(panel.handle, first + 7)
+		else:
+			_key(panel.handle, KEY_L)
+			_key(panel.handle, KEY_H)
+		_check(choices == range(1, count + 1) + Armory.SHIELDS, "number row and keypad")
 	choices.clear()
+	panel.focus_weapon(Ballistics.PISTOL)
 	for arrow in [KEY_RIGHT, KEY_DOWN, KEY_UP, KEY_DOWN, KEY_RIGHT, KEY_UP, KEY_LEFT]:
 		_key(panel.handle, arrow)
 		_key(panel.handle, KEY_ENTER)
-	_check(choices == [6, 8, 6, 8, 7, 2, 1], "keyboard traversal across both rows")
+	var heavy := Ballistics.HEAVY_SHIELD
+	_check(choices == [6, heavy, 6, heavy, Ballistics.LIGHT_SHIELD, 2, 1], "keyboard traversal across both rows")
 	var echo := InputEventKey.new()
 	echo.pressed = true
 	echo.echo = true
 	echo.keycode = KEY_6
 	choices.clear()
 	panel.handle(echo)
-	_key(panel.handle, KEY_9)
+	_key(panel.handle, KEY_9 if Ballistics.WEAPON_COUNT < 9 else KEY_0)
 	_check(choices.is_empty(), "repeated or invalid shortcut")
+
+func _shield_key(heavy: bool) -> Key:
+	if Ballistics.WEAPON_COUNT <= Armory.PER_PAGE:
+		return KEY_8 if heavy else KEY_7
+	return KEY_H if heavy else KEY_L
 
 func _shields(panel: Armory, origin: Vector2) -> void:
 	var light := Ballistics.LIGHT_SHIELD
@@ -192,7 +207,7 @@ func _shields(panel: Armory, origin: Vector2) -> void:
 	panel.free_roam = false
 	panel.credits = Ballistics.price(light) - 1
 	_tap(panel.handle, small)
-	_key(panel.handle, KEY_8)
+	_key(panel.handle, _shield_key(true))
 	_check(choices.is_empty(), "bought an unaffordable shield")
 	panel.credits += 1
 	_tap(panel.handle, small)
@@ -202,7 +217,7 @@ func _shields(panel: Armory, origin: Vector2) -> void:
 	panel.credits = Ballistics.price(heavy)
 	_tap(panel.handle, small)
 	_press(panel.handle, large, true)
-	_key(panel.handle, KEY_8)
+	_key(panel.handle, _shield_key(true))
 	panel.armor = Ballistics.shield_capacity(heavy)
 	_press(panel.handle, large, false)
 	_tap(panel.handle, small)
@@ -218,8 +233,8 @@ func _shields(panel: Armory, origin: Vector2) -> void:
 	_tap(panel.handle, small)
 	_tap(panel.handle, large)
 	panel.armor = Ballistics.shield_capacity(heavy)
-	_key(panel.handle, KEY_7)
-	_key(panel.handle, KEY_8)
+	_key(panel.handle, _shield_key(false))
+	_key(panel.handle, _shield_key(true))
 	_check(choices == [light, heavy, light, heavy], "free shields or downgrade in practice")
 
 func _controls(pad: Pad) -> void:
@@ -277,7 +292,7 @@ func _input_routes(run: Run) -> void:
 		_check(run.mode == Run.Mode.PLAY and run.runner.armor == Ballistics.shield_capacity(shield)
 				and run.runner.weapon == prior and run.runner.credits == 0, "free shield and weapon")
 	run.open_armory()
-	_key(run._input, KEY_7)
+	_key(run._input, _shield_key(false))
 	_check(run.mode == Run.Mode.ARMORY and run.armory.armor == Ballistics.MAX_SHIELD, "downgraded in training")
 	run.navigate_back()
 	_check(not run.armory.visible and run.mode == Run.Mode.PLAY, "back to game")
@@ -399,10 +414,10 @@ func _purchase(run: Run) -> void:
 	_check(run.runner.armor == Ballistics.shield_capacity(light)
 			and run.runner.credits == Ballistics.price(heavy) and run.runner.weapon == 3, "light shield purchase")
 	run.open_armory()
-	_key(run._input, KEY_7)
+	_key(run._input, _shield_key(false))
 	_check(run.mode == Run.Mode.ARMORY and run.armory.armor == Ballistics.shield_capacity(light),
 			"equal shield was purchased twice")
-	_key(run._input, KEY_8)
+	_key(run._input, _shield_key(true))
 	for tick in 3:
 		run.step(run.take_command(), 1.0 / Wire.HZ)
 	_check(run.mode == Run.Mode.PLAY and run.runner.armor == Ballistics.shield_capacity(heavy)
@@ -465,5 +480,5 @@ func _run() -> void:
 	await _purchase(run)
 	if not photos.is_empty():
 		await _photos(run)
-	print("PASS" if failures == 0 else "FAIL", " armory, 6 weapons, 2 shields, HUD, ramp, reload and hit zones, mobile=", mobile)
+	print("PASS" if failures == 0 else "FAIL", " armory, ", Ballistics.WEAPON_COUNT, " weapons, 2 shields, HUD, ramp, reload and hit zones, mobile=", mobile)
 	quit(1 if failures else 0)

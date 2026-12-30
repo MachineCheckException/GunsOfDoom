@@ -158,6 +158,14 @@ var _air := false
 var _low := false
 var _rng := RandomNumberGenerator.new()
 
+enum Slot { PRIMARY, SIDEARM, MELEE }
+
+static func slot(weapon: int) -> int:
+	# Stable catalogue ids, including those still restricted to custom rooms.
+	if weapon in [PISTOL, 8, 13]:
+		return Slot.SIDEARM
+	return Slot.MELEE if weapon == 7 else Slot.PRIMARY
+
 static func valid_weapon(weapon: int) -> bool:
 	return weapon >= 1 and weapon <= WEAPON_COUNT
 

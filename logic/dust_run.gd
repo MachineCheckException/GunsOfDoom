@@ -458,7 +458,8 @@ func navigate_back() -> void:
 	elif mode == Mode.HUD_EDIT:
 		editor.cancel()
 	elif mode == Mode.ARMORY:
-		_close_armory()
+		if not armory.cancel_replacement():
+			_close_armory()
 	elif mode == Mode.NETWORK:
 		_close_panel()
 	else:
@@ -479,6 +480,7 @@ func request_reload() -> void:
 
 func _sync_armory() -> void:
 	armory.free_roam = not online
+	armory.left_handed = mobile and touch.stick_home.x >= touch.center.x
 	armory.current_weapon = runner.weapon
 	armory.credits = runner.credits
 	armory.owned_mask = runner.owned_mask
@@ -528,6 +530,8 @@ func select_weapon(which: int) -> void:
 	if mode != Mode.ARMORY:
 		# A shortcut for a locked gun brings up the price. It never spends.
 		open_armory()
+		if mode == Mode.ARMORY:
+			armory.focus_weapon(which)
 		return
 	if not online:
 		if runner.purchase(which, true):

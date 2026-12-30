@@ -5,33 +5,56 @@ signal selected(id: int)
 signal canceled
 const Ballistics = preload("res://logic/ballistics.gd")
 const Wire = preload("res://logic/net_wire.gd")
-const TYPES := ["Автомат", "Дробовик", "Пистолет-пулемёт", "Снайперская", "Пистолет", "Пулемёт"]
+const Extra = preload("res://logic/extra_models.gd")
+const TYPES := ["Автомат", "Дробовик", "Пистолет-пулемёт", "Снайперская", "Пистолет", "Пулемёт",
+	"Нож", "Револьвер", "Очередь по 3", "Двустволка", "Самозарядная", "С глушителем",
+	"Два пистолета", "Арбалет", "Гранатомёт"]
 const PROFILES := [
 	preload("res://art/ui/weapons/pulse.png"), preload("res://art/ui/weapons/scatter.png"),
 	preload("res://art/ui/weapons/viper.png"), preload("res://art/ui/weapons/pike.png"),
 	preload("res://art/ui/weapons/dart.png"), preload("res://art/ui/weapons/rivet.png")
-]
+] + Extra.ICONS
 const GAP := 4
-const SHIELD_COUNT := Ballistics.ITEM_COUNT - Ballistics.WEAPON_COUNT
+const PER_PAGE := 6
+const SHIELDS := [Ballistics.LIGHT_SHIELD, Ballistics.HEAVY_SHIELD]
 const NONE := -1
 const POINTER_MOUSE := -2
+const PREV := -3
+const NEXT := -4
+const CONFIRM := -5
+const CANCEL := -6
 const CLOSE := 0
 
 var current_weapon := Ballistics.PISTOL:
 	set(value):
 		if current_weapon != value:
 			current_weapon = value
-			queue_redraw()
+			_inventory_changed()
 var credits := 0:
 	set(value):
 		if credits != value:
 			credits = value
-			queue_redraw()
+			_inventory_changed()
 var owned_mask := Ballistics.STARTER_MASK:
 	set(value):
 		if owned_mask != value:
 			owned_mask = value
-			queue_redraw()
+			_inventory_changed()
+var allowed_mask := -1:
+	set(value):
+		if allowed_mask != value:
+			allowed_mask = value
+			_inventory_changed()
+var single_primary := false:
+	set(value):
+		if single_primary != value:
+			single_primary = value
+			_inventory_changed()
+var left_handed := false:
+	set(value):
+		if left_handed != value:
+			left_handed = value
+			_layout()
 var armor := 0:
 	set(value):
 		if armor != value:
@@ -41,7 +64,7 @@ var free_roam := false:
 	set(value):
 		if free_roam != value:
 			free_roam = value
-			queue_redraw()
+			_inventory_changed()
 
 var _mobile := false
 var _pointer := NONE
@@ -51,6 +74,9 @@ var _previous_gun := NONE
 var _origin := Vector2.ZERO
 var _scale := 1.0
 var _stride := 76
+var _page := 0
+var _pending := NONE
+var _replaced := NONE
 var card := Rect2()
 var back := Rect2()
 
@@ -59,9 +85,21 @@ func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_mobile = OS.has_feature("android") or "--touch" in OS.get_cmdline_user_args()
-	visibility_changed.connect(_layout)
+	visibility_changed.connect(_visibility)
 	resized.connect(_layout)
 	_layout()
+
+func _visibility() -> void:
+	cancel_replacement()
+	_page = (current_weapon - 1) / PER_PAGE if Ballistics.valid_weapon(current_weapon) else 0
+	_layout()
+
+func _inventory_changed() -> void:
+	# Any new quote needs its own press. A server snapshot can arrive between
+	# a finger touching the confirmation and its release.
+	if not cancel_replacement() and _pointer != NONE:
+		_reset_pointer()
+	queue_redraw()
 
 func _layout() -> void:
 	var safe := Rect2(Vector2.ZERO, size)
@@ -77,11 +115,11 @@ func _layout() -> void:
 	# Widen the cards on landscape phones. Only a notch or an inset smaller
 	# than the base canvas needs scaling. Input uses this same transform.
 	_scale = clampf(minf(safe.size.x / 480.0, safe.size.y / 270.0), 0.01, 1.0)
-	_stride = clampi(floori((safe.size.x / _scale - 24) / Ballistics.WEAPON_COUNT), 76, 90)
-	var width := _stride * Ballistics.WEAPON_COUNT + 8
+	_stride = clampi(floori((safe.size.x / _scale - 24) / PER_PAGE), 76, 90)
+	var width := _stride * PER_PAGE + 8
 	card = Rect2(-width * 0.5, -126, width, 252)
 	var close_height := minf(40.0, 32.0 / _scale)
-	back = Rect2(card.end.x - 44, -106 - close_height * 0.5, 38, close_height)
+	back = Rect2(card.position.x + 6 if left_handed else card.end.x - 44, -106 - close_height * 0.5, 38, close_height)
 	_reset_pointer()
 
 func _reset_pointer() -> void:
@@ -91,20 +129,54 @@ func _reset_pointer() -> void:
 	_previous_gun = NONE
 	queue_redraw()
 
+func pages() -> int:
+	return ceili(float(Ballistics.WEAPON_COUNT) / PER_PAGE)
+
+func _first() -> int:
+	return _page * PER_PAGE + 1
+
+func _count() -> int:
+	return mini(PER_PAGE, Ballistics.WEAPON_COUNT + 1 - _first())
+
+func _gun_stride() -> float:
+	return minf(_stride * PER_PAGE / float(_count()), 148.0)
+
+func _edge() -> float:
+	return card.position.x + 14 + (42 if left_handed else 0)
+
+func control(id: int) -> Rect2:
+	if _pending != NONE:
+		if id in [CONFIRM, CANCEL]:
+			return Rect2(6 if (id == CONFIRM) != left_handed else -160, 54, 154, 38)
+	elif id == CLOSE:
+		return back
+	elif id in [PREV, NEXT] and pages() > 1:
+		return Rect2(_edge() + (80 if id == PREV else 157), -106 - back.size.y / 2, 38, back.size.y)
+	return Rect2()
+
 func weapon_button(which: int) -> Rect2:
-	var start := card.position.x + 6
 	if Ballistics.valid_weapon(which):
-		return Rect2(start + (which - 1) * _stride, -84, _stride - GAP, 138)
-	if Ballistics.valid_item(which):
-		var stride := _stride * Ballistics.WEAPON_COUNT / SHIELD_COUNT
-		return Rect2(start + (which - Ballistics.LIGHT_SHIELD) * stride, 58, stride - GAP, 40)
+		if which < _first() or which >= _first() + _count():
+			return Rect2()
+		var span := _gun_stride()
+		var x := (which - _first() - _count() * 0.5) * span + GAP * 0.5
+		return Rect2(x, -84, span - GAP, 138)
+	if which in SHIELDS:
+		var stride := _stride * PER_PAGE / SHIELDS.size()
+		return Rect2(card.position.x + 6 + SHIELDS.find(which) * stride, 58, stride - GAP, 40)
 	return Rect2()
 
 func _target(pos: Vector2) -> int:
 	var local := (pos - _origin) / _scale
-	if back.has_point(local):
-		return CLOSE
-	for which in range(1, Ballistics.ITEM_COUNT + 1):
+	for id: int in [CLOSE, PREV, NEXT, CONFIRM, CANCEL]:
+		if control(id).has_point(local):
+			return id
+	if _pending != NONE:
+		return NONE
+	for which in range(_first(), _first() + _count()):
+		if weapon_button(which).has_point(local):
+			return which
+	for which: int in SHIELDS:
 		if weapon_button(which).has_point(local):
 			return which
 	return NONE
@@ -115,15 +187,69 @@ func _owned(which: int) -> bool:
 func _available(which: int) -> bool:
 	if not Ballistics.valid_item(which):
 		return false
-	if not Ballistics.valid_weapon(which) and Ballistics.shield_capacity(which) <= armor:
+	if Ballistics.valid_weapon(which):
+		if _owned(which):
+			return true
+		if not (allowed_mask & (1 << (which - 1))):
+			return false
+	elif which not in SHIELDS or Ballistics.shield_capacity(which) <= armor:
 		return false
-	return free_roam or _owned(which) or credits >= Ballistics.price(which)
+	return free_roam or credits >= Ballistics.price(which)
+
+func _replacement(which: int) -> int:
+	if free_roam or not single_primary or not Ballistics.valid_weapon(which) or _owned(which):
+		return NONE
+	var slot := Ballistics.slot(which)
+	if slot == 2:
+		return NONE
+	for weapon in range(1, Ballistics.WEAPON_COUNT + 1):
+		if _owned(weapon) and Ballistics.slot(weapon) == slot:
+			return weapon
+	return NONE
+
+func cancel_replacement() -> bool:
+	if _pending == NONE:
+		return false
+	_pending = NONE
+	_replaced = NONE
+	_reset_pointer()
+	return true
+
+func focus_weapon(which: int) -> void:
+	if Ballistics.valid_weapon(which) and _pending == NONE:
+		_reset_pointer()
+		_page = (which - 1) / PER_PAGE
+		_focus = which
+
+func _page_by(step: int) -> void:
+	if pages() > 1 and _pending == NONE:
+		_page = posmod(_page + step, pages())
+		_reset_pointer()
+		_focus = _first()
 
 func _select(which: int) -> void:
-	if which == CLOSE:
+	if _pending != NONE:
+		if which == CANCEL:
+			cancel_replacement()
+		elif which == CONFIRM:
+			var item := _pending
+			var valid := _available(item) and _replacement(item) == _replaced
+			cancel_replacement()
+			if valid:
+				selected.emit(item)
+	elif which == CLOSE:
 		canceled.emit()
+	elif which in [PREV, NEXT]:
+		_page_by(1 if which == NEXT else -1)
 	elif _available(which):
-		selected.emit(which)
+		var old := _replacement(which)
+		if old == NONE:
+			selected.emit(which)
+		else:
+			_replaced = old
+			_pending = which
+			_reset_pointer()
+			_focus = CONFIRM
 
 func _point(id: int, pos: Vector2, down: bool) -> void:
 	if down:
@@ -132,7 +258,7 @@ func _point(id: int, pos: Vector2, down: bool) -> void:
 		_pointer = id
 		var target := _target(pos)
 		_focus = target
-		_pressed = target if target == CLOSE or _available(target) else NONE
+		_pressed = target if target in [CLOSE, PREV, NEXT, CONFIRM, CANCEL] or _available(target) else NONE
 		queue_redraw()
 	elif _pointer == id:
 		# Commit on release over the same card. A canceled touch, a swipe or
@@ -173,30 +299,57 @@ func handle(event: InputEvent) -> void:
 			_point(POINTER_MOUSE, event.position, event.pressed)
 	elif event is InputEventMouseMotion and not _mobile:
 		_hover(POINTER_MOUSE, event.position)
+	elif event is InputEventMouseButton and not _mobile and event.pressed and _pointer == NONE:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			_page_by(1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 		if code in [KEY_ESCAPE, KEY_B]:
 			_reset_pointer()
-			canceled.emit()
+			if not cancel_replacement():
+				canceled.emit()
 		elif _pointer != NONE:
 			return
-		elif code >= KEY_1 and code < KEY_1 + Ballistics.ITEM_COUNT:
-			_select(code - KEY_1 + 1)
-		elif code >= KEY_KP_1 and code < KEY_KP_1 + Ballistics.ITEM_COUNT:
-			_select(code - KEY_KP_1 + 1)
+		elif _pending != NONE:
+			if code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+				_select(_focus)
+			elif code in [KEY_LEFT, KEY_RIGHT, KEY_TAB]:
+				if code == KEY_TAB:
+					_focus = CANCEL if _focus == CONFIRM else CONFIRM
+				else:
+					_focus = CONFIRM if (code == KEY_RIGHT) != left_handed else CANCEL
+				queue_redraw()
+		elif code in [KEY_BRACKETLEFT, KEY_PAGEUP, KEY_BRACKETRIGHT, KEY_PAGEDOWN]:
+			_page_by(-1 if code in [KEY_BRACKETLEFT, KEY_PAGEUP] else 1)
+		elif code >= KEY_1 and code <= KEY_9:
+			_number(code - KEY_1 + 1)
+		elif code >= KEY_KP_1 and code <= KEY_KP_9:
+			_number(code - KEY_KP_1 + 1)
+		elif pages() > 1 and code in [KEY_L, KEY_H]:
+			_select(Ballistics.LIGHT_SHIELD if code == KEY_L else Ballistics.HEAVY_SHIELD)
 		elif code in [KEY_ENTER, KEY_KP_ENTER]:
 			_select(_focus if _focus != NONE else current_weapon)
 		elif code in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]:
 			_navigate(code)
 
+func _number(which: int) -> void:
+	if Ballistics.valid_weapon(which):
+		if not weapon_button(which).has_area():
+			focus_weapon(which)
+		_select(which)
+	elif pages() == 1 and which in [7, 8]:
+		_select(SHIELDS[which - 7])
+
 func _navigate(code: int) -> void:
-	var item := _focus if _focus > 0 else current_weapon
+	var item := _focus if _focus > 0 else (current_weapon if weapon_button(current_weapon).has_area() else _first())
 	var gun := Ballistics.valid_weapon(item)
 	if code in [KEY_LEFT, KEY_RIGHT]:
 		var step := 1 if code == KEY_RIGHT else -1
 		var first := 1 if gun else Ballistics.LIGHT_SHIELD
-		var count := Ballistics.WEAPON_COUNT if gun else SHIELD_COUNT
+		var count := Ballistics.WEAPON_COUNT if gun else SHIELDS.size()
 		_focus = first + posmod(item - first + step, count)
+		if gun:
+			_page = (_focus - 1) / PER_PAGE
 	elif gun:
 		_previous_gun = item
 		_focus = Ballistics.LIGHT_SHIELD if weapon_button(item).get_center().x <= 0 else Ballistics.HEAVY_SHIELD
@@ -205,8 +358,9 @@ func _navigate(code: int) -> void:
 		# when the user moved down and back up without changing sides.
 		var left := item == Ballistics.LIGHT_SHIELD
 		var previous_left := weapon_button(_previous_gun).get_center().x <= 0
-		var column := (weapon_button(item).get_center().x - weapon_button(1).position.x) / _stride
-		_focus = _previous_gun if _previous_gun > 0 and left == previous_left else floori(column) + 1
+		var column := (weapon_button(item).get_center().x - weapon_button(_first()).position.x) / _gun_stride()
+		var above := _first() + clampi(floori(column), 0, _count() - 1)
+		_focus = _previous_gun if weapon_button(_previous_gun).has_area() and left == previous_left else above
 	queue_redraw()
 
 func _draw() -> void:
@@ -214,23 +368,67 @@ func _draw() -> void:
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(card, Color("15191cfa"))
 	var edge := card.end.x - 14
-	caption(-edge, -106, "Магазин", 21, CHALK, LEFT, true)
-	shield_shape(Vector2(-48, -104), 7, BLUE)
-	caption(-36, -105, "Щит  %d / %d" % [armor, Ballistics.MAX_SHIELD], 12, BLUE, LEFT, true)
-	var balance := "Свободная игра" if free_roam else "%d очк." % credits
-	caption(back.position.x - 12, -106, balance, 17, ORANGE, RIGHT, true)
-	if _focus == CLOSE:
-		draw_rect(back, PRESSED)
-	for sign_x: int in [-1, 1]:
-		var arm := Vector2(sign_x * 5, 5)
-		draw_line(back.get_center() - arm, back.get_center() + arm, CHALK, 1.8, true)
-	for which in range(1, Ballistics.ITEM_COUNT + 1):
+	if _pending != NONE:
+		_confirmation()
+		return
+	_header()
+	for which in range(_first(), _first() + _count()):
+		_item(which)
+	for which: int in SHIELDS:
 		_item(which)
 	if free_roam:
 		caption(0, 110, "Всё бесплатно.   Любое оружие можно испробовать сразу.", 11, LIGHT, MID)
 	else:
 		caption(-edge, 111, "Убийство  +%d      Помощь  +%d" % [Ballistics.KILL_REWARD, Ballistics.ASSIST_REWARD], 11, CHALK, LEFT, true)
 		caption(edge, 111, "Возрождение  +%d     Баланс от %d" % [Ballistics.RESPAWN_REWARD, Ballistics.RESPAWN_MIN], 11, LIGHT, RIGHT)
+
+func _header() -> void:
+	var left := _edge()
+	var right := card.end.x - 14 if left_handed else back.position.x - 12
+	var balance := "Свободная игра" if free_roam else "%d очк." % credits
+	caption(left, -106, "Магазин", 18 if pages() > 1 else 21, CHALK, LEFT, true)
+	if pages() > 1:
+		for id: int in [PREV, NEXT]:
+			var box := control(id)
+			draw_rect(box, PRESSED if _focus == id else PLATE)
+			var arm := -3 if id == NEXT else 3
+			var center := box.get_center()
+			if not _mobile:
+				keycap(center.x - 7, center.y, "[" if id == PREV else "]", LIGHT)
+				center.x += 8
+			stroke(center, [Vector2(arm, -5), Vector2(-arm, 0), Vector2(arm, 5)], CHALK, 1.8)
+		caption(left + 137, -106, "%d/%d" % [_page + 1, pages()], 12, LIGHT, MID, true)
+		shield_shape(Vector2(left + 216, -105), 7, BLUE)
+		caption(left + 228, -105, "%d / %d" % [armor, Ballistics.MAX_SHIELD], 12, BLUE, LEFT, true)
+	else:
+		shield_shape(Vector2(left + 160, -104), 7, BLUE)
+		caption(left + 172, -105, "Щит  %d / %d" % [armor, Ballistics.MAX_SHIELD], 12, BLUE, LEFT, true)
+	caption(right, -106, balance, 15 if pages() > 1 else 17, ORANGE, RIGHT, true)
+	if _focus == CLOSE:
+		draw_rect(back, PRESSED)
+	for sign_x: int in [-1, 1]:
+		var arm := Vector2(sign_x * 5, 5)
+		draw_line(back.get_center() - arm, back.get_center() + arm, CHALK, 1.8, true)
+
+func _confirmation() -> void:
+	caption(0, -89, "Заменить оружие?", 21, CHALK, MID, true)
+	for id: int in [_replaced, _pending]:
+		var x := -85 if id == _replaced else 85
+		_profile(id, Vector2(x, -45), Vector2(127, 46))
+		caption(x, -7, Ballistics.weapon_name(id), 16, LIGHT if id == _replaced else CHALK, MID, true)
+	draw_line(Vector2(-11, -42), Vector2(10, -42), ORANGE, 2, true)
+	stroke(Vector2(10, -42), [Vector2(-6, -6), Vector2.ZERO, Vector2(-6, 6)], ORANGE, 2)
+	var cost := Ballistics.price(_pending)
+	caption(-85, 26, "Цена  %d очк." % cost, 14, LIGHT, MID)
+	caption(85, 26, "Останется  %d очк." % (credits - cost), 14, ORANGE, MID, true)
+	panel_button(control(CONFIRM), "Заменить", true, _focus == CONFIRM)
+	panel_button(control(CANCEL), "Отмена", false, _focus == CANCEL)
+
+func _profile(which: int, center: Vector2, maximum: Vector2) -> void:
+	var texture: Texture2D = PROFILES[which - 1]
+	var extent := texture.get_size()
+	var span := extent * minf(maximum.x / extent.x, maximum.y / extent.y)
+	draw_texture_rect(texture, Rect2(center - span * 0.5, span), false)
 
 func _item(which: int) -> void:
 	var box := weapon_button(which)
@@ -244,19 +442,26 @@ func _item(which: int) -> void:
 	draw_rect(box, PRESSED if hover else (Color("343330") if active else Color("24292e")))
 	if hover:
 		draw_rect(box.grow(-0.5), ORANGE if available else LIGHT, false, 1.0)
+	var shortcut := ""
 	if not _mobile:
-		keycap(x + 10, y + 11, str(which), LIGHT)
+		if gun and which <= 9:
+			shortcut = str(which)
+		elif not gun:
+			shortcut = str(7 + SHIELDS.find(which)) if pages() == 1 else ("L" if which == Ballistics.LIGHT_SHIELD else "H")
+		if not shortcut.is_empty():
+			keycap(x + 10, y + 11, shortcut, LIGHT)
 	if gun:
-		var title_size := 13 if not _mobile and box.size.x < 80 else 14
-		caption(center.x + (0 if _mobile else 8), y + 10, Ballistics.weapon_name(which), title_size, CHALK, MID, true)
+		var title_size := 14
+		var inset := 0 if shortcut.is_empty() else 16
+		var title := Ballistics.weapon_name(which)
+		while title_size > 10 and measure(title, title_size, true) > box.size.x - inset - 6:
+			title_size -= 1
+		caption(center.x + inset * 0.5, y + 10, title, title_size, CHALK, MID, true)
 		var role: String = TYPES[which - 1]
 		if which == 3 and measure(role, 10) > box.size.x - 8:
 			role = "ПП"
-		caption(center.x, y + 23, role, 10, LIGHT, MID)
-		var texture: Texture2D = PROFILES[which - 1]
-		var extent := texture.get_size()
-		var span := extent * minf((box.size.x - 8) / extent.x, 31 / extent.y)
-		draw_texture_rect(texture, Rect2(Vector2(center.x, y + 45) - span * 0.5, span), false)
+		caption(center.x, y + 23, role, 9 if measure(role, 10) > box.size.x - 8 else 10, LIGHT, MID)
+		_profile(which, Vector2(center.x, y + 45), Vector2(box.size.x - 8, 31))
 		_stats(which, box)
 		_action(which, Rect2(x + 4, y + 110, box.size.x - 8, 24), active, available)
 	else:
@@ -273,15 +478,23 @@ func _item(which: int) -> void:
 func _action(which: int, rect: Rect2, active: bool, available: bool) -> void:
 	var cost := Ballistics.price(which)
 	var mid := rect.get_center()
-	var free := free_roam or _owned(which)
+	var free := free_roam or _owned(which) or cost == 0
 	if active:
 		stroke(mid - Vector2(24, 0), [Vector2(-3,0), Vector2(-1,2.4), Vector2(4,-3.3)], ORANGE, 1.8)
 		caption(mid.x + 5, mid.y, "Взято", 12, ORANGE, MID, true)
 	elif available:
 		var fill := CHALK if free else ORANGE
 		draw_rect(rect, fill.lightened(0.18) if _pressed == which else fill)
-		var text := "Взять" if free else "Купить  %d" % cost
-		caption(mid.x, mid.y - 0.3, text, 11 if rect.size.x < 71 else 12, COAL, MID, true)
+		var old := _replacement(which)
+		if old != NONE:
+			var label := "Вместо " + Ballistics.weapon_name(old)
+			caption(mid.x, mid.y - 5, label, 8 if measure(label, 9, true) > rect.size.x - 4 else 9, COAL, MID, true)
+			caption(mid.x, mid.y + 6, "%d очк." % cost, 10, COAL, MID, true)
+		else:
+			var text := "Взять" if free else "Купить  %d" % cost
+			caption(mid.x, mid.y - 0.3, text, 11 if rect.size.x < 71 else 12, COAL, MID, true)
+	elif Ballistics.valid_weapon(which) and not (allowed_mask & (1 << (which - 1))):
+		caption(mid.x, mid.y, "Недоступно", 11, LIGHT, MID)
 	elif not Ballistics.valid_weapon(which) and armor > Ballistics.shield_capacity(which):
 		caption(mid.x, mid.y, "Ваш крепче", 11, LIGHT, MID)
 	else:
@@ -290,6 +503,12 @@ func _action(which: int, rect: Rect2, active: bool, available: bool) -> void:
 
 func _stats(which: int, box: Rect2) -> void:
 	var damage := str(Ballistics.base_damage(which))
+	if Ballistics.slot(which) == 2:
+		var pause := ("%.2f с" % (float(Ballistics.cooldown_ticks(which)) / Wire.HZ)).replace(".", ",")
+		var reach := ("%.1f м" % Ballistics.REACH[which - 1]).replace(".", ",")
+		_stat_rows(box, ["Урон", "Замах", "Дист." if box.size.x < 80 else "Дальность"], [damage, pause, reach])
+		caption(box.get_center().x, box.position.y + 100, "Без патронов", 9, LIGHT, MID)
+		return
 	var pellets := Ballistics.projectile_count(which)
 	if pellets > 1:
 		damage += " × %d" % pellets
@@ -304,6 +523,9 @@ func _stats(which: int, box: Rect2) -> void:
 		labels[3] = "Перезар."
 	if which == Ballistics.RIVET:
 		labels[1] = "В/мин" if box.size.x < 80 else "Темп/мин"
+	_stat_rows(box, labels, values)
+
+func _stat_rows(box: Rect2, labels: Array, values: Array) -> void:
 	for i in values.size():
 		var y := box.position.y + 67 + i * 11
 		caption(box.position.x + 5, y, labels[i], 9, LIGHT)
