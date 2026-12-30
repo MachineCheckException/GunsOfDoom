@@ -50,7 +50,7 @@ func resolve(room, sender: int, data: PackedByteArray) -> PackedByteArray:
 				continue
 			var pos: Vector3 = target.body.position
 			var shape := Vector4(pos.x, pos.y, pos.z, Runner.CROUCHED if target.body.crouched else Runner.STANDING)
-			var probe := Zones.intersect(origin, dir, shape)
+			var probe := Zones.intersect(origin, dir, shape, target.body.peek_shift())
 			if probe.x < 0.0 or probe.x >= nearest:
 				continue
 			nearest = probe.x

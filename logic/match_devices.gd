@@ -83,6 +83,7 @@ func _impact(owner: int, slot: int, amount: int, zone: int, at: Vector3, kind: i
 			room._die(target, attacker)
 
 func gather() -> void:
+	flight.shifts.clear()
 	boxes.clear()
 	actors.clear()
 	teams.clear()
@@ -93,6 +94,8 @@ func gather() -> void:
 			continue
 		var point: Vector3 = f.body.position
 		boxes[f.slot] = Vector4(point.x, point.y, point.z, Runner.CROUCHED if f.body.crouched else Runner.STANDING)
+		if f.body.peek.level:
+			flight.shifts[f.slot] = f.body.peek_shift()
 		teams[f.slot] = f.team
 		looks[f.slot] = -f.body.camera.global_basis.z
 

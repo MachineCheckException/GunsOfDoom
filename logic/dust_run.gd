@@ -398,7 +398,7 @@ func _rangefinder() -> void:
 			continue
 		var pos := other.global_position
 		var height := Runner.CROUCHED if other.is_crouched() else Runner.STANDING
-		var hit := HitZones.intersect(origin, ray, Vector4(pos.x, pos.y, pos.z, height))
+		var hit := HitZones.intersect(origin, ray, Vector4(pos.x, pos.y, pos.z, height), other.peek_shift())
 		if hit.x >= 0.0:
 			nearest = minf(nearest, hit.x)
 	scope_range = maxi(1, roundi(nearest)) if nearest < reach else -1
@@ -581,6 +581,10 @@ func take_command() -> Command:
 	# Retain a held button / mobile toggle locally while reloading. The
 	# host only sees aim after the magazine is ready. A release always wins.
 	cmd.aim = (cmd.aim or _right_held) and runner.reload_ticks == 0
+	if options.values.peek and cmd.aim:
+		cmd.peek = mobile or Input.is_key_pressed(KEY_ALT)
+		if cmd.peek and not mobile:
+			cmd.move.y *= 0.4
 	# Keep the same screen-space sensitivity through the entire focus pull.
 	# Server, replay and AI commands already carry the final view angles.
 	if invert_y:

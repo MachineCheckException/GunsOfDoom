@@ -231,7 +231,7 @@ static func players(data: PackedByteArray, party := false, single := false, grou
 		result.append({
 			"tick": tick, "slot": slot, "team": Wire.side(slot) if teams else -1, "bot": bot,
 			"crouched": bool(tag & 1), "grounded": bool(tag & 2), "weapon": weapon,
-			"gear": gear, "extra": more, "credits": credits, "reload_ticks": remaining,
+			"gear": gear, "extra": more, "peek": Runner.Peek.unpack(more), "credits": credits, "reload_ticks": remaining,
 			"ammo": -1 if bot else Runner.unpack_ammo(gear, more, weapon),
 			"hp": hp, "kills": kills, "deaths": deaths, "life": life, "ack": ack, "respawn": respawn,
 			"position": pos, "velocity": v, "yaw": yaw, "pitch": pitch,

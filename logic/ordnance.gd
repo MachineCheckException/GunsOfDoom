@@ -72,6 +72,7 @@ var _live: Dictionary[int, Round] = {}
 var _smoke: Dictionary[int, Vector3] = {}
 var _flashes: Dictionary[int, Vector2i] = {}
 var _burned: Dictionary[int, int] = {}
+var shifts := {}
 var _clock := 0
 var _next := 0
 var _ray := PhysicsRayQueryParameters3D.new()
@@ -169,6 +170,7 @@ func snapshot() -> Array[Dictionary]:
 	return out
 
 func reset() -> void:
+	shifts.clear()
 	_live.clear()
 	_smoke.clear()
 	_flashes.clear()
@@ -300,7 +302,7 @@ func _flight(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, team
 	for slot: int in boxes:
 		if slot == r.owner or _ally(r, slot, teams):
 			continue
-		var hit := Zones.intersect(r.pos, direction, boxes[slot])
+		var hit := Zones.intersect(r.pos, direction, boxes[slot], shifts.get(slot, Vector3.ZERO))
 		if hit.x >= 0 and hit.x < nearest:
 			nearest = hit.x
 			zone = int(hit.y)

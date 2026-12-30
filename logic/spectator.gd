@@ -175,7 +175,7 @@ func _select(slot: int) -> void:
 		_life = state.life
 		_actor.hide()
 		# A fresh actor has not necessarily had a render tick yet.
-		_pose(state.position, float(state.crouched), state.yaw, state.pitch)
+		_pose(state.position + Runner.Peek.offset(state.yaw, state.get("peek", 0)), float(state.crouched), state.yaw, state.pitch)
 		camera.cull_mask = _run.runner.camera.cull_mask
 		set_process(true)
 		queue_redraw()
@@ -193,7 +193,7 @@ func _process(_delta: float) -> void:
 		_release()
 		return
 	var motion := _actor._remote
-	_pose(_actor.global_position, _actor._duck, motion.yaw, motion.pitch)
+	_pose(_actor.global_position + _actor.peek_shift(), _actor._duck, motion.yaw, motion.pitch)
 
 func _pose(feet: Vector3, duck: float, yaw: float, pitch: float) -> void:
 	camera.global_position = feet + Vector3.UP * lerpf(Runner.EYE, Runner.LOW_EYE, duck)

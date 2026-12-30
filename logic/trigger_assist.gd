@@ -39,7 +39,7 @@ func _target(run, cmd) -> int:
 			continue
 		var p: Vector3 = avatar.global_position
 		var height := Runner.CROUCHED if avatar.is_crouched() else Runner.STANDING
-		var hit := Zones.intersect(at, dir, Vector4(p.x, p.y, p.z, height))
+		var hit := Zones.intersect(at, dir, Vector4(p.x, p.y, p.z, height), avatar.peek_shift())
 		if hit.x < 0 or hit.x >= reach:
 			continue
 		reach = hit.x

@@ -77,6 +77,7 @@ var wounded := false
 var plates: MeshInstance3D
 var _unit: Node3D
 var _hips: Node3D
+var _spine_home: Vector3
 var _spine: Node3D
 var _arm: MeshInstance3D
 var _blade_rig: BladeRig
@@ -222,6 +223,7 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 	add_child(_unit)
 	_hips = _unit.find_child("*_Hips", true, false)
 	_spine = _unit.find_child("*_Spine", true, false)
+	_spine_home = _spine.position
 	plates = null
 	if heavy:
 		plates = preload("res://logic/heavy_plates.gd").mount(_spine)
@@ -465,6 +467,9 @@ func sync(state: Dictionary, local_team: int = -1, collision_mask := 1) -> void:
 		_shadow_age = 1
 		_pose(state.velocity, state.yaw, state.pitch, 0.0)
 
+func peek_shift() -> Vector3:
+	return Runner.Peek.offset(_remote.yaw, _remote.peek)
+
 func is_crouched() -> bool:
 	return _duck >= 0.5
 
@@ -594,9 +599,13 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		hips = hips.lerp(_dynamics.pelvis, _dynamics.weight)
 		_hips.quaternion = _hips.quaternion.slerp(_dynamics.orientation, _dynamics.weight)
 	_hips.position = hips
-	_spine.rotation = Vector3(lean, 0.059*cycle*_motion, -0.04*_motion*cycle)
+	# The camera and hit volumes extend from planted feet toward this shoulder.
+	var distance := Runner.Peek.STEP * _remote.peek * (1.0 - collapse)
+	var roll := -0.103 * _remote.peek * (1.0 - collapse)
+	_spine.position = _spine_home + Vector3(distance * 0.31, (1.0 - cos(roll)) * 0.516, 0)
+	_spine.rotation = Vector3(lean, 0.059*cycle*_motion, roll - 0.04*_motion*cycle)
 	if not _compact:
-		_head.rotation = Vector3(clampf(pitch*0.80 - lean - 0.23 * lift_weapon, -0.72, 0.81) * (1.0 - collapse), 0, 0)
+		_head.rotation = Vector3(clampf(pitch*0.80 - lean - 0.23 * lift_weapon, -0.72, 0.81) * (1.0 - collapse), 0, -roll * 0.72)
 	var aim := clampf(pitch, -1.08, 1.15) - lean + recoil - 0.40 * _swap
 	aim *= 1.0 - collapse
 	_arm.rotation = Vector3(aim - collapse * 1.09 - 0.32 * lift_weapon, -0.26 * collapse + 0.14 * lift_weapon,

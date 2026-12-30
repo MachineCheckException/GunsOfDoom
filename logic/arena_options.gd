@@ -23,7 +23,7 @@ const TINT := [Color("ffad43"), Color("58f3e5"), Color("ceff59"), Color("fff0cf"
 const OPACITY := [0.4, 0.55, 0.7, 0.85, 1.0]
 # Each value is an index. A malformed entry cannot disable the other options.
 const CHOICES := {
-	"assist": ["Выкл.", "В прицеле", "Всегда"],
+	"assist": ["Выкл.", "В прицеле", "Всегда"], "peek": TOGGLE,
 	"shake": TOGGLE, "flash": TOGGLE, "awards": TOGGLE, "replay": TOGGLE,
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
 	"move_stick": MOVE_SPEED, "fire_swipe": FIRE_SPEED, "swipe_invert_x": TOGGLE, "swipe_invert_y": TOGGLE,
@@ -33,7 +33,7 @@ const CHOICES := {
 	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
 }
 const DEFAULTS := {
-	"assist": 0,
+	"assist": 0, "peek": 0,
 	"shake": 1, "flash": 1, "awards": 1, "replay": 1,
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
 	"move_stick": 5, "fire_swipe": 8, "swipe_invert_x": 0, "swipe_invert_y": 0,
@@ -121,7 +121,7 @@ func rows(tab: int) -> Array:
 		1: return ["damage", "threat", "dot", "stats"]
 		2: return ["fps", "quality", "palette", "opacity" if mobile else "fullscreen"]
 		3: return ["sound", "gun", "step", "effects"]
-		HELP_TAB: return ["assist"]
+		HELP_TAB: return ["assist", "peek"]
 		COMFORT_TAB: return ["shake", "flash", "awards", "replay"]
 		STICKS_TAB: return ["move_stick", "fire_swipe", "swipe_invert_x", "swipe_invert_y"] if mobile else []
 		GYRO_TAB: return ["gyro_mode", "gyro_speed", "gyro_invert_x", "gyro_invert_y"] if mobile else []

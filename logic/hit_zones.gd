@@ -1,7 +1,7 @@
 extends RefCounted
-## Rewind stores the feet and stance, not the animated pose or yaw. Both
-## operators therefore use the same rotationally symmetric volumes. Dimensions
-## are in metres, with the helmet clipped to the stance's collision height.
+## Rewind stores the feet, stance and exact world-space eye shift.
+## The upper body can move out from cover while the feet stay planted.
+const Peek = preload("res://logic/cover_peek.gd")
 const BODY := 0
 const HEAD := 1
 const LEGS := 2
@@ -14,7 +14,49 @@ const HEIGHT_EPS := 0.000001
 
 # direction is normalized, target is (feet.x, feet.y, feet.z, height).
 # Return the first surface along the ray, including contacts at the origin.
-static func intersect(origin: Vector3, direction: Vector3, target: Vector4) -> Vector2:
+static func intersect(origin: Vector3, direction: Vector3, target: Vector4, shift := Vector3.ZERO) -> Vector2:
+	if shift == Vector3.ZERO or target.w < 1.4:
+		return _straight(origin, direction, target)
+	# The armour flexes with the torso, but the helmet remains a sphere.
+	var body := _bent(origin, direction, target, shift)
+	if direction.y <= 0 and origin.y <= target.y + target.w - HELMET_HEIGHT:
+		return body
+	var axis := direction.length_squared()
+	if axis <= 0:
+		return MISS
+	var to_center := Vector3(target.x, target.y + target.w - HEAD_RADIUS, target.z) + shift - origin
+	var closest := to_center.dot(direction) / axis
+	var radius_sq := HEAD_RADIUS * HEAD_RADIUS - (to_center - direction * closest).length_squared()
+	if radius_sq >= -EPS:
+		var half := sqrt(maxf(radius_sq, 0.0) / axis)
+		var contact := maxf(0, closest - half)
+		if contact <= closest + half and (body.x < 0 or contact < body.x) \
+				and origin.y + direction.y * contact > target.y + target.w - HELMET_HEIGHT + HEIGHT_EPS:
+			return Vector2(contact, HEAD)
+	return body
+
+static func _bent(origin: Vector3, direction: Vector3, target: Vector4, shift: Vector3) -> Vector2:
+	# Split the ray at the waist. The inverse shear above the hips maps
+	# the leaning shape to the regular one while preserving the original
+	# ray parameter, including for upward and vertical hits.
+	var hips := target.y + Peek.WAIST
+	var upper := origin.y >= hips
+	var crosses := (direction.y < 0.0 if upper else direction.y > 0.0)
+	var plane := (hips - origin.y) / direction.y if crosses else INF
+	var slope := shift / (Peek.EYES - Peek.WAIST)
+	var local := origin - slope * (origin.y - hips)
+	var ray := direction - slope * direction.y
+	var first := _straight(local, ray, target, true) if upper else _straight(origin, direction, target, true)
+	if not crosses or (first.x >= 0 and first.x <= plane):
+		return first
+	var at := origin + direction * plane
+	at.y = hips
+	var hit := _straight(at, direction if upper else ray, target, true)
+	if hit.x >= 0:
+		hit.x += plane
+	return hit
+
+static func _straight(origin: Vector3, direction: Vector3, target: Vector4, torso_only := false) -> Vector2:
 	var x := origin.x - target.x
 	var y := origin.y - target.y
 	var z := origin.z - target.z
@@ -57,6 +99,8 @@ static func intersect(origin: Vector3, direction: Vector3, target: Vector4) -> V
 	# At shared boundaries torso wins, including float32 pose round-off.
 	if height > shoulders + HEIGHT_EPS:
 		var shoulder_hit := (shoulders - y) / dy if dy < 0 else INF
+		if torso_only:
+			return Vector2(shoulder_hit, BODY) if shoulder_hit < INF and shoulder_hit <= leave else MISS
 		var relative_y := y - (target.w - HEAD_RADIUS)
 		var inverse := 1.0 / (a + dy * dy)
 		var closest := (along - relative_y * dy) * inverse

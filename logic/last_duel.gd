@@ -195,6 +195,7 @@ func _process(delta: float) -> void:
 	camera.rotation = Vector3(lerpf(a.pitch, b.pitch, mix), -PI / 2 - lerp_angle(a.yaw, b.yaw, mix), 0)
 	_target.global_position = a.position.lerp(b.position, mix)
 	_target._duck = lerpf(a.low, b.low, mix)
+	_target._remote.peek = lerpf(a.get("peek", 0.0), b.get("peek", 0.0), mix)
 	if _target.weapon != a.gun:
 		_target._show_weapon(a.gun)
 		_isolate()

@@ -10,6 +10,7 @@ const MOBILE_TABS := TABS + ["Касания", "Гироскоп"]
 const MOBILE_EDGES := [11, 94, 172, 240, 294, 358, 439]
 const LABELS := {
 	"assist": "Автоогонь при удержании цели",
+	"peek": "Наклоны у края укрытия",
 	"shake": "Качание камеры", "flash": "Яркие вспышки",
 	"awards": "Уведомления о сериях", "replay": "Запись повтора на время матча",
 	"restore": "Вернуть прицел после перезарядки",
@@ -530,8 +531,10 @@ func _draw() -> void:
 			else:
 				_axis_toggle(row)
 	if page == Options.HELP_TAB:
-		caption(18, 169, "Автоогонь доступен в тире, против бота и с разрешения ведущего.", 11, LIGHT)
-		caption(18, 190, "Удерживай цель на мушке. Наводить оружие нужно вручную.", 11, LIGHT)
+		caption(18, 151, "Автоогонь доступен в тире, против бота и с разрешения ведущего.", 11, LIGHT)
+		caption(18, 169, "Удерживай цель на мушке. Наводить оружие нужно вручную.", 11, LIGHT)
+		var tip := "В прицеле слегка отклони стик вбок у угла." if _game.mobile else "В прицеле удерживай Alt и A или D у угла."
+		caption(18, 193, tip, 11, ORANGE)
 	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 13)
 	if page != Options.GYRO_TAB or _game.touch.gyro.available:
 		panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)

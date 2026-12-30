@@ -7,6 +7,7 @@ var shoot := false
 # A neutral server tick caused by packet loss isn't a physical release.
 var synthetic := false
 var aim := false
+var peek := false
 var reload := false
 var interact := false
 var jump := false

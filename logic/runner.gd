@@ -38,6 +38,8 @@ var aim_blend := 0.0
 var _aim_progress := 0.0
 # A peer from before the optional aiming extension only knows hip rules.
 var aim_rules := true
+const Peek = preload("res://logic/cover_peek.gd")
+var peek := Peek.new()
 const SLIDE_TICKS := 32
 const SLIDE_LOCK := 84
 const SLIDE_STEER := 0.94 # radians per second
@@ -187,7 +189,7 @@ func extra_gear() -> int:
 	for i in range(Ballistics.JUDGE, magazines.size() + 1):
 		var spent := Ballistics.capacity(i) - magazines[i - 1]
 		packed |= spent << (ROUNDS_AT + (i - Ballistics.JUDGE) * 5)
-	return packed
+	return packed | peek.packed()
 
 static func unpack_mask(basic: int, extra: int) -> int:
 	return ((basic >> OWNED_SHIFT) & BASIC_MASK) | ((extra & EXTRA_MASK) << Ballistics.RIVET)
@@ -336,6 +338,7 @@ func can_aim() -> bool:
 	return not mantle.remaining and Ballistics.supports_aim(weapon) and hp > 0 and reload_ticks == 0 and swap <= 0.0 and ammo() > 0
 
 func clear_aim() -> void:
+	peek.reset()
 	_aim_progress = 0.0
 	aim_blend = 0.0
 	ballistics.steady = 0.0
@@ -526,11 +529,12 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 	var grounded := is_on_floor()
 	_ground_grace = 0.075 if grounded else maxf(0, _ground_grace - delta)
 	var jumping := _jump_buffer > 0.0 and _ground_grace > 0.0
+	var at_edge := peek.update(self, cmd, grounded and not jumping)
 	# Only a foot on the ground can push. Looking around in mid-air is free,
 	# but neither turning nor reversing the stick redirects world velocity.
 	if grounded:
 		var face := facing()
-		var wish := cmd.move.limit_length()
+		var wish := Vector2.ZERO if at_edge else cmd.move.limit_length()
 		var speed := DUCK if crouched else (RUN if cmd.sprint else WALK)
 		if weapon == Ballistics.BLADE and (cmd.switch_to == 0 or cmd.switch_to == weapon):
 			speed *= 1.08
@@ -542,7 +546,7 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 			speed = minf(speed, Ballistics.AIM_SPEED[weapon - 1])
 		speed *= movement_scale
 		var goal := (face * wish.x + Vector3(-face.z, 0, face.x) * wish.y) * speed
-		var planar := Vector3(velocity.x, 0, velocity.z)
+		var planar := Vector3.ZERO if at_edge else Vector3(velocity.x, 0, velocity.z)
 		var impulse := (50.0 if wish.is_zero_approx() else 46.0) * delta
 		# A simultaneous stick and jump press should still push off from rest.
 		if jumping and not wish.is_zero_approx() and planar.length() < TAKEOFF_PUSH:
@@ -580,6 +584,7 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 			_rise_offset += from.y - position.y
 		velocity.y = 0
 	else:
+		peek.reset()
 		velocity.y = maxf(-32.0, velocity.y - half_step)
 	_rise_offset = clampf(_rise_offset, -0.5, 0.5)
 	var moved := Vector2(position.x - from.x, position.z - from.z).length()
@@ -599,13 +604,16 @@ func kick_weapon() -> void:
 	_consume_round()
 	ballistics.kick(Ballistics.projectile_count(weapon) > 1)
 
+func peek_shift() -> Vector3:
+	return Peek.offset(yaw, peek.level)
+
 func eye() -> Vector3:
-	return position + Vector3.UP * (_eye_height + _rise_offset)
+	return position + Vector3.UP * (_eye_height + _rise_offset) + peek_shift()
 
 func shot_origin() -> Vector3:
 	# Presentation settings must not change the line from which a shot starts.
 	var bob_y := sin(bob * 2.0) * gait * 0.032 * (1.0 - 0.86 * aim_blend)
-	return global_position + Vector3.UP * (_eye_height + _rise_offset + bob_y)
+	return global_position + Vector3.UP * (_eye_height + _rise_offset + bob_y) + peek_shift()
 
 func update_camera() -> void:
 	super.update_camera()
@@ -616,4 +624,5 @@ func update_camera() -> void:
 	if not is_equal_approx(camera.fov, fov):
 		camera.fov = fov
 	camera.rotation = Vector3(clampf(pitch + offset.y, -1.55, 1.55), -PI / 2 - yaw - offset.x, 0.0 if stable_view else -offset.x * 0.35)
-	camera.position.y = _eye_height + _rise_offset if stable_view else shot_origin().y - global_position.y
+	var height := _eye_height + _rise_offset if stable_view else shot_origin().y - global_position.y
+	camera.position = Vector3.UP * height + peek_shift()

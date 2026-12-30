@@ -10,7 +10,7 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
-const REVISION := 18
+const REVISION := 19
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
@@ -265,11 +265,13 @@ static func valid_gear(gear: int, credits: int, weapon: int, single := false, ex
 		return false
 	var owned := Runner.unpack_mask(gear, extra)
 	var bits := Runner.ROUNDS_AT + 5 * maxi(0, Ballistics.WEAPON_COUNT - Ballistics.BLADE)
-	if extra < 0 or (extra & ~(Runner.TRIGGER_BIT | Runner.CHAMBER_BIT | Runner.SALVO_BITS)) >> bits or owned & ~Ballistics.ALL_WEAPONS:
+	if extra < 0 or (extra & ~(Runner.TRIGGER_BIT | Runner.CHAMBER_BIT | Runner.SALVO_BITS | Runner.Peek.BITS)) >> bits or owned & ~Ballistics.ALL_WEAPONS:
 		return false
 	if ((gear >> Runner.TIMER_SHIFT) & 63) > _max_cooldown:
 		return false
 	if ((gear >> Runner.SHIELD_SHIFT) & 63) > Ballistics.MAX_SHIELD or (gear >> Runner.SPIN_SHIFT) > Ballistics.RAMP_MAX:
+		return false
+	if (extra & Runner.Peek.BITS) == Runner.Peek.BITS or (extra & Runner.Peek.BITS and not Ballistics.supports_aim(weapon)):
 		return false
 	var salvo := (extra >> Runner.SALVO_SHIFT) & 3
 	if salvo and (weapon != Ballistics.TRIDENT or salvo > 2 or salvo > Runner.unpack_ammo(gear, extra, weapon)):
@@ -309,7 +311,7 @@ static func input_frame(cmd: Command, body: Runner, seen_tick: int, allow_aim :=
 	data.encode_float(9, body.yaw)
 	data.encode_float(13, body.pitch)
 	data.encode_u32(17, seen_tick)
-	data[21] = (body.weapon - 1) >> 2
+	data[21] = ((body.weapon - 1) >> 2) | (128 if allow_aim and cmd.aim and cmd.peek else 0)
 	return data
 
 static func inputs(life: int, sequence: int, frames: Array[PackedByteArray]) -> PackedByteArray:
@@ -324,7 +326,10 @@ static func decode_input(data: PackedByteArray, offset: int, allow_aim := false)
 	if offset < 0 or offset + INPUT_BYTES > data.size():
 		return null
 	var flags := data[offset]
-	var weapon := 1 + ((flags >> 4) & 3) + (data[offset + 21] << 2)
+	var high := data[offset + 21]
+	if high & 124 or (high & 128 and not (flags & 128)):
+		return null
+	var weapon := 1 + ((flags >> 4) & 3) + ((high & 3) << 2)
 	if not Ballistics.valid_weapon(weapon):
 		return null
 	var move := Vector2(data.decode_float(offset + 1), data.decode_float(offset + 5))
@@ -340,6 +345,7 @@ static func decode_input(data: PackedByteArray, offset: int, allow_aim := false)
 	cmd.switch_to = weapon
 	cmd.reload = bool(flags & 64)
 	cmd.aim = bool(flags & 128)
+	cmd.peek = bool(high & 128)
 	cmd.shoot = bool(flags & 1)
 	cmd.crouch = bool(flags & 2)
 	cmd.jump = bool(flags & 4)
@@ -417,7 +423,7 @@ static func players(data: PackedByteArray, party := false, single := false, grou
 			"slot": slot, "team": side(slot) if teams else -1, "bot": bool(flags & 64),
 			"crouched": bool(flags & 1), "grounded": bool(flags & 2),
 			"weapon": weapon, "reload_ticks": remaining, "gear": gear, "credits": credits,
-			"extra": extra, "ammo": Runner.unpack_ammo(gear, extra, weapon),
+			"extra": extra, "peek": Runner.Peek.unpack(extra), "ammo": Runner.unpack_ammo(gear, extra, weapon),
 			"hp": hp, "kills": data.decode_u16(i + 3),
 			"deaths": data.decode_u16(i + 5), "life": data.decode_u32(i + 7),
 			"ack": data.decode_u32(i + 11), "respawn": data.decode_u16(i + 15) / 1000.0,

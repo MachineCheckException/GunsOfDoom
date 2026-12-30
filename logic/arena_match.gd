@@ -26,24 +26,31 @@ class HitHistory:
 	# distinguish a wrapped index from a tick before this fighter spawned.
 	const SIZE := MAX_REWIND + 1
 	var _boxes := PackedVector4Array()
+	var _shifts := PackedVector3Array()
 	var _ticks := PackedInt64Array()
 
 	func _init() -> void:
 		_boxes.resize(SIZE)
+		_shifts.resize(SIZE)
 		_ticks.resize(SIZE)
 		clear()
 
 	func clear() -> void:
 		_ticks.fill(-1)
 
-	func record(at: int, feet: Vector3, low: bool) -> void:
+	func record(at: int, feet: Vector3, low: bool, shift := Vector3.ZERO) -> void:
 		var index := at % SIZE
 		_boxes[index] = Vector4(feet.x, feet.y, feet.z, Runner.CROUCHED if low else Runner.STANDING)
+		_shifts[index] = shift
 		_ticks[index] = at
 
 	func sample(at: int, now: int) -> Vector4:
 		var index := at % SIZE
 		return _boxes[index] if at >= 0 and _ticks[index] == at else _boxes[now % SIZE]
+
+	func shift_at(at: int, now: int) -> Vector3:
+		var index := at % SIZE
+		return _shifts[index] if at >= 0 and _ticks[index] == at else _shifts[now % SIZE]
 
 class Fighter:
 	var id: int
@@ -314,7 +321,7 @@ func _advance(delta: float) -> void:
 	for f: Fighter in active:
 		if _move(f, delta):
 			_firing.append(f)
-		f.history.record(tick, f.body.position, f.body.crouched)
+		f.history.record(tick, f.body.position, f.body.crouched, f.body.peek_shift())
 	for f in _firing:
 		if f.body.hp > 0:
 			_fire(f, active)
@@ -362,6 +369,7 @@ func _die(victim: Fighter, attacker: Fighter) -> void:
 	victim.body.hp = 0
 	victim.body.lose_loadout()
 	victim.held_aim = false
+	victim.body.peek.reset()
 	victim.body.velocity = Vector3.ZERO
 	victim.deaths += 1
 	victim.respawn = RESPAWN_DELAY
@@ -392,6 +400,7 @@ func _fire(f: Fighter, active: Array) -> void:
 	var viewed := clampi(f.view_tick - VISUAL_DELAY, tick - MAX_REWIND, tick)
 	var targets: Array[Fighter] = []
 	var boxes: Array[Vector4] = []
+	var shifts := PackedVector3Array()
 	for enemy: Fighter in active:
 		if enemy == f or enemy.body.hp <= 0 or f.view_tick < enemy.life_start:
 			continue
@@ -399,6 +408,7 @@ func _fire(f: Fighter, active: Array) -> void:
 			continue
 		targets.append(enemy)
 		boxes.append(enemy.history.sample(viewed, tick))
+		shifts.append(enemy.history.shift_at(viewed, tick))
 	# A shotgun volley is one event per victim. Keep each pellet's own
 	# damage multiplier and display the zone that dealt the most damage.
 	var damage: Dictionary[Fighter, Vector3i] = {}
@@ -418,7 +428,7 @@ func _fire(f: Fighter, active: Array) -> void:
 		var contact: Fighter
 		var zone := HitZones.BODY
 		for i in boxes.size():
-			var impact := HitZones.intersect(start, dir, boxes[i])
+			var impact := HitZones.intersect(start, dir, boxes[i], shifts[i])
 			if impact.x >= 0 and impact.x < nearest:
 				nearest = impact.x
 				zone = int(impact.y)

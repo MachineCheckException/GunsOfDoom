@@ -10,7 +10,7 @@ const HEADER := 14
 # Store the third weapon bit separately. It travels in every age tag,
 # so a full sample still costs ten bytes and a repeated one costs one.
 const STRIDE := 10
-const MAX_BYTES := HEADER + STRIDE * WINDOW + 1
+const MAX_BYTES := HEADER + STRIDE * WINDOW + 2
 const WEAPON_HIGH := 32
 const AGE_MASK := 31
 const SAME_MOVE := 64
@@ -37,6 +37,8 @@ func clear() -> void:
 func push(cmd: Command, body: Runner, tick: int, allow_aim := false) -> bool:
 	var flags := Wire.input_flags(cmd, body, allow_aim)
 	var high := ((body.weapon - 1) & 12) << 3
+	if cmd.peek and flags & 128:
+		high |= 128
 	var move := cmd.move.limit_length()
 	var previous := ((_write + WINDOW - 1) % WINDOW) * STRIDE
 	# Don't invent a backlog of unsent ticks on wake-up. After half a second
@@ -74,13 +76,20 @@ func encode(life: int, sequence: int, ack := 0) -> PackedByteArray:
 	# The fourth bit travels in a per-sample mask. Keep all five age
 	# bits and omit the extra byte for the base catalogue.
 	var mask := 0
+	var peeking := 0
 	for i in count:
 		var at := (_write + WINDOW - count + i) % WINDOW
 		if _controls[at * STRIDE + 9] & 64:
 			mask |= 1 << i
+		if _controls[at * STRIDE + 9] & 128:
+			peeking |= 1 << i
 	if mask:
 		packet[13] |= 128
 		packet[dst] = mask
+		dst += 1
+	if peeking:
+		packet[13] |= 64
+		packet[dst] = peeking
 		dst += 1
 	var previous := -1
 	for i in count:
@@ -111,7 +120,7 @@ func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 	if data.size() < HEADER + STRIDE or data.size() > MAX_BYTES or data[0] != Wire.Kind.BATCH:
 		return 0
 	var latest := data.decode_u32(9)
-	var count := data[13] & 127
+	var count := data[13] & 63
 	if count < 1 or count > WINDOW or latest > server_tick:
 		return 0
 	var src := HEADER
@@ -119,6 +128,12 @@ func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 	if data[13] & 128:
 		mask = data[src]
 		if not mask or mask >> count:
+			return 0
+		src += 1
+	var peeking := 0
+	if data[13] & 64:
+		peeking = data[src]
+		if not allow_aim or not peeking or peeking >> count:
 			return 0
 		src += 1
 	var seen := 0
@@ -149,6 +164,10 @@ func unpack(data: PackedByteArray, server_tick: int, allow_aim := false) -> int:
 			_controls.encode_s32(dst + 1, data.decode_s32(src + 1))
 			src += 5
 		_controls[dst + 9] = (tag & WEAPON_HIGH) | (((mask >> index) & 1) << 6)
+		if peeking & (1 << index):
+			if not (_controls[dst] & 128):
+				return 0
+			_controls[dst + 9] |= 128
 		if not Wire.Ballistics.valid_weapon(_weapon_at(dst)):
 			return 0
 		if tag & SAME_VIEW:
@@ -166,7 +185,7 @@ func seen_tick(index: int) -> int:
 func _weapon_at(at: int) -> int:
 	# SAME_MOVE reuses only the low two bits. A compressed SCATTER → RIVET
 	# switch differs solely in the current record's tag.
-	return 1 + ((_controls[at] >> 4) & 3) + (_controls[at + 9] >> 3)
+	return 1 + ((_controls[at] >> 4) & 3) + ((_controls[at + 9] & 96) >> 3)
 
 func command(index: int) -> Command:
 	var at := index * STRIDE
@@ -177,6 +196,7 @@ func command(index: int) -> Command:
 	cmd.switch_to = _weapon_at(at)
 	cmd.reload = bool(flags & 64)
 	cmd.aim = bool(flags & 128)
+	cmd.peek = bool(_controls[at + 9] & 128)
 	cmd.shoot = bool(flags & 1)
 	cmd.crouch = bool(flags & 2)
 	cmd.jump = bool(flags & 4)

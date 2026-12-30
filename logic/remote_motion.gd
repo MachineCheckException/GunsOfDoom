@@ -13,6 +13,7 @@ class Sample:
 	var velocity: Vector3
 	var yaw: float
 	var pitch: float
+	var peek: float
 	var crouched: bool
 	var grounded: bool
 
@@ -20,6 +21,7 @@ var position := Vector3.ZERO
 var velocity := Vector3.ZERO
 var yaw := 0.0
 var pitch := 0.0
+var peek := 0.0
 var crouched := false
 var grounded := true
 var snapped := false
@@ -80,6 +82,7 @@ func push(state: Dictionary, fresh: bool) -> bool:
 	sample.velocity = speed
 	sample.yaw = state.yaw
 	sample.pitch = state.pitch
+	sample.peek = state.get("peek", 0)
 	sample.crouched = state.crouched
 	sample.grounded = state.grounded
 	_pending = true
@@ -129,6 +132,7 @@ func _sample(at: float) -> void:
 		velocity = speed * (1.0 - t*t*(3.0 - 2.0*t))
 		yaw = b.yaw
 		pitch = b.pitch
+		peek = b.peek
 	else:
 		# A negative array index wraps around the fixed ring.
 		var i := _head
@@ -142,5 +146,6 @@ func _sample(at: float) -> void:
 		velocity = a.velocity.lerp(b.velocity, blend)
 		yaw = lerp_angle(a.yaw, b.yaw, blend)
 		pitch = lerpf(a.pitch, b.pitch, blend)
+		peek = lerpf(a.peek, b.peek, blend)
 	crouched = b.crouched
 	grounded = b.grounded

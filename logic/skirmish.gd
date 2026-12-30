@@ -16,7 +16,7 @@ const MIN_TICKS := 42
 class Frame:
 	var tick := 0
 	var pose := PackedVector4Array()
-	var stance := PackedVector3Array() # pitch, crouch, weapon
+	var stance := PackedVector4Array() # pitch, crouch, weapon, signed peek
 	var life := PackedInt64Array()
 
 	func _init() -> void:
@@ -103,7 +103,7 @@ func sample(states: Array) -> void:
 			continue
 		var point: Vector3 = state.position
 		frame.pose[state.slot] = Vector4(point.x, point.y, point.z, state.yaw)
-		frame.stance[state.slot] = Vector3(state.get("pitch", 0.0), int(state.get("crouched", false)), state.get("weapon", 1))
+		frame.stance[state.slot] = Vector4(state.get("pitch", 0.0), int(state.get("crouched", false)), state.get("weapon", 1), state.get("peek", 0))
 		frame.life[state.slot] = state.life
 	_frames.append(frame)
 
@@ -184,9 +184,9 @@ func last_duel(event: Dictionary, local: int, life: int) -> Dictionary:
 		var right := frame.pose[local]
 		var eyes := frame.stance[event.attacker]
 		var body := frame.stance[local]
-		track.append({"at": frame.tick, "eyes": Vector3(left.x, left.y, left.z) + Vector3.UP * (Wire.Runner.LOW_EYE if eyes.y else Wire.Runner.EYE),
+		track.append({"at": frame.tick, "eyes": Vector3(left.x, left.y, left.z) + Wire.Runner.Peek.offset(left.w, eyes.w) + Vector3.UP * (Wire.Runner.LOW_EYE if eyes.y else Wire.Runner.EYE),
 			"yaw": left.w, "pitch": eyes.x, "position": Vector3(right.x, right.y, right.z), "heading": right.w,
-			"tilt": body.x, "low": body.y, "gun": int(body.z)})
+			"tilt": body.x, "low": body.y, "gun": int(body.z), "peek": body.w})
 	if track.size() < 2 or track.back().eyes.distance_to(origin) > 2.4:
 		return {}
 	return {"life": life, "start": start, "end": event.tick, "origin": origin, "frames": track, "shots": triggers}
