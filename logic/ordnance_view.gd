@@ -8,6 +8,7 @@ const Overlay = preload("res://logic/ordnance_overlay.gd")
 const Trails = preload("res://logic/ordnance_trails.gd")
 const Sound = preload("res://logic/sound.gd")
 const EVENT_MEMORY := 192
+static var _smoke_primed := false
 
 class Prop:
 	var id := 0
@@ -54,6 +55,34 @@ func bind(sound: Sound, eye: Camera3D, interface: CanvasLayer) -> void:
 	if not visibility_changed.is_connected(_refresh_visible):
 		visibility_changed.connect(_refresh_visible)
 	_refresh_visible()
+	if not _smoke_primed and is_inside_tree() and DisplayServer.get_name() != "headless":
+		_warm_smoke()
+
+func _warm_smoke() -> void:
+	# Compatibility compiles the opaque smoke and its moving fringe on
+	# first draw. Pay that cost before the first match, in a private world.
+	_smoke_primed = true
+	_smoke_meshes()
+	var stage := SubViewport.new()
+	stage.name = "SmokeWarmup"
+	stage.size = Vector2i(4, 4)
+	stage.world_3d = World3D.new()
+	stage.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var eye := Camera3D.new()
+	eye.position.z = 8
+	stage.add_child(eye)
+	for mesh: Mesh in [_cloud, _fringe]:
+		var part := MeshInstance3D.new()
+		part.mesh = mesh
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		stage.add_child(part)
+	add_child(stage)
+	RenderingServer.frame_post_draw.connect(stage.queue_free, CONNECT_ONE_SHOT)
+
+func _smoke_meshes() -> void:
+	if not _cloud:
+		_cloud = Shapes.smoke()
+		_fringe = Shapes.vapor()
 
 func _refresh_visible() -> void:
 	if is_instance_valid(overlay):
@@ -162,9 +191,7 @@ func _new_body(r: Prop) -> MeshInstance3D:
 			marker.transform = prop.transform.affine_inverse() * Transform3D(Basis.IDENTITY, r.pos + Vector3.UP * .018)
 			prop.add_child(marker)
 	elif r.kind == Gear.SMOKE:
-		if not _cloud:
-			_cloud = Shapes.smoke()
-			_fringe = Shapes.vapor()
+		_smoke_meshes()
 		prop.mesh = _cloud
 		var mist := MeshInstance3D.new()
 		mist.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
