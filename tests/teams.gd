@@ -12,6 +12,9 @@ const TOTAL := Wire.TEAM_SLOTS
 const LAST := TOTAL - 1
 var host := Server.new()
 var failed := false
+var idle: Array[Client] = []
+var neutral := Command.new()
+var slow := "--slow" in OS.get_cmdline_user_args()
 
 class Client:
 	var link := Link.new()
@@ -46,12 +49,30 @@ func _check(ok: bool, why: String) -> void:
 		failed = true
 		quit(1)
 
+# Even standing players send inputs. Without them the server expires the
+# first peers after 8 s of wall time on slower machines, during the respawn
+# check. Leave the deliberately stale client out of this group.
+func _keep_playing(except: Client = null) -> void:
+	if slow:
+		OS.delay_msec(18)
+	if host.tick % 28:
+		return
+	for client in idle:
+		if client == except or client.link._slot < 0 or not client.link._peer:
+			continue
+		var id := client.link._peer.get_unique_id()
+		var f: Server.Fighter = host.fighters.get(id, host.teams.fighters.get(id))
+		if f and f.body.hp > 0:
+			client.link.submit(neutral, f.body)
+
 func _wait_ticks(count: int) -> void:
 	for i in count:
 		await physics_frame
+		_keep_playing()
 
 func _connect(team: int) -> Client:
 	var c := Client.new()
+	idle.append(c)
 	root.add_child(c.link)
 	_check(c.link.join_server("127.0.0.1", PORT, team) == OK, "connect")
 	return c
@@ -131,6 +152,7 @@ func _run() -> void:
 	# could travel through the dead defender and hit the fighter behind.
 	for tick in 11 * 17 + 6:
 		await physics_frame
+		_keep_playing(shooter)
 		shooter.link.submit(cmd, shooter_body.body)
 	await _wait_ticks(14)
 	_check(duel.shots == 0 and duel.hurts == 0, "team traffic leaked into duel")
@@ -147,11 +169,14 @@ func _run() -> void:
 	shooter.link.leave()
 	await _wait_ticks(18)
 	_check(yellow.roster.size() == TOTAL and yellow.bots() == 1 and yellow.roster[LAST].bot, "vacated slot not filled")
-	_check(yellow.roster[LAST].life != retired and yellow.roster[LAST].kills == 0 and yellow.link.team_scores == [0, 1], "replacement inherited human stats")
+	_check(yellow.roster[LAST].life != retired and yellow.roster[LAST].kills == 0, "replacement inherited human stats")
+	_check(yellow.link.team_scores == [0, 1] and host.teams.humans == TOTAL - 1, "other players and team score survive replacement")
 	var newcomer := _connect(1)
 	await _wait_ticks(24)
 	_check(newcomer.link._slot == LAST and _on_base(newcomer.roster[LAST]) and red.bots() == 0, "rejoin full team")
 	_check(newcomer.link.team_scores == [0, 1] and newcomer.roster[LAST].kills == 0, "late join score")
+	idle.erase(newcomer)
+	await _wait_ticks(4)
 	var stale := newcomer.link._peer.get_unique_id()
 	host.teams.fighters[stale].last_packet -= Server.IDLE_TIMEOUT + 1
 	await _wait_ticks(15)
