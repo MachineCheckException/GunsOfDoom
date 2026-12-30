@@ -92,9 +92,59 @@ func _infection() -> void:
 	_later(620)
 	_network()
 
+func _heavy() -> void:
+	for count in [3, 5, 8]:
+		begin(Rules.preset(Rules.JUGGER), count)
+		var v = room.variant
+		var owner = v.by_slot(v.status.star)
+		var hunter = v.by_slot((owner.slot + 1) % count)
+		var other = v.by_slot((owner.slot + 2) % count)
+		check(owner.body.hp == mini(600, 300 + 75 * (count - 3)) and owner.body.weapon == Guns.RIVET, "health per hunter")
+		check(not owner.body.has_weapon(Guns.PISTOL) and hunter.body.weapon == 1, "heavy kit")
+		_network()
+		_later(349)
+		check(v.status.points[owner.slot] == 0, "not early")
+		_later(1)
+		check(v.status.points[owner.slot] == 1, "five whole seconds")
+		var pos: Vector3 = hunter.body.position
+		room._apply_hit(hunter, owner, 700, 0, pos)
+		room._apply_hit(other, owner, 700, 0, pos)
+		check(v.status.star == hunter.slot and v.frozen(hunter) and not owner.body.has_weapon(Guns.RIVET), "single handoff")
+		_later(105)
+		check(not v.frozen(hunter) and hunter.body.weapon == Guns.RIVET and hunter.body.position != pos, "new position after pause")
+		_network()
+		room._spawn(owner)
+		check(owner.body.hp == 100 and not owner.body.has_weapon(Guns.RIVET) and owner.team == 0, "no stale suit")
+		v.struck(owner, hunter, 38)
+		v.struck(other, hunter, 38)
+		room._die(hunter, null)
+		check(v.status.star == other.slot, "tie chooses less tenure")
+		_later(105)
+		var reserved := room.suspend(other.id, 100)
+		_later(350)
+		check(v.status.points[other.slot] == 0 and v.status.star == other.slot, "no AFK points")
+		check(room.reclaim(reserved, 105, 900), "owner reclaimed")
+		v.struck(owner, other, 11)
+		room.depart(105)
+		check(v.status.star == owner.slot and not v.status.points.has(other.slot), "exit chooses damage")
+		_later(105)
+		v.status.points[owner.slot] = 11
+		_later(350)
+		check(room.phase == Rules.RESULTS and _network().winner == owner.slot, "hold to 12")
+	begin(Rules.preset(Rules.HEAVY_BOTS), 1)
+	_later(500)
+	_network()
+	check(room.fighters.size() == 4, "practice jagger")
+	begin(Rules.preset(Rules.JUGGER), 3)
+	room.variant.status.points[2] = 8
+	room.tick = room.start_tick + 300 * 70
+	room.step(DT)
+	check(room.phase == Rules.RESULTS and _network().winner == 2, "time uses score")
+
 func _run() -> void:
 	room._rng.seed = 464
 	await _infection()
+	_heavy()
 	if not failed:
 		print("PASS roles checks=", checks, " slot rotation, conversion, timing, respawn, return, AI")
 	quit(int(failed))

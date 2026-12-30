@@ -448,6 +448,7 @@ func _launch() -> void:
 	phase = Rules.LIVE
 	match Rules.scenario(rules):
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
+		Rules.JUGGER, Rules.HEAVY_BOTS: variant = preload("res://logic/jugger_match.gd").new(self)
 		Rules.INFECTION, Rules.INFECTED_BOTS: variant = preload("res://logic/infection_match.gd").new(self)
 		Rules.RELAY: variant = preload("res://logic/relay_match.gd").new(self)
 		Rules.HUNT: variant = preload("res://logic/hunt_match.gd").new(self)

@@ -174,7 +174,7 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 		var left := session.team_scores[0] if session.team_mode else session.kills
 		var right := session.team_scores[1] if session.team_mode else session.rival_kills
 		var opponent := session.friends or session.team_mode or session.bot_mode or session.peers.size() == 2
-		if session.friends and not session.team_mode:
+		if session.friends and (not session.team_mode or Run.PartyRules.jugger(session.arena.room_state.get("rules", {}))):
 			var place_in_match := 1
 			if session.race_step:
 				place_in_match = session.race_position
@@ -486,7 +486,7 @@ func _friends_score() -> void:
 		caption(240, 29, "до %d" % state.rules.limit, 9, LIGHT, MID)
 	else:
 		caption(240, 22, clock, 13, CHALK, MID, true)
-	if session.team_mode:
+	if session.team_mode and not Run.PartyRules.jugger(state.rules):
 		for side in 2:
 			var points := _score_left if side == 0 else _score_right
 			var x := 202 if side == 0 else 278

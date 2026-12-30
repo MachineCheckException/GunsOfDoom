@@ -42,6 +42,8 @@ const RELAY := 20
 const SURVIVAL := 21
 const INFECTION := 22
 const INFECTED_BOTS := 23
+const JUGGER := 24
+const HEAVY_BOTS := 25
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -88,7 +90,11 @@ const CARDS := {
 	INFECTION: {"title": "Заражение", "summary": "Site B · 4–10 · продержитесь", "arena": 4,
 		"mode": FFA, "size": 10, "min": 4, "minutes": 3, "limit": 0, "weapon": 1},
 	INFECTED_BOTS: {"title": "Заражение с ИИ", "summary": "Site B · 1–6 · продержитесь", "arena": 4,
-		"mode": FFA, "size": 6, "minutes": 3, "limit": 0, "weapon": 1, "bots": true}
+		"mode": FFA, "size": 6, "minutes": 3, "limit": 0, "weapon": 1, "bots": true},
+	JUGGER: {"title": "Джаггернаут", "summary": "3–8 · удерживай RIVET", "arena": 6,
+		"mode": FFA, "size": 8, "min": 3, "minutes": 5, "limit": 12, "weapon": 1},
+	HEAVY_BOTS: {"title": "Джаггернаут с ИИ", "summary": "1–4 · тренировка", "arena": 6,
+		"mode": FFA, "size": 4, "minutes": 5, "limit": 12, "weapon": 1, "bots": true}
 }
 
 static func presets() -> Array[int]:
@@ -123,10 +129,15 @@ static func poll_arenas(rules: Dictionary) -> Array[int]:
 static func training(r: Dictionary) -> bool:
 	return r.get("arsenal", 0) == 3
 
+static func jugger(r: Dictionary) -> bool:
+	return scenario(r) in [JUGGER, HEAVY_BOTS]
+
 static func infection(r: Dictionary) -> bool:
 	return scenario(r) in [INFECTION, INFECTED_BOTS]
 
 static func group_mask(r: Dictionary) -> int:
+	if jugger(r):
+		return Options.Guns.STARTER_MASK | (1 << (Options.Guns.RIVET - 1)) | 1
 	if infection(r):
 		return Options.Guns.STARTER_MASK | Options.Guns.BLADE_MASK | 1
 	if r.get("arsenal", 0) != 2:

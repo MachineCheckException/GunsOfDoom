@@ -71,6 +71,8 @@ var team := -1
 var life := -1
 var weapon := Ballistics.PISTOL
 var alive := false
+var heavy := false
+var plates: MeshInstance3D
 var _unit: Node3D
 var _hips: Node3D
 var _spine: Node3D
@@ -209,6 +211,9 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 	add_child(_unit)
 	_hips = _unit.find_child("*_Hips", true, false)
 	_spine = _unit.find_child("*_Spine", true, false)
+	plates = null
+	if heavy:
+		plates = preload("res://logic/heavy_plates.gd").mount(_spine)
 	_head = _unit.find_child("*_Head", true, false)
 	_arm = _unit.find_child("*_Aim", true, false)
 	_rack = _unit.find_child("*_Rack", true, false)
@@ -397,6 +402,12 @@ func sync(state: Dictionary, local_team: int = -1, collision_mask := 1) -> void:
 	if weapon >= Extra.FIRST:
 		_action_pose.supply(state.get("ammo", -1))
 	_reload_ticks = state.get("reload_ticks", 0) if alive else 0
+	if heavy != state.get("heavy", false):
+		heavy = not heavy
+		if heavy and not plates:
+			plates = preload("res://logic/heavy_plates.gd").mount(_spine)
+		if plates:
+			plates.visible = heavy
 	_identify(local_team, state.get("bot", false))
 	if _remote.snapped:
 		_duck = float(state.crouched)

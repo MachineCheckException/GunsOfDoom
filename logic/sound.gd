@@ -239,7 +239,7 @@ func _spatial_clip(clip: AudioStream, origin: Vector3, volume: float, pitch: flo
 	voice.global_position = origin
 	voice.play()
 
-func footfall(speed: float, low: bool, landing: bool, origin := Vector3.INF, gain_db := 0.0) -> void:
+func footfall(speed: float, low: bool, landing: bool, origin := Vector3.INF, gain_db := 0.0, heavy := false) -> void:
 	if muted or step_level <= 0.0:
 		return
 	var remote := origin.is_finite()
@@ -253,6 +253,9 @@ func footfall(speed: float, low: bool, landing: bool, origin := Vector3.INF, gai
 		clip = STEPS[id]
 	var pitch := _sound_rng.randf_range(0.91, 1.06)
 	var volume := (-5.0 if remote else -15.0) + linear_to_db(step_level) + _sound_rng.randf_range(-1.5, 0.8)
+	if heavy:
+		pitch *= 0.67
+		volume += 2.4
 	if landing:
 		pitch *= 0.90
 		volume += 3.0

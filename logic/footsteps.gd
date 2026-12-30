@@ -12,6 +12,7 @@ var _silent := false
 # its audio mixer muted. Arguments are feet, ground speed, crouch and landing.
 var report := Callable()
 var gain_db := 0.0
+var heavy := false
 
 func set_silent(enabled: bool) -> void:
 	_silent = enabled
@@ -71,4 +72,4 @@ func sample(delta: float, feet: Vector3, velocity: Vector3, grounded: bool, low:
 	if water:
 		sound.play("splash")
 	else:
-		sound.footfall(speed, low, landing, feet + Vector3.UP * 0.24 if remote else Vector3.INF, gain_db)
+		sound.footfall(speed, low, landing, feet + Vector3.UP * 0.24 if remote else Vector3.INF, gain_db, heavy)

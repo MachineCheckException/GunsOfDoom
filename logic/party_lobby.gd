@@ -756,7 +756,7 @@ func _details(r: Dictionary) -> String:
 		return "3 мин  ·  8 с на разбег" + ("  ·  С ботами" if r.bots else "")
 	if Rules.scenario(r) == Rules.RELAY:
 		details.append("по очереди")
-	elif Rules.scenario(r) == Rules.HUNT:
+	elif Rules.scenario(r) == Rules.HUNT or Rules.jugger(r):
 		details.append("до %d очков" % r.limit)
 	elif r.limit:
 		details.append("до %d убийств" % r.limit)

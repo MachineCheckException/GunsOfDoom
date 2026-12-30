@@ -1103,6 +1103,7 @@ func _clear_round() -> void:
 	_save_address = false
 	local_slot = -1
 	local_team = -1
+	runner.steps.heavy = false
 	team_scores.fill(0)
 	life = -1
 	respawn = 0
@@ -1231,6 +1232,7 @@ func _snapshot(states: Array) -> void:
 		note_time = 0
 		sound.play("blast")
 	runner.hp = current.hp
+	runner.steps.heavy = _is_heavy(local_slot)
 	if friends:
 		runner.movement_scale = 1.15 / 1.08 if arena.room_state.get("objective", {}).get("melee", 0) & (1 << local_slot) else 1.0
 	if runner.hp <= 0:
@@ -1270,6 +1272,12 @@ func _snapshot(states: Array) -> void:
 	else:
 		spectator.sync(self, _eliminated())
 
+func _is_heavy(slot: int) -> bool:
+	if not friends or not PartyRules.jugger(arena.room_state.get("rules", {})):
+		return false
+	var role: Dictionary = arena.room_state.get("objective", {})
+	return role.get("star", -1) == slot and not role.get("frozen", 0)
+
 func _sync_remote(state: Dictionary) -> void:
 	var slot: int = state.slot
 	if not avatars.has(slot):
@@ -1283,6 +1291,8 @@ func _sync_remote(state: Dictionary) -> void:
 		_steps[slot] = Footsteps.new()
 	var actor := avatars[slot]
 	var track := _steps[slot]
+	track.heavy = _is_heavy(slot)
+	state.heavy = track.heavy
 	track.gain_db = -8.0 if team_mode and state.team == local_team else 0.0
 	var audible: bool = state.hp > 0 and not sound.muted
 	if audible and (team_mode or friends):
