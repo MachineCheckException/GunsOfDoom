@@ -76,7 +76,7 @@ const CARDS := {
 		"mode": FFA, "size": 6, "min": 2, "minutes": 5, "limit": 10, "weapon": 1, "single": true},
 	PRECISION: {"title": "Один точный", "summary": "Mid · JUDGE · в голову", "arena": 2,
 		"mode": FFA, "size": 6, "min": 2, "minutes": 5, "limit": 10, "weapon": 8, "single": true},
-	MIRROR: {"title": "Зеркало", "summary": "Site B · новое оружие каждые 30 с", "arena": 4,
+	MIRROR: {"title": "Зеркало", "summary": "Site B · смена каждые 30 с", "arena": 4,
 		"mode": FFA, "size": 8, "min": 2, "minutes": 5, "limit": 25, "weapon": 1, "single": true},
 	HUNT: {"title": "Охота за лидером", "summary": "3–8 · за лидера два очка", "arena": 5,
 		"mode": FFA, "size": 8, "minutes": 5, "limit": 20, "cash": 150, "min": 3, "single_primary": true},

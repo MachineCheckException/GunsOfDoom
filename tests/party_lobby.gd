@@ -144,7 +144,7 @@ func _text() -> void:
 		_check(panel.measure(Rules.title(id), 18, true) < 198, "preset heading overflow")
 		_check(panel.measure(Rules.summary(id), 13, true) < 198, "preset summary overflow")
 		var line := panel.measure(Rules.summary(id), 12) + panel.measure(panel._details(Rules.preset(id)), 12)
-		_check(line <= 386, "equipment overlaps match details")
+		_check(line <= 386, "equipment overlaps match details " + Rules.title(id))
 	_check(panel.measure("Игроков в комнате  60", 12) <= 124, "preset page arrows touch room count")
 
 func _gestures() -> void:
