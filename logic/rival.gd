@@ -17,6 +17,8 @@ const COMPACT_AT := [12.0, 18.5, 21.0]
 const FULL_AT := [8.0, 14.5, 16.0]
 const SHADOW_RANGE := [7.0, 14.0, 21.0]
 const LIGHT_RANGE := [0.0, 6.0, 12.0]
+const FALL_TIME := 0.48
+const BODY_LIFETIME := [0.0, 1.0, 1.45]
 const ACTORS := [preload("res://art/units/tide.glb"), preload("res://art/units/ember.glb")]
 static var GUNS := Equipment.GUNS
 const ARMOUR := preload("res://shaders/operator.gdshader")
@@ -106,6 +108,8 @@ var _shot := 0.0
 var _wound := 0.0
 var _swap := 0.0
 var _fall := 0.0
+var _dead_time := 0.0
+var _retired := false
 var _since_fire := 1.0
 var _shadow_age := 1.0
 var _distance := 0.0
@@ -125,6 +129,8 @@ var quality := Options.Quality.HIGH:
 			_shadow_age = 1.0
 			if _light:
 				_light.visible = _flash.visible and _distance < LIGHT_RANGE[quality]
+			if life >= 0 and not alive and _dead_time >= BODY_LIFETIME[quality]:
+				_retire()
 
 static func prepare_teams() -> void:
 	# Do this before the connection timer starts, outside the packet loop.
@@ -320,11 +326,27 @@ func _identify(local_team: int, bot: bool) -> void:
 	_marker.show()
 
 func clear() -> void:
-	visible = false
-	set_process(false)
 	_remote.clear()
 	life = -1
 	alive = false
+	_retire()
+
+func _retire() -> void:
+	# Keep the last life and server tick until a real respawn. Eliminated
+	# players can remain in the roster for the rest of the round.
+	_retired = true
+	_fall = 1.0
+	hide()
+	set_process(false)
+	# A spectator can release a hidden target after its death and show the
+	# parent node again. Never let the model or any of its effects reappear.
+	if _unit:
+		_unit.hide()
+		_flash.hide()
+	if _light:
+		_light.hide()
+	if _shadow:
+		_shadow.hide()
 	if _marker:
 		_marker.hide()
 
@@ -334,6 +356,10 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 	var fresh: bool = changed or life != state.life
 	if not _remote.push(state, fresh):
 		return
+	if not fresh and _retired and state.hp <= 0:
+		return
+	if not alive and state.hp > 0:
+		fresh = true
 	if _remote.snapped:
 		slot = state.slot
 		team = side
@@ -348,6 +374,8 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 		_shot = 0.0
 		_swap = 0.0
 		_fall = 0.0
+		_dead_time = 0.0
+		_retired = false
 		_wound = 0.0
 		_since_fire = 1
 		visible = true
@@ -357,6 +385,10 @@ func sync(state: Dictionary, local_team: int = -1) -> void:
 		_show_weapon(state.weapon)
 		_swap = 0.0 if fresh else 1.0
 	alive = state.hp > 0
+	if not alive and (fresh or quality == Options.Quality.LOW):
+		# Do not replay old deaths when joining or reconnecting.
+		_retire()
+		return
 	if weapon >= Extra.FIRST:
 		_action_pose.supply(state.get("ammo", -1))
 	_reload_ticks = state.get("reload_ticks", 0) if alive else 0
@@ -385,9 +417,17 @@ func hit() -> void:
 	_wound = 1.0
 
 func _process(delta: float) -> void:
+	if life < 0 or _retired or delta <= 0.0:
+		return
+	if not alive:
+		_dead_time += delta
+		if _dead_time >= BODY_LIFETIME[quality]:
+			_retire()
+			return
+		_fall = minf(1.0, _dead_time / FALL_TIME)
 	# A resumed render loop may report the whole suspension in one frame.
 	# The next server sample handles any real discontinuity in the match.
-	if life < 0 or delta <= 0.0 or delta > 0.2:
+	if delta > 0.2:
 		return
 	_time += delta
 	_remote.advance(delta)
@@ -400,8 +440,6 @@ func _process(delta: float) -> void:
 	_shot = maxf(0, _shot - delta * 6.3)
 	_wound = maxf(0, _wound - delta * 6.6)
 	_swap = maxf(0, _swap - delta * 5.3)
-	if not alive:
-		_fall = minf(1, _fall + delta * 2.0)
 	# Interpolation above runs every frame even off-camera. Pose work is
 	# staggered by slot, and a camera turn or shot wakes the rig immediately.
 	var was_in_view := _in_view
@@ -458,13 +496,14 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	var height := 0.889 + breath - 0.596*crouch - _motion*(0.012+0.062*lift)
 	var hips := Vector3(0.018*_motion*cycle, lerpf(height, 0.172, collapse), 0.092*crouch)
 	_hips.position = hips
-	_hips.rotation = Vector3(collapse * 1.57, 0, 0)
+	_hips.rotation = Vector3(collapse * PI * 0.5, 0, 0)
 	_spine.rotation = Vector3(lean, 0.059*cycle*_motion, -0.04*_motion*cycle)
 	if not _compact:
-		_head.rotation = Vector3(clampf(pitch*0.80 - lean - 0.23 * lift_weapon, -0.72, 0.81), 0, 0)
+		_head.rotation = Vector3(clampf(pitch*0.80 - lean - 0.23 * lift_weapon, -0.72, 0.81) * (1.0 - collapse), 0, 0)
 	var aim := clampf(pitch, -1.08, 1.15) - lean + recoil - 0.40 * _swap
-	_arm.rotation = Vector3(aim - collapse * 0.44 - 0.32 * lift_weapon, 0.14 * lift_weapon,
-			-0.45 * collapse - 0.38 * lift_weapon)
+	aim *= 1.0 - collapse
+	_arm.rotation = Vector3(aim - collapse * 1.28 - 0.32 * lift_weapon, -0.26 * collapse + 0.14 * lift_weapon,
+			-0.61 * collapse - 0.38 * lift_weapon)
 	_arm.position.z = -0.026 + (0.021 if weapon == Ballistics.PISTOL else 0.047) * _shot + 0.063 * lift_weapon
 	if weapon == Motion.BLADE:
 		var cut := Motion.swing(_since_fire)
