@@ -11,8 +11,13 @@ func _hit(target: int, zone: int) -> void:
 	var room := server.party
 	var shooter := room.fighters[a.arena._peer.get_unique_id()]
 	var enemy := room.fighters[target]
+	# Spawns on Full can be over 80 m apart. Keep the staged hit within
+	# actual DART range so it cannot invalidate the whole reliable batch.
+	enemy.body.position = shooter.body.position + Vector3.FORWARD * 4.0
 	var start := shooter.body.eye()
-	room._broadcast(Wire.shot(shooter.slot, start, PackedVector3Array([enemy.body.eye()]), shooter.body.weapon))
+	var shot := Wire.shot(shooter.slot, start, PackedVector3Array([enemy.body.eye()]), shooter.body.weapon)
+	_check(Wire.endpoints(shot).size() == 1, "valid staged DART shot")
+	room._broadcast(shot)
 	room._apply_hit(shooter, enemy, 100, zone, start)
 
 func _run() -> void:
@@ -38,6 +43,8 @@ func _run() -> void:
 	await _wait(6)
 	_check(feed._rows.size() == 2 and feed._rows[0].rapid == 2, "server double")
 	_check(feed._awards == PackedStringArray(["Двойное убийство"]) and b.highlights._awards.is_empty(), "personal double")
+	if failed:
+		return
 	_check(feed._rows[1].tick == start, "exact tick")
 	_hit(b.arena._peer.get_unique_id(), Zones.HEAD)
 	await _wait(8)
