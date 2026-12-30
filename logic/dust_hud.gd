@@ -307,6 +307,10 @@ func _draw() -> void:
 			# to the top row with the map and health, inside the safe area.
 			draw_set_transform(Vector2(roundf((size.x - 480) * 0.5), session.touch.hud_origin.y - 9))
 		_match_status()
+		if session.mobile and session.race_step and runner.hp > 0 and session.touch.touch_layout.enabled("armory"):
+			# The player's layout owns this rectangle, even on a wide display.
+			draw_set_transform(session.touch.armory.position + Vector2(0, 3))
+			_race_display()
 	if not session.mobile and runner.hp > 0:
 		_dust_gauges(runner)
 		location_readout(Vector2(11, 10), _location(runner.position), false)
@@ -457,7 +461,7 @@ func _friends_score() -> void:
 		return
 	var clock := Run.PartyRules.clock(state.seconds) if state.rules.minutes else "до %d" % state.rules.limit
 	cut(Rect2(168, 10, 144, 26), Color(COAL, 0.9))
-	if session.race_step:
+	if session.race_step and not session.mobile:
 		_race_display()
 	if state.rules.minutes and state.rules.limit and Run.PartyRules.scenario(state.rules):
 		caption(240, 18, clock, 11, CHALK, MID, true)
@@ -486,6 +490,19 @@ func _race_display() -> void:
 	var level := Race.tier(total, step)
 	var gun: int = Race.ORDER[level]
 	var done := mini(step, total - level * step)
+	if session.mobile:
+		cut(Rect2(0, 0, 88, 26), Color(COAL, 0.9))
+		caption(6, 9, "%d/6  %s" % [level + 1, Ballistics.weapon_name(gun)], 10, CHALK, LEFT, true)
+		for i in step:
+			draw_rect(Rect2(6 + i * (46.0 / step), 19, 46.0 / step - 2, 3), ORANGE if i < done else Color(LIGHT, 0.35))
+		if level + 1 < Race.ORDER.size():
+			var next: Texture2D = Run.ArmoryPanel.PROFILES[Race.ORDER[level + 1] - 1]
+			var width := minf(26, 13 * next.get_width() / float(next.get_height()))
+			var height := width * next.get_height() / next.get_width()
+			draw_texture_rect(next, Rect2(70 - width * 0.5, 13 - height * 0.5, width, height), false, LIGHT)
+		else:
+			caption(69, 13, "Финал", 9, ORANGE, MID, true)
+		return
 	cut(Rect2(318, 10, 149, 26), Color(COAL, 0.9))
 	caption(325, 19, "%d из %d   %s" % [level + 1, Race.ORDER.size(), Ballistics.weapon_name(gun)], 11, CHALK, LEFT, true)
 	for i in step:
