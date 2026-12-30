@@ -7,54 +7,63 @@ const GUNS := [
 	preload("res://art/arsenal/judge.glb"),
 	preload("res://art/arsenal/trident.glb"),
 	preload("res://art/arsenal/double.glb"),
+	preload("res://art/arsenal/fang.glb"),
 ]
 const ICONS := [
 	preload("res://art/ui/weapons/blade.png"),
 	preload("res://art/ui/weapons/judge.png"),
 	preload("res://art/ui/weapons/trident.png"),
 	preload("res://art/ui/weapons/double.png"),
+	preload("res://art/ui/weapons/fang.png"),
 ]
 const MUZZLES := [
 	Vector3(0, 0.167, -0.231),
 	Vector3(0, 0.019, -0.258),
 	Vector3(0, 0.001, -0.622),
 	Vector3(0, 0.005, -0.480),
+	Vector3(0, 0.006, -0.767),
 ]
 const SIGHT_RESTS := [
 	Vector3(0, -0.160, -0.349),
 	Vector3(0, -0.094, -0.329),
 	Vector3(0, -0.108, -0.384),
 	Vector3(0, -0.069, -0.355),
+	Vector3(0, -0.113, -0.413),
 ]
-const SIGHT_PITCH := [0.0, 0.022, 0.007, 0.012]
+const SIGHT_PITCH := [0.0, 0.022, 0.007, 0.012, 0.005]
 const MAG_GRIPS := [
 	Vector3.ZERO,
 	Vector3(-0.034, 0, -0.058),
 	Vector3(0, -0.143, -0.156),
 	Vector3(0, 0.005, -0.117),
+	Vector3(0, -0.108, -0.146),
 ]
 const BOLT_GRIPS := [
 	Vector3.ZERO,
 	Vector3(-0.012, 0.038, 0.089),
 	Vector3(-0.086, 0.019, 0.005),
 	Vector3(0, -0.034, -0.113),
+	Vector3(-0.096, -0.011, 0.025),
 ]
-const BOLT_TRAVEL := [0.0, 0.022, 0.079, 0.036]
+const BOLT_TRAVEL := [0.0, 0.022, 0.079, 0.036, 0.103]
 const PINS := [
 	Vector3(0, 0.167, -0.231),
 	Vector3(0, 0.079, -0.211),
 	Vector3(0, 0.086, -0.439),
 	Vector3(0, 0.048, -0.419),
+	Vector3(0, 0.092, -0.511),
 ]
 const HIP_OFFSETS := [
 	Vector3(-0.003, 0.110, 0.036),
 	Vector3(-0.043, 0.069, 0.049),
 	Vector3(-0.003, 0.014, -0.018),
 	Vector3(-0.007, 0.036, 0.038),
+	Vector3(0.013, -0.016, -0.035),
 ]
 const HIP_ANGLES := [
 	Vector3(-0.117, 0.300, 0.248),
 	Vector3(0.010, 0.120, -0.067),
 	Vector3(-0.008, 0.027, -0.034),
 	Vector3(0.011, 0.083, -0.053),
+	Vector3(0.003, -0.002, -0.015),
 ]
