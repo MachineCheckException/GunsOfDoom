@@ -16,6 +16,7 @@ var _assigned: Dictionary[int, Dictionary] = {}
 var _progress: Dictionary[int, Dictionary] = {}
 var _rescue: Dictionary[int, Dictionary] = {}
 var _leaders: Array[Dictionary] = [{}, {}]
+var _operators: Dictionary[int, int] = {}
 
 func _init(room: Match, arena_id: int) -> void:
 	_room = room
@@ -385,4 +386,58 @@ func flag(team: int, own_flag: Vector3, enemy_flag: Vector3, carrier := -1) -> i
 		var f := squad[i]
 		var flank: Vector3 = _goals.a if i % 2 == team else _goals.b
 		count += int(_tell(f, flank, &"attack", FREE, _view(f, flank, away)))
+	return count
+
+func charge_actor(team: int) -> int:
+	# Only a bot currently assigned to plant or defuse. Ground pickup is
+	# still a touch action, and a human operator sends their own input.
+	var slot: int = _operators.get(team, -1)
+	var f := _room._active_bot(slot)
+	if f and f.team == team and _ours(f) and _room._brains[slot].task.role == &"use":
+		return slot
+	return -1
+
+func charge(team: int, attacking: bool, site := Vector3.INF, carrier := -1,
+		dropped := Vector3.INF, planted := false) -> int:
+	_operators.erase(team)
+	var squad := _squad(team)
+	if squad.is_empty() or (planted and not site.is_finite()):
+		return 0
+	var target: Vector3 = site if site.is_finite() else _goals.a
+	var other: Vector3 = _goals.b if target.distance_squared_to(_goals.a) < 4.0 else _goals.a
+	var enemy := _base(1 - team)
+	var count := 0
+	var worker: Match.Fighter
+	var pickup := false
+	if attacking and not planted:
+		worker = _ally(team, carrier) if carrier >= 0 else null
+		if not worker and dropped.is_finite():
+			worker = _lead(squad, &"recover_charge", dropped)
+			pickup = true
+	elif not attacking and planted:
+		worker = _lead(squad, &"defuse", target)
+	if worker and worker.bot:
+		squad.erase(worker)
+		if pickup:
+			count += int(_tell(worker, dropped, &"carry", DIRECT, target))
+		elif _tell(worker, target, &"use", DIRECT, _view(worker, target, enemy)):
+			_operators[team] = worker.slot
+			count += 1
+	if attacking and not planted and worker and not squad.is_empty():
+		var escort := _closest(squad, worker.body.position, DUTY)
+		if escort:
+			squad.erase(escort)
+			count += int(_tell(escort, worker.body.position, &"escort", DUTY, target))
+	for i in squad.size():
+		var f := squad[i]
+		var guard := target
+		if not attacking and not planted:
+			# Split coverage until a site is reported. Keep a second-site
+			# sentry in a large team until the plant is actually confirmed.
+			if (not site.is_finite() and i % 2 == 1) \
+					or (site.is_finite() and squad.size() >= 3 and i == squad.size() - 1):
+				guard = other
+		var approach: Vector3 = enemy if i % 2 == 0 else _goals.center
+		var post := _cover(f, guard, approach, 1.65 + 1.35 * i)
+		count += int(_tell(f, post, &"hold", DUTY if i < 2 else FREE, _view(f, post, approach)))
 	return count
