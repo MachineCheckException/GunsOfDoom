@@ -5,6 +5,12 @@ const Packet = preload("res://logic/party_wire.gd")
 var _channel: ENetMultiplayerPeer
 var _last_seen: Dictionary[int, int] = {}
 var _dirty := false
+signal rejected(peer: int)
+const REVIEW_MS := 30000
+var allow_review := false
+var approval := false
+var waiting: Dictionary[int, Dictionary] = {}
+var _request_id := 0
 var _random := Crypto.new()
 
 func bind_transport(peer: ENetMultiplayerPeer) -> void:
@@ -22,6 +28,14 @@ func connect_member(id: int, data: PackedByteArray) -> bool:
 				or data[6] != Packet.VERSION else Packet.ErrorCode.BAD_NAME
 	elif phase != Rules.LOBBY:
 		reason = Packet.ErrorCode.BUSY
+	elif members.size() >= Rules.capacity(rules) or waiting.size() >= Packet.MAX_REQUESTS:
+		reason = Packet.ErrorCode.FULL
+	elif allow_review and approval and not members.is_empty():
+		_request_id = _request_id % 65535 + 1
+		waiting[id] = {"id": _request_id, "name": nick, "deadline": Time.get_ticks_msec() + REVIEW_MS}
+		Wire.send(_channel, id, Wire.packet(Packet.Kind.WAIT, 1))
+		_dirty = true
+		return true
 	elif admit(id, nick) == 0:
 		reason = Packet.ErrorCode.FULL
 	if reason:
@@ -29,6 +43,37 @@ func connect_member(id: int, data: PackedByteArray) -> bool:
 		return false
 	_admitted(id)
 	return true
+
+func cancel_review(id: int) -> void:
+	if waiting.erase(id):
+		_dirty = true
+
+func _resolve(id: int, allow: bool, error := Packet.ErrorCode.DENIED) -> void:
+	var application := waiting[id]
+	cancel_review(id)
+	if allow and phase == Rules.LOBBY and not members.is_empty():
+		if admit(id, application.name):
+			_admitted(id)
+			return
+		error = Packet.ErrorCode.FULL
+	Wire.send(_channel, id, Wire.packet(error, 1))
+	rejected.emit(id)
+
+func _review(id: int, command: Dictionary) -> String:
+	if not allow_review or phase != Rules.LOBBY or not members.has(id) or members[id].id != host:
+		return "Только ведущий в лобби"
+	if command.what == "approval":
+		approval = command.args.enabled
+		if not approval:
+			for peer: int in waiting.keys():
+				_resolve(peer, true)
+		changed.emit()
+		return ""
+	for peer in waiting:
+		if waiting[peer].id == command.args.id:
+			_resolve(peer, command.args.allow)
+			return ""
+	return "Заявка уже закрыта"
 
 func _admitted(id: int) -> void:
 	_last_seen[id] = Time.get_ticks_msec()
@@ -90,7 +135,7 @@ func receive(id: int, data: PackedByteArray) -> void:
 		Packet.Kind.ACTION:
 			var command := Packet.request(data, round_id, phase)
 			if not command.is_empty():
-				var message := act(id, command.what, command.args)
+				var message := _review(id, command) if command.what in ["approval", "answer"] else act(id, command.what, command.args)
 				if not message.is_empty():
 					Wire.send(_channel, id, Packet.notice(message))
 		Wire.Kind.BATCH:
@@ -102,7 +147,12 @@ func receive(id: int, data: PackedByteArray) -> void:
 				Wire.send(_channel, id, Wire.receipt(data, buy(fighters[id], data)))
 
 func check_timeouts(cutoff: int, expired: Array[int]) -> void:
-	expire_reservations(Time.get_ticks_msec())
+	var now := Time.get_ticks_msec()
+	expire_reservations(now)
+	if not waiting.is_empty():
+		for peer: int in waiting.keys():
+			if now >= waiting[peer].deadline or members.is_empty() or phase != Rules.LOBBY:
+				_resolve(peer, false, Packet.ErrorCode.BUSY if phase != Rules.LOBBY else Packet.ErrorCode.DENIED)
 	for id in _last_seen:
 		if _last_seen[id] < cutoff:
 			expired.append(id)
@@ -113,7 +163,14 @@ func publish() -> void:
 	_dirty = false
 	if members.is_empty():
 		return
-	for data in Packet.packets(state()):
+	var current := state()
+	current.approval = approval
+	for data in Packet.packets(current):
 		for id: int in members:
 			if id > 0:
 				Wire.send(_channel, id, data)
+	if allow_review and phase == Rules.LOBBY:
+		for id in members:
+			if id > 0 and members[id].id == host:
+				Wire.send(_channel, id, Packet.request_list(waiting))
+				break

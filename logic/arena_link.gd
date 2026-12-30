@@ -15,6 +15,9 @@ const PREDICTIONS := 160
 
 signal room_updated(state: Dictionary)
 signal room_notice(message: String)
+signal awaiting_host
+signal applications(requests: Array)
+var review_pending := false
 signal joined(slot: int)
 signal lost(reason: String)
 signal snapshot(players: Array)
@@ -135,6 +138,7 @@ func leave(deliberate := true) -> void:
 		else:
 			old.close()
 	_nickname = ""
+	review_pending = false
 	_proof = PackedByteArray()
 	_ticket = PackedByteArray()
 	_returning = PackedByteArray()
@@ -219,7 +223,8 @@ func _physics_process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if link != _peer:
 		return
-	if now - _last_receive > (JOIN_TIMEOUT if _slot < 0 and not _member else IDLE_TIMEOUT):
+	var timeout := JOIN_TIMEOUT if _slot < 0 and not _member else IDLE_TIMEOUT
+	if now - _last_receive > (32500 if review_pending else timeout):
 		_fail("SERVER TIMED OUT")
 	elif _member and now >= _next_ping:
 		_next_ping = now + 1000
@@ -233,9 +238,19 @@ func _room_packet(data: PackedByteArray) -> void:
 		RoomWire.ErrorCode.BAD_NAME: _fail("BAD NAME")
 		RoomWire.ErrorCode.EXPIRED: _fail("RETURN EXPIRED")
 		RoomWire.ErrorCode.TICKET: _fail("BAD TICKET")
+		RoomWire.ErrorCode.DENIED: _fail("DENIED")
+		RoomWire.Kind.WAIT:
+			if not _member and data.size() == 1:
+				_last_receive = Time.get_ticks_msec()
+				review_pending = true
+				awaiting_host.emit()
+		RoomWire.Kind.REQUESTS:
+			if _member and room_state.get("host") == _member and room_state.get("phase") == Rules.LOBBY:
+				applications.emit(RoomWire.requests(data))
 		RoomWire.Kind.ADMIT:
 			if not _member and data.size() == 2 + RoomWire.PROOF_BYTES and data[1] > 0 and data[1] <= Wire.TEAM_SLOTS:
 				_member = data[1]
+				review_pending = false
 				_proof = data.slice(2)
 				_packed = true
 				aim_enabled = true

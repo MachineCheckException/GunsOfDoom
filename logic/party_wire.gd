@@ -4,12 +4,13 @@ extends RefCounted
 const Wire = preload("res://logic/net_wire.gd")
 const Frame = preload("res://logic/net_frame.gd")
 const Rules = preload("res://logic/party_rules.gd")
-enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME }
-enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED }
+enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, REQUESTS }
+enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED, DENIED }
 const PROOF_BYTES := 16
-const VERSION := 4
+const VERSION := 5
+const MAX_REQUESTS := 12
 const AWAY := 128
-const COMMANDS := ["config", "team", "ready", "start", "again", "lobby"]
+const COMMANDS := ["config", "team", "ready", "start", "again", "lobby", "approval", "answer"]
 const MAX_NICK_BYTES := 2 * Rules.MAX_NAME
 const MAX_TEXT := 144
 const HEADER := 37
@@ -74,6 +75,40 @@ static func _rules(data: PackedByteArray, at: int) -> Dictionary:
 		r.scenario = data[at + 6]
 	return r if Rules.valid(r) else {}
 
+static func request_list(queue: Dictionary) -> PackedByteArray:
+	var data := Wire.packet(Kind.REQUESTS, 2)
+	data[1] = queue.size()
+	for entry: Dictionary in queue.values():
+		var nick: PackedByteArray = entry.name.to_utf8_buffer()
+		var at := data.size()
+		data.resize(at + 3)
+		data.encode_u16(at, entry.id)
+		data[at + 2] = nick.size()
+		data.append_array(nick)
+	return data
+
+static func requests(data: PackedByteArray) -> Array:
+	if data.size() < 2 or data[0] != Kind.REQUESTS or data[1] > MAX_REQUESTS:
+		return []
+	var result := []
+	var seen := {}
+	var at := 2
+	for i in data[1]:
+		if at + 3 > data.size():
+			return []
+		var id := data.decode_u16(at)
+		var count := data[at + 2]
+		at += 3
+		if id == 0 or seen.has(id) or count > MAX_NICK_BYTES or count < 1 or at + count > data.size():
+			return []
+		var nick := _name(data.slice(at, at + count))
+		if nick.is_empty():
+			return []
+		seen[id] = true
+		result.append({"id": id, "name": nick})
+		at += count
+	return result if at == data.size() else []
+
 static func action(what: String, args: Dictionary, state: Dictionary) -> PackedByteArray:
 	var index := COMMANDS.find(what)
 	if index < 0 or state.is_empty():
@@ -92,6 +127,16 @@ static func action(what: String, args: Dictionary, state: Dictionary) -> PackedB
 			if args.get("team") not in [0, 1]:
 				return PackedByteArray()
 			data.append(args.team)
+		"approval":
+			if not args.get("enabled") is bool:
+				return PackedByteArray()
+			data.append(int(args.enabled))
+		"answer":
+			if not args.get("id") is int or args.id < 1 or args.id > 65535 or not args.get("allow") is bool:
+				return PackedByteArray()
+			data.resize(10)
+			data.encode_u16(7, args.id)
+			data[9] = int(args.allow)
 		"ready":
 			if not (args.get("ready") is bool):
 				return PackedByteArray()
@@ -111,6 +156,14 @@ static func request(data: PackedByteArray, round_id: int, phase: int) -> Diction
 			args = _rules(data, 7)
 			if args.is_empty():
 				return {}
+		"approval":
+			if data.size() != 8 or data[7] > 1:
+				return {}
+			args = {"enabled": bool(data[7])}
+		"answer":
+			if data.size() != 10 or not data.decode_u16(7) or data[9] > 1:
+				return {}
+			args = {"id": data.decode_u16(7), "allow": bool(data[9])}
 		"team", "ready":
 			if data.size() != 8 or data[7] > 1:
 				return {}
@@ -133,7 +186,7 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 	data.encode_u32(21, state.yellow)
 	data[25] = state.winner + 1
 	data[26] = state.reason
-	data[27] = int(state.can_start)
+	data[27] = int(state.can_start) | (2 if state.get("approval", false) else 0)
 	_put_rules(data, 28, state.rules)
 	data[35] = hint.size()
 	data[36] = state.players.size()
@@ -158,7 +211,7 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 static func state(data: PackedByteArray, you: int) -> Dictionary:
 	if data.size() < HEADER or data[0] != Kind.ROOM or data.size() > Wire.TEAM_STATE_BYTES \
 			or data[13] > Rules.RESULTS or data[14] < 1 or data[14] > Wire.TEAM_SLOTS \
-			or data[26] > Rules.LEFT or data[27] > 1 or data[35] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
+			or data[26] > Rules.LEFT or data[27] > 3 or data[35] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
 		return {}
 	var r := _rules(data, 28)
 	var count := data[36]
@@ -210,5 +263,5 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 	return {"you": you, "tick": data.decode_u32(1), "round_id": data.decode_u32(5), "start_tick": data.decode_u32(9),
 			"phase": phase, "host": data[14], "seconds": data.decode_u16(15),
 			"red": data.decode_u32(17), "yellow": data.decode_u32(21), "winner": winner,
-			"reason": data[26], "can_start": bool(data[27]), "rules": r, "players": entries,
+			"reason": data[26], "can_start": bool(data[27] & 1), "approval": bool(data[27] & 2), "rules": r, "players": entries,
 			"hint": data.slice(HEADER, HEADER + data[35]).get_string_from_utf8()}

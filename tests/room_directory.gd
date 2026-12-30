@@ -31,6 +31,20 @@ func _initialize() -> void:
 	check(Directory.parse(503, '{"error":"unknown"}'.to_utf8_buffer(), "VAP234").is_empty(), "no reflected text")
 	check(Packet.invitation("Кит", endpoint.ticket).slice(1, 17) == endpoint.ticket, "binary ticket")
 	check(Packet.invitation("Кит", PackedByteArray()).is_empty(), "no empty ticket")
+	var waiting := {}
+	for i in Packet.MAX_REQUESTS:
+		waiting[128 + i] = {"id": 1500 + i, "name": "Участник" + str(i), "deadline": 1234556677}
+	var request_list := Packet.request_list(waiting)
+	var public_rows := Packet.requests(request_list)
+	check(public_rows.size() == Packet.MAX_REQUESTS and public_rows[0].size() == 2, "bounded private request list")
+	check(request_list.size() <= Packet.Wire.PACKET_LIMIT, "single queue packet")
+	check(Packet.requests(request_list.slice(0, -1)).is_empty(), "bad request size")
+	var state := {"round_id": 25, "phase": Packet.Rules.LOBBY}
+	for args in [{"id": 61111, "allow": true}, {"id": 42, "allow": false}]:
+		var data := Packet.action("answer", args, state)
+		check(Packet.request(data, 25, 0).args == args and Packet.request(data, 24, 0).is_empty(), "request response")
+		data[9] = 2
+		check(Packet.request(data, 25, 0).is_empty(), "boolean response")
 	if not failed:
 		print("PASS: ", checks, " private endpoint, ticket, identity, port and reply checks")
 	quit(int(failed))

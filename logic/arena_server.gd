@@ -52,6 +52,7 @@ func listen(address: String, port: int) -> Error:
 		_peer = null
 		return error
 	party.bind_transport(_peer)
+	party.rejected.connect(_retire)
 	_peer.peer_connected.connect(_on_connected)
 	_peer.peer_disconnected.connect(_remove)
 	print("DUST SERVER READY ", address, ":", port, " UDP 1v1 + TEAMS ", Wire.TEAM_SIZE, "v", Wire.TEAM_SIZE, " + FRIENDS")
@@ -64,7 +65,12 @@ func _exit_tree() -> void:
 func _on_connected(id: int) -> void:
 	_pending[id] = Time.get_ticks_msec() + CONNECT_TIMEOUT
 
+func _retire(id: int) -> void:
+	_packed.erase(id)
+	_pending[id] = Time.get_ticks_msec() + 500
+
 func _remove(id: int, deliberate := false) -> void:
+	party.cancel_review(id)
 	_pending.erase(id)
 	_packed.erase(id)
 	if party.members.has(id):
@@ -108,6 +114,10 @@ func _poll() -> void:
 		var id := _peer.get_packet_peer()
 		var data := _peer.get_packet()
 		if data.is_empty():
+			continue
+		if party.waiting.has(id):
+			if data[0] == Wire.Kind.LEAVE:
+				_drop(id, true)
 			continue
 		if party.members.has(id):
 			if data[0] == Wire.Kind.LEAVE and data.size() == 1:

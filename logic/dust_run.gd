@@ -165,6 +165,8 @@ func _ready() -> void:
 	party.action.connect(_room_action)
 	arena.room_updated.connect(_room_updated)
 	arena.room_notice.connect(party.notice)
+	arena.awaiting_host.connect(func(): party.wait_for("Ожидаем решения ведущего…"))
+	arena.applications.connect(party.lobby.set_requests)
 	_title_camera.name = "TitleView"
 	_title_camera.fov = 59.0
 	add_child(_title_camera)

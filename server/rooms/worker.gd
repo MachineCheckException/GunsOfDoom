@@ -52,6 +52,7 @@ func _start() -> void:
 	root.add_child(stage)
 	_party = InvitedParty.new()
 	_party.directory = directory
+	_party.allow_review = true
 	var arena := PrivateServer.new()
 	arena.party.free()
 	arena.party = _party
