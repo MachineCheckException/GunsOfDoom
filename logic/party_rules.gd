@@ -38,6 +38,7 @@ const HEADS := 16
 const PRECISION := 17
 const MIRROR := 18
 const HUNT := 19
+const RELAY := 20
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
@@ -78,7 +79,9 @@ const CARDS := {
 	MIRROR: {"title": "Зеркало", "summary": "Site B · новое оружие каждые 30 с", "arena": 4,
 		"mode": FFA, "size": 8, "min": 2, "minutes": 5, "limit": 25, "weapon": 1, "single": true},
 	HUNT: {"title": "Охота за лидером", "summary": "3–8 · за лидера два очка", "arena": 5,
-		"mode": FFA, "size": 8, "minutes": 5, "limit": 20, "cash": 150, "min": 3, "single_primary": true}
+		"mode": FFA, "size": 8, "minutes": 5, "limit": 20, "cash": 150, "min": 3, "single_primary": true},
+	RELAY: {"title": "Эстафета", "summary": "2×2 – 4×4 · два круга", "arena": 8,
+		"mode": TEAMS, "size": 4, "min": 4, "minutes": 0, "limit": 2, "weapon": 1, "single": true}
 }
 
 static func presets() -> Array[int]:

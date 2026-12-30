@@ -164,11 +164,35 @@ func _hunt() -> void:
 	room.step(DT)
 	check(room.phase == Rules.RESULTS and room.state().winner == b.slot, "score limit")
 
+func _relay() -> void:
+	begin(Rules.preset(Rules.RELAY), 6)
+	var a := room.fighters[1]
+	var b := room.fighters[3]
+	var enemy := room.fighters[2]
+	var s := room.variant.status
+	check(s.star == a.slot and s.carrier == enemy.slot, "captains")
+	room._die(enemy, b)
+	check(s.star == a.slot and room.scores[0] == 0 and b.kills == 1, "cover kill")
+	room._spawn(enemy)
+	room._die(enemy, a)
+	check(s.star == b.slot, "baton")
+	room.depart(3)
+	var c := room.fighters[5]
+	check(s.star == c.slot and room.scores[0] == 0, "skip absent")
+	for who in [c, a, c]:
+		room._spawn(enemy)
+		room._die(enemy, who)
+		check(room.scores[0] == (2 if room.variant.done else 1), "only full laps")
+	room.step(DT)
+	var result := Packet.state(Packet.packets(room.state())[0], 1)
+	check(result.winner == 0 and result.red == 2 and result.phase == Rules.RESULTS, "two full laps")
+
 func _run() -> void:
 	_heads()
 	_friends()
 	_mirror()
 	_hunt()
+	_relay()
 	if not failed:
 		print("PASS short modes checks=", checks)
 	quit(int(failed))

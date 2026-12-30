@@ -120,6 +120,12 @@ func _start_hint() -> String:
 		return "Нет игроков"
 	if members.size() < Rules.minimum(rules):
 		return "Нужно игроков: %d" % Rules.minimum(rules)
+	if Rules.scenario(rules) == Rules.RELAY:
+		var counts := [0, 0]
+		for member: Dictionary in members.values():
+			counts[Wire.side(member.slot)] += 1
+		if mini(counts[0], counts[1]) < 2:
+			return "Нужно по два игрока в команде"
 	var series_hint := series.start_hint(members.size())
 	if not series_hint.is_empty():
 		return series_hint
@@ -427,9 +433,11 @@ func _launch() -> void:
 	phase = Rules.LIVE
 	match Rules.scenario(rules):
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
+		Rules.RELAY: variant = preload("res://logic/relay_match.gd").new(self)
 		Rules.HUNT: variant = preload("res://logic/hunt_match.gd").new(self)
 	if variant:
 		variant.begin()
+	score_on_kill = not (variant and variant.custom_score)
 	for peer in members:
 		var slot: int = members[peer].slot
 		var f := _create_fighter(peer, slot)

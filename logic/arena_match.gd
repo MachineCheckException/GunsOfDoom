@@ -82,6 +82,7 @@ class Fighter:
 var fighters: Dictionary[int, Fighter] = {}
 var tick := 0
 var scores: Array[int] = []
+var score_on_kill := true
 var _sound := Sound.new()
 var _rng := RandomNumberGenerator.new()
 var _life_id := 0
@@ -367,7 +368,7 @@ func _die(victim: Fighter, attacker: Fighter) -> void:
 	if attacker:
 		attacker.kills += 1
 		_reward(attacker, Ballistics.Income.KILL)
-		if attacker.team >= 0:
+		if score_on_kill and attacker.team >= 0:
 			scores[attacker.team] += 1
 		helpers &= ~(1 << attacker.slot)
 		if helpers:
