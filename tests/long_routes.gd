@@ -24,6 +24,7 @@ func _initialize() -> void:
 
 func _path(actor, points: Array) -> void:
 	var cmd := Cmd.new()
+	cmd.sprint = "--sprint" in OS.get_cmdline_user_args()
 	while not points.is_empty():
 		var p := Vector2(points[0].x, -points[0].y) / 40.0
 		var d := p - Vector2(actor.position.x, actor.position.z)
@@ -71,6 +72,9 @@ func _check() -> void:
 	times.sort()
 	if starts or times.size() != 32:
 		printerr("FAIL exposed=", starts, " encounters=", times.size())
+		failures += 1
+	if not failures and (times[0] < 3.0 or times[-1] > 8.0):
+		printerr("FAIL first sightline outside 3–8s window ", times)
 		failures += 1
 	if not failures:
 		print("PASS Long n=32 exposed=0 first contact min/median/max %.2f/%.2f/%.2f s" % [times[0], (times[15] + times[16]) * 0.5, times[-1]])

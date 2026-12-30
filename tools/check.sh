@@ -42,6 +42,7 @@ run_check --headless --fixed-fps 70 --script res://tests/party_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/presets.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd
+run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd -- --sprint
 run_check --headless --fixed-fps 70 --script res://tests/party_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd

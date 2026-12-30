@@ -195,7 +195,7 @@ func _physics_process(_dt: float) -> bool:
 		for line: Array in data.LANES:
 			var ray := PhysicsRayQueryParameters3D.create(_at(line[0], Runner.EYE), _at(line[1], Runner.EYE), actor.collision_mask)
 			_check(space.intersect_ray(ray).is_empty(), "blocked firing lane %s" % [line])
-		_isolation(_at(Vector2(1060, 880)), Vector3.LEFT)
+		_isolation(_at(Vector2(356, 2130), -3.195), Vector3.LEFT)
 		_isolation(_at(Vector2(1120, 856)), Vector3.BACK)
 		_isolation(_at(Vector2(1090, 2232)), Vector3.FORWARD)
 		_isolation(_at(Vector2(1480, 904)), Vector3.RIGHT)
@@ -216,7 +216,7 @@ func _physics_process(_dt: float) -> bool:
 		layout.configure(Layout.FULL, false)
 		return false
 	_check(layout.get_child_count() == 0, "barriers still present")
-	_check(space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(26, 1, -22), Vector3(24, 1, -22), Layout.BARRIER)).is_empty(), "ghost collision")
+	_check(space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(9, -2, -53), Vector3(6, -2, -53), Layout.BARRIER)).is_empty(), "ghost collision")
 	print("FAIL " if failures else "PASS ", "arena_layout routes=", routes, " failures=", failures)
 	quit(1 if failures else 0)
 	return true
