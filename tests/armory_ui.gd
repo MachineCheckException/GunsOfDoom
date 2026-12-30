@@ -280,11 +280,14 @@ func _input_routes(run: Run) -> void:
 	var choice := run.take_command()
 	_check(run.mode == Run.Mode.PLAY and choice.switch_to == 4, "equip PIKE")
 	_check(not choice.shoot and choice.move.is_zero_approx() and not choice.reload, "stale input")
+	var initial := run.runner.weapon
+	run.step(choice, 1.0 / 70.0)
+	_check(run.runner.weapon == 4 and run.runner.previous == initial, "remember equipped weapon")
 	if mobile:
 		_tap(run._input, pad.weapon.get_center())
 	else:
 		_key(run._input, KEY_Q)
-	_check(run.take_command().switch_to == -1, "quick swap")
+	_check(run.take_command().switch_to == initial, "quick swap")
 	var prior := run.runner.weapon
 	for shield in [Ballistics.LIGHT_SHIELD, Ballistics.HEAVY_SHIELD]:
 		run.open_armory()

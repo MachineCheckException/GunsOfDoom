@@ -87,7 +87,7 @@ func _run() -> void:
 	_tap(panel.weapon.get_center())
 	for i in 45:
 		await physics_frame
-	_check(p.is_on_floor() and p.crouched and p.weapon == 2, "crouch and switch")
+	_check(p.is_on_floor() and p.crouched and p.weapon == Run.Ballistics.PISTOL, "crouch and switch")
 	await _capture("crouch")
 	_tap(panel.duck)
 	_tap(panel.fire)

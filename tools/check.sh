@@ -83,6 +83,7 @@ run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touc
 run_check --headless --fixed-fps 70 --script res://tests/armory_lan.gd -- --touch --mute --rivet
 run_check --headless --fixed-fps 70 --script res://tests/effects.gd
 run_check --headless --fixed-fps 70 --script res://tests/touch.gd -- --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/weapon_selector.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/fire_stick.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --touch --mute

@@ -4,6 +4,8 @@ const Session = preload("res://logic/first_person.gd")
 const Run = preload("res://logic/dust_run.gd")
 const Command = preload("res://logic/controls.gd")
 const TouchLayout = preload("res://logic/touch_layout.gd")
+const WeaponSelector = preload("res://logic/weapon_selector.gd")
+const Armory = preload("res://logic/armory_panel.gd")
 const Gyro = preload("res://logic/gyro_aim.gd")
 const Mode = Session.Mode
 const STICK_RANGE := 28.0
@@ -57,6 +59,7 @@ var _trigger := false
 var _jump := false
 var _duck := false
 var _swap := false
+var _selector := WeaponSelector.new()
 var _aim_index := 1
 var _settings := ConfigFile.new()
 
@@ -185,6 +188,7 @@ func release_all() -> void:
 	_jump = false
 	_duck = false
 	_swap = false
+	_selector.clear()
 	queue_redraw()
 
 func _aiming() -> bool:
@@ -228,7 +232,7 @@ func handle_touch(event: InputEvent) -> void:
 		_drag(event.index, event.position)
 
 func _begin(id: int, pos: Vector2) -> void:
-	if _last.has(id):
+	if _last.has(id) or (_selector.panel.has_area() and _selector.panel.grow(3).has_point(pos)):
 		return
 	if touch_layout.hit("pause", pos):
 		game.change_mode(Mode.PAUSE)
@@ -277,7 +281,15 @@ func _begin(id: int, pos: Vector2) -> void:
 	elif game.combat.practice and touch_layout.hit("crouch", pos):
 		_duck = not _duck
 	elif touch_layout.hit("weapon", pos):
-		_swap = true
+		if not dust:
+			_swap = true
+		elif _selector.pointer >= 0 or dust.connecting:
+			return
+		else:
+			var owned := dust.runner.owned_mask & GunsHUD.ALL_WEAPONS
+			if owned == 0:
+				return
+			_selector.begin(id, pos, owned, dust.runner.weapon, dust.life, Time.get_ticks_msec())
 	elif can_move and _stick_id == -1 and (stick_x < size.x * 0.44 or touch_layout.hit("move", pos)):
 		_stick_id = id
 		# Start under the thumb. Tapping the outer edge of the visible pad
@@ -307,7 +319,9 @@ func _move_stick(pos: Vector2) -> void:
 func _drag(id: int, pos: Vector2) -> void:
 	if not _last.has(id):
 		return
-	if id == _stick_id:
+	if id == _selector.pointer:
+		_track_selector(pos)
+	elif id == _stick_id:
 		var before := _stick
 		_move_stick(pos)
 		if before != _stick:
@@ -335,6 +349,16 @@ func _drag(id: int, pos: Vector2) -> void:
 	_last[id] = pos
 
 func _finish(id: int, pos: Vector2, canceled: bool) -> void:
+	if id == _selector.pointer and id >= 0:
+		var valid := not canceled and _selector_valid()
+		var tapped := _selector.tapped(pos, Time.get_ticks_msec()) and touch_layout.hit("weapon", pos)
+		var which := _selector.hit(pos)
+		_selector.clear()
+		queue_redraw()
+		if valid and tapped:
+			dust.previous_weapon()
+		elif valid and which != dust.runner.weapon and dust.runner.has_weapon(which):
+			dust.select_weapon(which)
 	if id == _scope_id and _scope_id >= 0:
 		# Tap toggles. Holding or dragging gives temporary aim and leaves a
 		# previous toggle intact. A canceled gesture always drops the scope.
@@ -360,7 +384,21 @@ func _finish(id: int, pos: Vector2, canceled: bool) -> void:
 			_trigger = false
 		queue_redraw()
 
+func _selector_valid() -> bool:
+	return game.mode == Mode.PLAY and touch_layout.enabled("weapon") and not dust.connecting \
+			and dust.runner.hp > 0 and dust.life == _selector.life and dust.runner.weapon == _selector.equipped \
+			and (dust.runner.owned_mask & GunsHUD.ALL_WEAPONS) == _selector.mask
+
+func _track_selector(pos: Vector2) -> void:
+	if not _selector_valid():
+		_selector.clear()
+		queue_redraw()
+	elif _selector.track(pos, Time.get_ticks_msec(), weapon, touch_layout.safe):
+		queue_redraw()
+
 func sample(cmd: Command) -> void:
+	if _selector.pointer >= 0:
+		_track_selector(_last[_selector.pointer])
 	if _stick_id >= 0:
 		cmd.move = Vector2(-_stick.y, _stick.x)
 		cmd.sprint = _stick.length() >= 0.84
@@ -466,6 +504,8 @@ func _draw() -> void:
 	match game.mode:
 		Mode.PLAY:
 			_controls()
+			if not _selector.cells.is_empty():
+				_weapon_choices()
 		Mode.PAUSE, Mode.DEAD, Mode.WON:
 			_menu()
 
@@ -540,7 +580,7 @@ func _controls() -> void:
 		_reload_icon()
 	if dust and dust.shop_enabled() and touch_layout.enabled("armory"):
 		credits_readout(armory.position + Vector2(0, 3), dust.runner.credits, dust.online, true)
-	if touch_layout.enabled("weapon"):
+	if touch_layout.enabled("weapon") and _selector.cells.is_empty():
 		if dust:
 			ammo_readout(weapon.position + Vector2(0, 3), dust.runner.weapon, dust.runner.ammo(), dust.runner.reload_ticks > 0, true)
 		else:
@@ -548,6 +588,38 @@ func _controls() -> void:
 			cut(weapon.grow(-2))
 			caption(c.x - 35, c.y, "PULSE" if game.player.weapon == 1 else "SHELL", 11, CHALK, LEFT, true)
 			caption(c.x + 34, c.y, str(game.player.ammo()), 16, ORANGE, RIGHT, true)
+
+func _weapon_choices() -> void:
+	draw_rect(_selector.panel.grow(3), COAL)
+	for which: int in _selector.cells:
+		var box := _selector.cells[which]
+		var current := which == _selector.equipped
+		var focused := which == _selector.hovered
+		draw_rect(box, PRESSED if focused else PLATE)
+		var texture: Texture2D = Armory.PROFILES[which - 1]
+		var bounds := box.size - Vector2(8, 18)
+		var scale_factor := minf(bounds.x / texture.get_width(), bounds.y / texture.get_height())
+		var span := texture.get_size() * scale_factor
+		var center_icon := box.get_center() + Vector2.UP * 7
+		draw_texture_rect(texture, Rect2(center_icon - span * 0.5, span), false)
+		var color := ORANGE if current or focused else CHALK
+		var label := GunsHUD.weapon_name(which)
+		var rounds := str(dust.runner.magazines[which - 1]) if GunsHUD.slot(which) != 2 else ""
+		var font_size := 11
+		while font_size > 8 and measure(label + "  " + rounds, font_size, true) > box.size.x - 12:
+			font_size -= 1
+		var y := box.end.y - 9
+		if rounds.is_empty() or measure(label + "  " + rounds, font_size, true) > box.size.x - 12:
+			caption(box.get_center().x, y, label, font_size, color, MID, true)
+		else:
+			caption(box.position.x + 6, y, label, font_size, color, LEFT, true)
+			caption(box.end.x - 6, y, rounds, font_size, LIGHT, RIGHT, true)
+		if current:
+			draw_rect(Rect2(box.position, Vector2(box.size.x, 2)), ORANGE)
+		if focused:
+			draw_rect(box.grow(-1), ORANGE, false, 2)
+	cut(weapon.grow(-2), COAL)
+	caption(weapon.get_center().x, weapon.get_center().y, "Отмена", 12, LIGHT, MID, true)
 
 func _map_info() -> void:
 	var player := game.player

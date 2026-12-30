@@ -19,6 +19,7 @@ var ballistics := Ballistics.new()
 # Credits persist for this connection. Purchases belong to just one life.
 var credits := 0
 var owned_mask := Ballistics.ALL_WEAPONS
+var previous := 0
 var magazines := PackedInt32Array()
 var reload_ticks := 0
 var spin := 0
@@ -102,6 +103,7 @@ func reset_inventory(free_roam := false) -> void:
 		ballistics.profile = weapon
 
 func lose_loadout() -> void:
+	previous = 0
 	clear_aim()
 	owned_mask = Ballistics.STARTER_MASK
 	weapon = Ballistics.PISTOL
@@ -208,6 +210,17 @@ func ammo() -> int:
 func can_fire() -> bool:
 	return hp > 0 and cooldown == 0 and reload_ticks == 0 and ammo() > 0
 
+func previous_weapon() -> int:
+	if previous != weapon and has_weapon(previous):
+		return previous
+	# On the first switch prefer the sidearm, then the main gun. The
+	# fallback also covers an item replaced or lost since the last swap.
+	for kind in [Ballistics.Slot.SIDEARM, Ballistics.Slot.PRIMARY, Ballistics.Slot.MELEE]:
+		for id in range(1, Ballistics.WEAPON_COUNT + 1):
+			if id != weapon and has_weapon(id) and Ballistics.slot(id) == kind:
+				return id
+	return 0
+
 func select(which: int, sound: Sound) -> void:
 	if which == -1:
 		which = weapon
@@ -217,6 +230,8 @@ func select(which: int, sound: Sound) -> void:
 				break
 	if which == weapon or not has_weapon(which):
 		return
+	if sound:
+		previous = weapon
 	weapon = which
 	spin = 0
 	reload_ticks = 0
