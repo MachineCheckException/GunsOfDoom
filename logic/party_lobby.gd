@@ -41,6 +41,7 @@ var _page := 0
 var _catalog := Rules.presets()
 var _choosing := false
 var _preset_page := 0
+var _swipe_origin := Vector2.INF
 var _notice := ""
 var _positive := false
 var _invite := ""
@@ -596,6 +597,22 @@ func _drag_guest(event: InputEvent, keys: Array) -> bool:
 		return false
 	return true
 
+func _preset_swipe(event: InputEventScreenTouch) -> bool:
+	if event.pressed and _buttons._pointer == Menu.Buttons.NONE:
+		var at := _target(event.position)
+		_swipe_origin = event.position if at >= 0 and at < CHOICES.size() else Vector2.INF
+	elif not event.pressed and _buttons._pointer == event.index and _swipe_origin.is_finite():
+		var distance := (event.position - _swipe_origin) / _scale
+		_swipe_origin = Vector2.INF
+		if distance.length_squared() > 15.0 * 15.0:
+			# A horizontal swipe can begin and end in the same wide card.
+			_buttons.reset()
+			if not event.canceled and absf(distance.x) >= 48 and absf(distance.x) > absf(distance.y) * 1.5:
+				_activate("next" if distance.x < 0 else "prev")
+			queue_redraw()
+			return true
+	return false
+
 func handle(event: InputEvent) -> void:
 	if not visible or _state.is_empty():
 		return
@@ -604,6 +621,8 @@ func handle(event: InputEvent) -> void:
 		return
 	if event is InputEventKey:
 		_key(event)
+		return
+	if _choosing and event is InputEventScreenTouch and _preset_swipe(event):
 		return
 	if event is InputEventMouseButton and event.pressed and _buttons._pointer == Menu.Buttons.NONE:
 		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
@@ -665,11 +684,17 @@ func _settings() -> void:
 			_arrow(Vector2(RIGHT_EDGE - 16, y), 1, LIGHT)
 			caption(RIGHT_EDGE - 72, y, _value(key), 12, CHALK, MID, true)
 
+func _summary(rules: Dictionary) -> String:
+	var id := Rules.scenario(rules)
+	if id:
+		return Rules.summary(id)
+	return Rules.arena_title(Rules.arena(rules)) + " · " + Options.arsenal_label(rules)
+
 func _card(id: int) -> void:
 	var x := RIGHT_EDGE - COLUMN
 	draw_rect(Rect2(x, 8, COLUMN, 192), Color(CHALK, 0.045))
 	var heading := Rules.title(id) if id else _value("mode")
-	var summary := Rules.summary(id) if id else Rules.arena_title(Rules.arena(_state.rules)) + " · " + Options.arsenal_label(_state.rules)
+	var summary := _summary(_state.rules)
 	var px := 13
 	while px > 9 and measure(summary, px, true) > COLUMN - 20:
 		px -= 1
@@ -723,8 +748,13 @@ func _picker() -> void:
 		if not _touch:
 			keycap(28, y - offset, str(index + 1))
 		caption(x, y - offset, Rules.title(id), 16, LIGHT if blocked else CHALK, LEFT, true)
-		caption(x, y + offset, Rules.summary(id), 12, LIGHT)
-		caption(442, y + offset, _details(r), 12, LIGHT, RIGHT)
+		var summary := _summary(r)
+		var details := _details(r)
+		var px := 12
+		while px > 9 and measure(summary, px) + measure(details, px) > 430 - x:
+			px -= 1
+		caption(x, y + offset, summary, px, LIGHT)
+		caption(442, y + offset, details, px, LIGHT, RIGHT)
 		if blocked:
 			caption(442, y - offset, "Не хватает мест  ·  Лимит %d" % seats, 12, DANGER, RIGHT, true)
 		elif active:

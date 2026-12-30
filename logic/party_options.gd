@@ -42,6 +42,7 @@ var _editing := false
 var _page := MATCH
 var _choosing := false
 var _before_mask := Guns.ALL_WEAPONS
+var _maps := false
 var _keys: Array[String] = []
 var _boxes: Dictionary[String, Rect2] = {}
 var _fields: Array[String] = []
@@ -66,6 +67,7 @@ func begin(r: Dictionary, host: bool, count: int) -> void:
 	_editing = host and Rules.scenario(r) == Rules.CLASSIC
 	_page = MATCH
 	_choosing = false
+	_maps = false
 	show()
 	_layout()
 
@@ -79,7 +81,10 @@ func sync(r: Dictionary, host: bool, count: int) -> void:
 		_layout()
 
 func back() -> void:
-	if _choosing:
+	if _maps:
+		_maps = false
+		_layout("arena")
+	elif _choosing:
 		_assign(_draft, "allowed_mask", _before_mask)
 		_choosing = false
 		_layout("allowed_mask")
@@ -165,6 +170,8 @@ func _choice(key: String) -> Array:
 	return [false, true]
 
 func _get_value(key: String) -> Variant:
+	if key == "single_primary":
+		return Rules.single_primary(_draft)
 	return _draft.get(key, DEFAULTS.get(key))
 
 func _value(key: String) -> String:
@@ -264,7 +271,11 @@ func _layout(focus := "") -> void:
 	_keys.clear()
 	_fields.clear()
 	_tabs.clear()
-	if _choosing:
+	if _maps:
+		var arenas := _choice("arena")
+		for i in arenas.size():
+			_add("map%d" % arenas[i], Rect2(10 + (i % 2) * 225, 36 + (i / 2) * ROW, 219, ROW - 2))
+	elif _choosing:
 		var col := 0
 		for title: String in GROUPS:
 			_add(title, Rect2(10 + col * 90, 37, 84, ROW), _editing)
@@ -284,7 +295,7 @@ func _layout(focus := "") -> void:
 			var line := Rect2(130, 36 + _fields.find(key) * ROW, 324, ROW)
 			_add(key, line, _editing or key == "allowed_mask")
 	_add("back", Rect2(10, 210, 85, 34))
-	if _editing and not _choosing:
+	if _editing and not _choosing and not _maps:
 		if Rules.capacity(_draft) > Rules.arena_capacity(Rules.arena(_draft)):
 			_add("full", Rect2(337, 210, 117, 34))
 		else:
@@ -305,6 +316,8 @@ func _target(pos: Vector2) -> int:
 		var key := _keys[i]
 		var rect := button(key)
 		if rect.has_point(pos):
+			if key == "arena" and pos.x >= rect.end.x - 147 * scale.x and pos.x < rect.end.x - 32 * scale.x:
+				return i + 2 * _keys.size()
 			if key in _fields and key != "allowed_mask" and pos.x < rect.end.x - 147 * scale.x:
 				return i + _keys.size()
 			return i
@@ -324,6 +337,10 @@ func _activate(key: String, direction := 1) -> void:
 		return
 	if key == "back":
 		back()
+	elif _maps:
+		_assign(_draft, "arena", key.trim_prefix("map").to_int())
+		_maps = false
+		_layout("arena")
 	elif key == "apply":
 		if _editing and _draft != _rules and _issue().is_empty():
 			applied.emit(_draft.duplicate())
@@ -334,6 +351,9 @@ func _activate(key: String, direction := 1) -> void:
 	elif key in _tabs:
 		_page = key
 		_layout(key)
+	elif key == "arena" and direction == 0:
+		_maps = true
+		_layout("map%d" % Rules.arena(_draft))
 	elif key == "allowed_mask":
 		_before_mask = _get_value("allowed_mask")
 		_choosing = true
@@ -366,11 +386,12 @@ func _key(event: InputEventKey) -> void:
 			var prev := code == KEY_UP or (code == KEY_TAB and event.shift_pressed)
 			if index < 0:
 				index = _keys.size() if prev else -1
-			_buttons.reset(posmod(index + (-1 if prev else 1), _keys.size()))
+			var step := 2 if _maps and code != KEY_TAB else 1
+			_buttons.reset(posmod(index + (-step if prev else step), _keys.size()))
 			queue_redraw()
 		KEY_LEFT, KEY_RIGHT, KEY_PAGEUP, KEY_PAGEDOWN:
 			var step := -1 if code in [KEY_LEFT, KEY_PAGEUP] else 1
-			if _choosing:
+			if _choosing or _maps:
 				_buttons.reset(posmod(index + step, _keys.size()))
 				queue_redraw()
 			elif key in _fields and key != "allowed_mask" and code in [KEY_LEFT, KEY_RIGHT]:
@@ -378,8 +399,13 @@ func _key(event: InputEventKey) -> void:
 			else:
 				_activate(_tabs[posmod(_tabs.find(_page) + step, _tabs.size())])
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			_activate(key, -1 if index >= _keys.size() else 1)
+			_activate(key, 0 if key == "arena" else 1)
 		_:
+			if _maps:
+				var id := code - KEY_0 if code in range(KEY_0, KEY_9 + 1) else code - KEY_KP_0
+				if id >= 0 and id < Rules.Options.ARENAS.size():
+					_activate("map%d" % id)
+				return
 			for first: int in [KEY_1, KEY_KP_1]:
 				var k := code - first
 				if k in range(0, _tabs.size()):
@@ -394,7 +420,7 @@ func handle(event: InputEvent) -> void:
 		return
 	var i := _buttons.handle(event, self, _target, _keys.size())
 	if i >= 0:
-		_activate(_keys[i % _keys.size()], -1 if i >= _keys.size() else 1)
+		_activate(_keys[i % _keys.size()], 0 if i >= 2 * _keys.size() else (-1 if i >= _keys.size() else 1))
 
 func _focused(key: String) -> bool:
 	return _buttons.focus >= 0 and _keys[_buttons.focus % _keys.size()] == key
@@ -403,6 +429,20 @@ func _caption(at: Vector2, text: String, width: float, px: int, color: Color, bo
 	while px > 9 and measure(text, px, bold) > width:
 		px -= 1
 	caption(at.x, at.y, text, px, color, MID, bold)
+
+func _map_list() -> void:
+	var selected := Rules.arena(_draft)
+	for id: int in _choice("arena"):
+		var key := "map%d" % id
+		var rect := _boxes[key]
+		var available := Rules.arena_capacity(id)
+		var enough := available >= Rules.capacity(_draft)
+		var y := rect.get_center().y
+		draw_rect(rect, PRESSED if _focused(key) else PLATE)
+		if selected == id:
+			draw_rect(Rect2(rect.position, Vector2(3, rect.size.y)), ORANGE)
+		caption(rect.position.x + 10, y, Rules.arena_title(id), 13, ORANGE if selected == id else CHALK, LEFT, true)
+		caption(rect.end.x - 10, y, "до %d" % available, 12, LIGHT if enough else DANGER, RIGHT)
 
 func _pick() -> void:
 	var mask: int = _get_value("allowed_mask")
@@ -442,7 +482,11 @@ func _settings() -> void:
 			stroke(Vector2(290, y), [Vector2(2, -4), Vector2(-2, 0), Vector2(2, 4)], LIGHT, 1.5)
 		if active:
 			stroke(Vector2(438, y), [Vector2(-2, -4), Vector2(2, 0), Vector2(-2, 4)], LIGHT, 1.5)
-		_caption(Vector2(364, y), _value(key), 112 if active else 155, 14, CHALK, true)
+		if key == "arena" and active:
+			_caption(Vector2(358, y), _value(key), 101, 14, CHALK, true)
+			stroke(Vector2(416, y), [Vector2(-3, -1), Vector2(0, 2), Vector2(3, -1)], LIGHT, 1.3)
+		else:
+			_caption(Vector2(364, y), _value(key), 112 if active else 155, 14, CHALK, true)
 	var note := ""
 	if _page == "combat" and _draft.get("friendly_fire", false):
 		note = "За убийство союзника награды нет"
@@ -457,13 +501,15 @@ func _settings() -> void:
 		draw_multiline_string(_medium, Vector2(137, 59 + ROW * _fields.size()), note, LEFT, 295, 13, 2, LIGHT)
 
 func _draw() -> void:
-	var title := "Набор оружия" if _choosing else "Правила комнаты"
+	var title := "Карты" if _maps else ("Набор оружия" if _choosing else "Правила комнаты")
 	caption(13, 18, title, 19, CHALK, LEFT, true)
 	var status := "Ведущий" if _editing else "Только просмотр"
 	if Rules.scenario(_draft):
 		status = Rules.title(Rules.scenario(_draft))
 	caption(450, 18, status, 13, ORANGE, RIGHT, true)
-	if _choosing:
+	if _maps:
+		_map_list()
+	elif _choosing:
 		_pick()
 	else:
 		_settings()
@@ -472,7 +518,10 @@ func _draw() -> void:
 	var hint := _value("allowed_mask") + " выбрано" if _choosing else _hint()
 	if not issue.is_empty():
 		hint = issue
-	var width := 228 if _editing else 345
+	if _maps:
+		hint = "Ваш состав  %d    ·    Красным отмечены карты, где не хватит мест" % Rules.capacity(_draft)
+		issue = ""
+	var width := 228 if _editing and not _maps else 345
 	_caption(Vector2(102 + width * 0.5, 227), hint, width, 12, LIGHT if issue.is_empty() else DANGER)
 	for key: String in ["apply", "full", "done"]:
 		if key not in _boxes:
