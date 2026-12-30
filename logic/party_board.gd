@@ -26,6 +26,8 @@ var _ready_count := 0
 var _humans := 0
 var _buttons := FrontMenu.Buttons.new()
 var series := Series.new()
+var moments := preload("res://logic/party_moments.gd").new()
+var _played_arena := ""
 var _items: Array[String] = []
 var _boxes := {}
 var _origin := Vector2.ZERO
@@ -38,6 +40,8 @@ var _next_arena := ""
 var _lifetime := 0.0
 
 func _ready() -> void:
+	add_child(moments)
+	moments.visibility_changed.connect(_overlay_changed)
 	add_child(series)
 	series.action.connect(action.emit)
 	series.visibility_changed.connect(_overlay_changed)
@@ -65,6 +69,7 @@ func _process(delta: float) -> void:
 		notice("")
 
 func _reset() -> void:
+	moments.close()
 	if not visible:
 		series.close()
 	page = 0
@@ -119,6 +124,8 @@ func update_state(state: Dictionary) -> void:
 		_next_arena = Rules.arena_title(Rules.arena(view.rules))
 	_state = view.duplicate(true)
 	series.sync(_state)
+	if series.visible:
+		moments.close()
 	if _state.is_empty():
 		_results = false
 		_host = false
@@ -126,6 +133,8 @@ func update_state(state: Dictionary) -> void:
 		return
 	_teams = _state.rules.mode == Rules.TEAMS
 	_results = _state.phase == Rules.RESULTS
+	if reset and _results:
+		_played_arena = Rules.arena_title(Rules.arena(_state.rules))
 	_host = _state.you == _state.host
 	_groups = [[], []]
 	_ready_count = 0
@@ -161,6 +170,7 @@ func _layout() -> void:
 				safe = area
 	_scale = clampf(minf(safe.size.x / 480.0, safe.size.y / 270.0), 0.01, 1.0)
 	series.place(safe.get_center(), _scale)
+	moments.place(safe.get_center(), _scale)
 	_width = minf(552, floorf(safe.size.x / _scale) - 16)
 	var rows := clampi(maxi(_groups[0].size(), _groups[1].size()), 1, ROWS)
 	_row_height = 20 if rows == ROWS else 24
@@ -171,6 +181,7 @@ func _layout() -> void:
 	var y := _height - 26 - h * 0.5
 	if _results:
 		boxes.leave = Rect2(10, y, 80, h)
+		boxes.moments = Rect2(_width - (253 if series.active() else 94), 0, 84, h)
 		if series.active():
 			boxes.series = Rect2(_width - 164, 0, 154, h)
 	var vote := _results and _host and not series.pending() and Series.can_poll(_state.rules)
@@ -228,6 +239,8 @@ func _choose(what: String) -> void:
 		queue_redraw()
 	elif what == "series":
 		series.open()
+	elif what == "moments":
+		moments.open(_state, _played_arena)
 	else:
 		action.emit(what, {})
 
@@ -245,6 +258,9 @@ func _move_focus(step: int) -> void:
 func handle(event: InputEvent) -> void:
 	if not visible or _items.is_empty():
 		return
+	if moments.visible:
+		moments.handle(event)
+		return
 	if series.visible:
 		series.handle(event)
 		return
@@ -257,6 +273,9 @@ func handle(event: InputEvent) -> void:
 			return
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 		if code != KEY_ESCAPE and _buttons._pointer != FrontMenu.Buttons.NONE:
+			return
+		if code == KEY_H:
+			_choose("moments")
 			return
 		if code in [KEY_V, KEY_M]:
 			_choose("series" if code == KEY_V else "poll")
@@ -314,12 +333,18 @@ func _font_size(text: String, width: float, px: int, bold := false, minimum := 1
 
 func _header() -> void:
 	var right := _width - 13
+	if _results:
+		var box: Rect2 = _boxes.moments
+		var index := _items.find("moments")
+		panel_button(box, "Моменты", false, _buttons.held == index, 13)
+		if _buttons.focus == index:
+			draw_rect(box.grow(-1), ORANGE, false, 1)
+		right = box.position.x - 8
 	if series.active():
 		var rect: Rect2 = _boxes.series
 		draw_rect(rect, PRESSED if _buttons.focus == _items.find("series") else PLATE)
 		var label := series.title() + "  ›"
 		caption(rect.get_center().x, 18, label, _font_size(label, 144, 13, true), ORANGE, MID, true)
-		right = rect.position.x - 8
 	elif _results:
 		var reason := _reason()
 		caption(right, 19, reason, 13, LIGHT, RIGHT)
@@ -420,7 +445,7 @@ func _footer() -> void:
 		labels.again = "Вы готовы"
 	for i in _items.size():
 		var key := _items[i]
-		if key == "series":
+		if key in ["series", "moments"]:
 			continue
 		var box: Rect2 = _boxes[key]
 		var enabled := available(key)
@@ -445,7 +470,7 @@ func _draw() -> void:
 	if _items.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
-	if series.visible:
+	if series.visible or moments.visible:
 		return
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(Rect2(0, 0, _width, _height), Color("15191cfa"))
