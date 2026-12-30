@@ -19,14 +19,14 @@ const OPACITY := [0.4, 0.55, 0.7, 0.85, 1.0]
 # Each value is an index. A malformed entry cannot disable the other options.
 const CHOICES := {
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
-	"move_stick": MOVE_SPEED, "fire_stick": FIRE_SPEED,
+	"move_stick": MOVE_SPEED, "fire_stick": FIRE_SPEED, "fire_invert_x": TOGGLE, "fire_invert_y": TOGGLE,
 	"fps": FRAME_LIMIT, "quality": QUALITY, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
 	"sound": TOGGLE, "gun": LEVEL, "step": LEVEL, "effects": LEVEL,
 	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
 }
 const DEFAULTS := {
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
-	"move_stick": 5, "fire_stick": 4,
+	"move_stick": 5, "fire_stick": 4, "fire_invert_x": 0, "fire_invert_y": 0,
 	"fps": 2, "quality": Quality.MEDIUM, "scale": PRESET_SCALE[Quality.MEDIUM], "palette": 0, "fullscreen": 0, "opacity": 4,
 	"sound": 1, "gun": 5, "step": 5, "effects": 5,
 	"damage": 1, "threat": 1, "stats": 0, "dot": 0
@@ -98,7 +98,7 @@ func rows(tab: int) -> Array:
 		1: return ["damage", "threat", "dot", "stats"]
 		2: return ["fps", "quality", "palette", "opacity" if mobile else "fullscreen"]
 		3: return ["sound", "gun", "step", "effects"]
-		STICKS_TAB: return ["move_stick", "fire_stick"] if mobile else []
+		STICKS_TAB: return ["move_stick", "fire_stick", "fire_invert_x", "fire_invert_y"] if mobile else []
 		_: return []
 
 func display(key: String) -> String:
@@ -142,6 +142,8 @@ func apply(game, key: String) -> void:
 		"touch": game.touch.set_look_index(value)
 		"move_stick": game.touch.move_sensitivity = MOVE_SPEED[value]
 		"fire_stick": game.touch.fire_sensitivity = FIRE_SPEED[value]
+		"fire_invert_x": game.touch.fire_direction.x = -1.0 if enabled else 1.0
+		"fire_invert_y": game.touch.fire_direction.y = -1.0 if enabled else 1.0
 		"mouse": game.sensitivity = _base_sensitivity * SPEED[value]
 		"ads": game.ads_sensitivity = ZOOM_SPEED[value]
 		"invert": game.invert_y = enabled

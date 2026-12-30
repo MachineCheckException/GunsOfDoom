@@ -127,6 +127,7 @@ func _stick_layout() -> void:
 	var ids := range(panel._tabs.size()) + [panel.EDIT, panel.RESET, panel.DONE]
 	for base in [panel.STICK_DOWN, panel.ROW, panel.STICK_UP]:
 		ids.append_array([base, base + 1])
+	ids.append_array([panel.ROW + 2, panel.ROW + 3])
 	for size: Vector2 in [Vector2(480, 270), Vector2(585, 270), Vector2(600, 270), Vector2(480, 360)]:
 		view.size = size
 		var bounds := Rect2(-panel._origin(), size)
@@ -140,6 +141,9 @@ func _stick_layout() -> void:
 			boxes.append(box)
 			if id < panel._tabs.size():
 				_check(panel.measure(panel._tabs[id], 13, true) < box.size.x - 6, "tab text fits")
+			elif id in [panel.ROW + 2, panel.ROW + 3]:
+				var label: String = panel.LABELS[panel._key(id - panel.ROW)]
+				_check(panel.measure(label, 12) < box.size.x - 46, "inversion label fits")
 	view.free()
 
 func _sticks() -> void:
@@ -152,10 +156,25 @@ func _sticks() -> void:
 		_key(KEY_4)
 		return
 	_choose(Options.STICKS_TAB)
-	_check(menu.page == Options.STICKS_TAB and prefs.rows(menu.page) == ["move_stick", "fire_stick"], "touch sticks tab")
+	_check(menu.page == Options.STICKS_TAB and prefs.rows(menu.page) == ["move_stick", "fire_stick", "fire_invert_x", "fire_invert_y"], "touch sticks tab")
 	_check(prefs.display("move_stick") == "100%" and prefs.display("fire_stick") == "60%", "stick defaults")
+	_check(run.touch.fire_direction == Vector2.ONE, "inversion off by default")
 	await _capture("sticks")
 	_stick_layout()
+	var global_invert := run.invert_y
+	var horizontal := menu.ROW + 2
+	var vertical := menu.ROW + 3
+	var pos := menu._origin() + menu.rect(horizontal).get_center()
+	_point(pos, true)
+	_point(pos, false, true)
+	_check(run.touch.fire_direction == Vector2.ONE, "canceled inversion")
+	_choose(horizontal)
+	_check(run.touch.fire_direction == Vector2(-1, 1), "horizontal only")
+	_choose(vertical)
+	_check(run.touch.fire_direction == -Vector2.ONE, "invert both fire axes")
+	_choose(horizontal)
+	_check(run.touch.fire_direction == Vector2(1, -1) and run.invert_y == global_invert, "vertical independent of main camera")
+	await _capture("inverted")
 	var look: int = prefs.values.touch
 	var ads: int = prefs.values.ads
 	prefs.change(run, "touch", 2)
@@ -197,13 +216,14 @@ func _sticks() -> void:
 	_key(KEY_5)
 	_key(KEY_DOWN)
 	_key(KEY_PLUS)
-	_key(KEY_DOWN)
+	_key(KEY_UP)
 	_key(KEY_LEFT)
 	_check(prefs.values.fire_stick == 2 and prefs.values.move_stick == 0, "independent keyboard adjustments")
 	_choose(menu.RESET)
 	_check(prefs.values.move_stick == 0, "stick reset asks twice")
 	_choose(menu.RESET)
 	_check(run.touch.move_sensitivity == 1.0 and run.touch.fire_sensitivity == 0.6, "reset both sticks")
+	_check(run.touch.fire_direction == Vector2.ONE and run.invert_y == global_invert, "reset inversion on sticks tab only")
 	_check(run.touch.look_index() == 2 and run.ads_sensitivity == Options.ZOOM_SPEED[1], "stick adjustment independent from aim and look")
 	prefs.change(run, "touch", look)
 	prefs.change(run, "ads", ads)
@@ -221,10 +241,13 @@ func _persistence() -> void:
 	copy.read(file, run.mobile)
 	_check(copy.values.restore == 0 and copy.values.gun == 2, "fresh instance restores settings")
 	_check(copy.values.move_stick == 5 and copy.values.fire_stick == 4, "legacy file gets stick defaults")
+	_check(copy.values.fire_invert_x == 0 and copy.values.fire_invert_y == 0, "legacy camera direction")
+	_check(copy.change(run, "fire_invert_x", 1) and copy.change(run, "fire_invert_y", 1), "save fire direction")
 	_check(copy.change(run, "move_stick", 1) and copy.change(run, "fire_stick", 13), "save both sticks")
 	_check(not copy.change(run, "move_stick", 11) and not copy.change(run, "fire_stick", -1), "reject invalid stick changes")
 	prefs.read(file, run.mobile)
 	_check(prefs.values.move_stick == 1 and prefs.values.fire_stick == 13 and prefs.values.gun == 2 and prefs.values.restore == 0, "stick persistence preserves other choices")
+	_check(prefs.values.fire_invert_x == 1 and prefs.values.fire_invert_y == 1, "both axes persist")
 	prefs.apply(run, "move_stick")
 	prefs.apply(run, "fire_stick")
 	_check(run.touch.move_sensitivity == 0.6 and run.touch.fire_sensitivity == 1.5, "restored stick multipliers")
@@ -236,11 +259,13 @@ func _persistence() -> void:
 	cfg.set_value("arena", "weapon", 4)
 	cfg.set_value("arena", "move_stick", 11)
 	cfg.set_value("arena", "fire_stick", "4")
+	cfg.set_value("arena", "fire_invert_x", 2)
 	_check(cfg.save(file) == OK, "write test settings")
 	copy.read(file, run.mobile)
 	_check(copy.values.gun == 5 and copy.values.step == 5 and copy.values.ads == 4 and copy.values.restore == 0, "bad choices reset independently")
 	_check(not copy.values.has("weapon"), "no local authority over gear")
 	_check(copy.values.move_stick == 5 and copy.values.fire_stick == 4, "malformed stick data resets independently")
+	_check(copy.values.fire_invert_x == 0 and copy.values.fire_invert_y == 1, "bad horizontal value preserves vertical")
 	for old in Options.SCALE.size():
 		cfg.set_value("arena", "scale", old)
 		_check(cfg.save(file) == OK, "legacy file")

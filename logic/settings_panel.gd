@@ -11,6 +11,7 @@ const LABELS := {
 	"touch": "Чувствительность касаний", "mouse": "Чувствительность мыши",
 	"ads": "Чувствительность в прицеле", "invert": "Инверсия по вертикали",
 	"move_stick": "Стик движения", "fire_stick": "Стик огня",
+	"fire_invert_x": "По горизонтали", "fire_invert_y": "По вертикали",
 	"damage": "Показывать урон и место попадания", "threat": "Направление входящего урона",
 	"dot": "Цвет прицела", "stats": "Частота кадров и сеть",
 	"fps": "Лимит FPS", "quality": "Качество 3D",
@@ -71,11 +72,13 @@ func _origin() -> Vector2:
 
 func rect(action: int) -> Rect2:
 	if page == Options.STICKS_TAB and action >= ROW:
-		var y := 96 + (action - ROW) % 2 * 70
+		if action == ROW + 2 or action == ROW + 3:
+			return Rect2(145 + (action - ROW - 2) * 148, 173, 144, 32)
+		var y := 85 + (action - ROW) % 2 * 52
 		if action == ROW or action == ROW + 1:
-			return Rect2(51, y, 346, 36)
+			return Rect2(51, y, 346, 32)
 		if action >= STICK_DOWN and action < STICK_UP + 2:
-			return Rect2(11 if action < STICK_UP else 401, y, 36, 36)
+			return Rect2(11 if action < STICK_UP else 401, y, 36, 32)
 		return Rect2()
 	if action in [SCALE_DOWN, SCALE_UP, SLIDER]:
 		var row := rect(ROW + QUALITY_ROW)
@@ -105,7 +108,7 @@ func _target(pos: Vector2) -> int:
 		if rect(tab).has_point(pos):
 			return tab
 	for row in _prefs.rows(page).size():
-		if page == Options.STICKS_TAB:
+		if page == Options.STICKS_TAB and row < 2:
 			for part: int in [STICK_DOWN, STICK_UP]:
 				if rect(part + row).has_point(pos):
 					return part + row
@@ -127,7 +130,7 @@ func _adjust(row: int, step: int) -> void:
 	var key := _key(row)
 	var count: int = Options.CHOICES[key].size()
 	var next: int = _prefs.values[key] + step
-	var bounded := key == "quality" or page == Options.STICKS_TAB
+	var bounded := key == "quality" or _slider(ROW + row)
 	var index := clampi(next, 0, count - 1) if bounded else wrapi(next, 0, count)
 	if index == _prefs.values[key]:
 		return
@@ -274,9 +277,9 @@ func _stick_slider(index: int) -> void:
 	var percent := roundi(Options.CHOICES[key][value] * 100.0)
 	var y := track.get_center().y
 	var hint := "Переход от ходьбы к бегу" if index == 0 else "Поворот камеры при стрельбе"
-	caption(18, y - 33, LABELS[key], 15, CHALK, LEFT, true)
-	caption(139, y - 33, hint, 12, LIGHT)
-	caption(430, y - 33, "%d%%" % percent, 16, ORANGE, RIGHT, true)
+	caption(18, y - 25, LABELS[key], 14, CHALK, LEFT, true)
+	caption(139, y - 25, hint, 12, LIGHT)
+	caption(430, y - 25, "%d%%" % percent, 15, ORANGE, RIGHT, true)
 	_step_button(STICK_DOWN + index, false, value > 0, 0)
 	_step_button(STICK_UP + index, true, value < last, 0)
 	var start := Vector2(track.position.x + STICK_INSET, y)
@@ -289,8 +292,16 @@ func _stick_slider(index: int) -> void:
 		draw_circle(start + step * i, 2.1, ORANGE if i <= value else LIGHT, true, -1, true)
 	draw_circle(thumb, 8, COAL, true, -1, true)
 	draw_circle(thumb, 6.5, CHALK if moving else ORANGE, true, -1, true)
-	if index == 0:
-		draw_line(Vector2(11, 138), Vector2(437, 138), DIVIDER, 0.5)
+
+func _fire_inversion(index: int) -> void:
+	var key := _key(index)
+	var box := rect(ROW + index)
+	var y := box.get_center().y
+	if index == 2:
+		caption(18, y, "Инверсия стика огня", 13, CHALK, LEFT, true)
+	draw_rect(box, PRESSED if _pressed == ROW + index else PLATE)
+	caption(box.position.x + 8, y, LABELS[key], 12, CHALK)
+	toggle_switch(Vector2(box.end.x - 22, y), bool(_prefs.values[key]))
 
 func _quality_slider(box: Rect2) -> void:
 	var moving := _pressed == SLIDER
@@ -364,10 +375,12 @@ func _draw() -> void:
 		if selected:
 			draw_rect(Rect2(box.position.x, box.end.y - 2, box.size.x, 2), ORANGE)
 	for row in _prefs.rows(page).size():
-		if page == Options.STICKS_TAB:
+		if page != Options.STICKS_TAB:
+			_choice(row)
+		elif row < 2:
 			_stick_slider(row)
 		else:
-			_choice(row)
+			_fire_inversion(row)
 	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 13)
 	panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)
 	panel_button(rect(DONE), "Готово", true, _pressed == DONE)

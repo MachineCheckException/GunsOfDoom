@@ -19,6 +19,7 @@ const TAP_MSEC := 320
 @onready var dust := game as Run
 var move_sensitivity := 1.0
 var fire_sensitivity := 0.6
+var fire_direction := Vector2.ONE
 var stick_home := Vector2.ZERO
 var fire := Vector2.ZERO
 var jump := Vector2.ZERO
@@ -339,7 +340,9 @@ func sample(cmd: Command) -> void:
 		# simulation tick, independent of OS drag frequency and swipe speed.
 		var gain := lerpf(0.25, 1.0, _fire_axis.length())
 		var turn := PI * fire_sensitivity * gain / Engine.physics_ticks_per_second
-		cmd.look += Vector2(_fire_axis.x, -_fire_axis.y * PITCH_SCALE) * turn
+		# Only the stick's contribution changes. The thumb follows the finger
+		# and a simultaneous swipe retains its own direction.
+		cmd.look += Vector2(_fire_axis.x, -_fire_axis.y * PITCH_SCALE) * fire_direction * turn
 	if dust:
 		cmd.aim = aim_requested() and dust.runner.reload_ticks <= 0
 	cmd.shoot = cmd.shoot or _trigger or _fire_id >= 0

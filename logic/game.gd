@@ -23,8 +23,8 @@ func _ready() -> void:
 		var options := Options.new()
 		var local := not automated and DisplayServer.get_name() != "headless"
 		options.read(Options.FILE if local else "", true)
-		options.apply(self, "move_stick")
-		options.apply(self, "fire_stick")
+		for key: String in options.rows(Options.STICKS_TAB):
+			options.apply(self, key)
 	reset()
 
 func return_to_title() -> void:

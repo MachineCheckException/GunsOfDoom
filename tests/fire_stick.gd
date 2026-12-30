@@ -138,6 +138,41 @@ func _sensitivity() -> void:
 		_touch(1, at, false)
 	pad.move_sensitivity = 1.0
 
+func _inversion() -> void:
+	var prefs := game.options
+	var offset := Vector2(32, -24)
+	var normal := Vector2(0.8, 0.6 * 0.77) * deg_to_rad(108.0) / HZ
+	for mask in 4:
+		prefs.change(game, "fire_invert_x", mask & 1)
+		prefs.change(game, "fire_invert_y", (mask >> 1) & 1)
+		var axes := Vector2(-1 if mask & 1 else 1, -1 if mask & 2 else 1)
+		_touch(1, pad.stick_home + Vector2.UP * 32)
+		_touch(2, pad.fire)
+		_drag(2, pad.fire + offset)
+		var cmd := game.take_command()
+		_check(cmd.look.is_equal_approx(normal * axes) and cmd.shoot and cmd.move == Vector2.RIGHT, "fire direction %d" % mask)
+		_check(pad._fire_axis.is_equal_approx(offset.normalized()), "inversion flipped the thumb")
+		_touch(3, pad.center)
+		_drag(3, pad.center + Vector2(10, -5))
+		var swipe := Vector2(10, 5 * 0.77) * 0.0105 * 270.0 / pad.size.y
+		_check(game.take_command().look.is_equal_approx(normal * axes + swipe), "inversion changed free look")
+		_touch(3, pad.center, false)
+		_touch(4, pad.aim_button)
+		game.runner.aim_blend = 1.0
+		game.invert_y = true
+		var ads := game.take_command()
+		var scoped := normal * axes * Vector2(1, -1) / game.runner.magnification()
+		_check(ads.shoot and ads.aim and ads.look.is_equal_approx(scoped), "global inversion and ADS %d" % mask)
+		game.invert_y = false
+		game.runner.clear_aim()
+		_drag(2, pad.fire)
+		cmd = game.take_command()
+		_check(cmd.look == Vector2.ZERO and cmd.shoot, "inverted stick center")
+		pad.release_all()
+		_idle("inverted stick retained input")
+	prefs.reset_page(game, Run.Options.STICKS_TAB)
+	_check(pad.fire_direction == Vector2.ONE, "inversion reset")
+
 func _fingers() -> void:
 	_touch(1, pad.stick_home + Vector2.UP * 32)
 	_touch(2, pad.fire)
@@ -247,9 +282,10 @@ func _test() -> void:
 		pad.size = size
 		pad.layout_controls()
 		_angles()
+		_inversion()
 	_sensitivity()
 	_fingers()
 	await _cache()
 	_interruptions()
-	print("PASS" if failures == 0 else "FAIL", " fire stick, 108 deg/s, three layouts, edge starts, ADS, movement, editing and cache")
+	print("PASS" if failures == 0 else "FAIL", " fire stick, 108 deg/s, three layouts, both inversion axes, edge starts, ADS, movement, editing and cache")
 	quit(1 if failures else 0)
