@@ -1,5 +1,7 @@
 extends RefCounted
 ## Rules shared by the host controls, the packet reader and the match authority.
+const Options = preload("res://logic/room_options.gd")
+const OPTIONS := ["arena", "single_primary", "shields"]
 const LOBBY := 0
 const COUNTDOWN := 1
 const LIVE := 2
@@ -13,7 +15,7 @@ const LEFT := 3
 const TEAM_SIZES := [1, 2, 3, 4, 5, 6, 10, 15, 30]
 const FFA_SIZES := [2, 3, 4, 5, 6, 8, 10, 12]
 const MINUTES := [3, 5, 10, 15, 0]
-const LIMITS := [10, 25, 50, 100, 0]
+const LIMITS := [10, 25, 50, 100, 0, 20]
 const CASH := [0, 150, 400, 1000]
 const MAX_NAME := 12
 const CLASSIC := 0
@@ -56,7 +58,13 @@ static func scenario(r: Dictionary) -> int:
 	return r.get("scenario", CLASSIC)
 
 static func arena(r: Dictionary) -> int:
-	return CARDS.get(scenario(r), {}).get("arena", 0)
+	return CARDS.get(scenario(r), {}).get("arena", r.get("arena", 0))
+
+static func arena_title(id: int) -> String:
+	return Options.ARENAS[id] if id >= 0 and id < Options.ARENAS.size() else ""
+
+static func arena_capacity(id: int) -> int:
+	return Options.capacity(id)
 
 static func fixed_weapon(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("weapon", 0)
@@ -105,13 +113,14 @@ static func valid(r: Dictionary) -> bool:
 			if not (r.get(key) is int):
 				return false
 		return r.get("bots") is bool and r == preset(r.scenario)
-	if r.size() != 6 or not (r.get("bots") is bool):
+	if r.size() < 6 or not (r.get("bots") is bool):
 		return false
 	for key in ["mode", "size", "minutes", "limit", "cash"]:
 		if not (r.get(key) is int):
 			return false
 	return r.mode in [TEAMS, FFA] and r.size in sizes(r.mode) and (r.mode == TEAMS or not r.bots) \
-			and r.minutes in MINUTES and r.limit in LIMITS and (r.minutes + r.limit > 0) and r.cash in CASH
+			and r.minutes in MINUTES and r.limit in LIMITS and (r.minutes + r.limit > 0) and r.cash in CASH \
+			and Options.valid(r, OPTIONS, capacity(r))
 
 static func capacity(r: Dictionary) -> int:
 	return r.size * (2 if r.mode == TEAMS else 1)

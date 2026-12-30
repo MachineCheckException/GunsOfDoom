@@ -7,7 +7,7 @@ const Rules = preload("res://logic/party_rules.gd")
 enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, REQUESTS }
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED, DENIED }
 const PROOF_BYTES := 16
-const VERSION := 6
+const VERSION := 7
 const MAX_REQUESTS := 12
 const AWAY := 128
 const COMMANDS := ["config", "team", "ready", "start", "again", "lobby", "approval", "answer"]
@@ -65,15 +65,22 @@ static func _put_rules(data: PackedByteArray, at: int, r: Dictionary) -> void:
 	data[at + 4] = r.limit
 	data[at + 5] = Rules.CASH.find(r.cash)
 	data[at + 6] = Rules.scenario(r)
+	if not data[at + 6] and r.size() > 6:
+		data[at + 6] = Rules.Options.CUSTOM
+		Rules.Options.append(data, r)
 
-static func _rules(data: PackedByteArray, at: int) -> Dictionary:
+static func _rules(data: PackedByteArray, at: int, extension: int) -> Dictionary:
 	if data[at + 2] > 1 or data[at + 5] >= Rules.CASH.size():
 		return {}
 	var r := {"mode": data[at], "size": data[at + 1], "bots": bool(data[at + 2]),
 			"minutes": data[at + 3], "limit": data[at + 4], "cash": Rules.CASH[data[at + 5]]}
-	if data[at + 6]:
+	if data[at + 6] == Rules.Options.CUSTOM:
+		extension = Rules.Options.read(data, extension, r)
+		if extension < 0:
+			return {}
+	elif data[at + 6]:
 		r.scenario = data[at + 6]
-	return r if Rules.valid(r) else {}
+	return {"rules": r, "next": extension} if Rules.valid(r) else {}
 
 static func request_list(queue: Dictionary) -> PackedByteArray:
 	var data := Wire.packet(Kind.REQUESTS, 2)
@@ -151,11 +158,12 @@ static func request(data: PackedByteArray, round_id: int, phase: int) -> Diction
 	var args := {}
 	match what:
 		"config":
-			if data.size() != 14:
+			if data.size() < 14:
 				return {}
-			args = _rules(data, 7)
-			if args.is_empty():
+			var config := _rules(data, 7, 14)
+			if config.is_empty() or config.next != data.size():
 				return {}
+			args = config.rules
 		"approval":
 			if data.size() != 8 or data[7] > 1:
 				return {}
@@ -213,9 +221,13 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 			or data[13] > Rules.RESULTS or data[14] < 1 or data[14] > Wire.TEAM_SLOTS \
 			or data[26] > Rules.LEFT or data[27] > 3 or data[35] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
 		return {}
-	var r := _rules(data, 28)
+	var config := _rules(data, 28, HEADER)
+	if config.is_empty():
+		return {}
+	var r: Dictionary = config.rules
+	var hint_at: int = config.next
 	var count := data[36]
-	var at := HEADER + data[35]
+	var at := hint_at + data[35]
 	if r.is_empty() or count < 1 or count > Rules.capacity(r) or at + count * (ROW + 1) > data.size():
 		return {}
 	var race := Rules.race_step(r) > 0
@@ -264,4 +276,4 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 			"phase": phase, "host": data[14], "seconds": data.decode_u16(15),
 			"red": data.decode_u32(17), "yellow": data.decode_u32(21), "winner": winner,
 			"reason": data[26], "can_start": bool(data[27] & 1), "approval": bool(data[27] & 2), "rules": r, "players": entries,
-			"hint": data.slice(HEADER, HEADER + data[35]).get_string_from_utf8()}
+			"hint": data.slice(hint_at, hint_at + data[35]).get_string_from_utf8()}

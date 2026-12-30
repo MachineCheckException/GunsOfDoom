@@ -45,6 +45,7 @@ var allowed_mask := -1:
 		if allowed_mask != value:
 			allowed_mask = value
 			_inventory_changed()
+var shields := true
 var single_primary := false:
 	set(value):
 		if single_primary != value:
@@ -192,7 +193,7 @@ func _available(which: int) -> bool:
 			return true
 		if not (allowed_mask & (1 << (which - 1))):
 			return false
-	elif which not in SHIELDS or Ballistics.shield_capacity(which) <= armor:
+	elif not shields or which not in SHIELDS or Ballistics.shield_capacity(which) <= armor:
 		return false
 	return free_roam or credits >= Ballistics.price(which)
 
@@ -493,7 +494,7 @@ func _action(which: int, rect: Rect2, active: bool, available: bool) -> void:
 		else:
 			var text := "Взять" if free else "Купить  %d" % cost
 			caption(mid.x, mid.y - 0.3, text, 11 if rect.size.x < 71 else 12, COAL, MID, true)
-	elif Ballistics.valid_weapon(which) and not (allowed_mask & (1 << (which - 1))):
+	elif (Ballistics.valid_weapon(which) and not (allowed_mask & (1 << (which - 1)))) or (which in SHIELDS and not shields):
 		caption(mid.x, mid.y, "Недоступно", 11, LIGHT, MID)
 	elif not Ballistics.valid_weapon(which) and armor > Ballistics.shield_capacity(which):
 		caption(mid.x, mid.y, "Ваш крепче", 11, LIGHT, MID)

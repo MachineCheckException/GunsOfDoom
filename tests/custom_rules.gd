@@ -1,0 +1,68 @@
+extends SceneTree
+## The room summary and the host's request must always decode the same way.
+const Packet = preload("res://logic/party_wire.gd")
+const Match = preload("res://logic/party_match.gd")
+const Wire = Packet.Wire
+const Rules = Packet.Rules
+const Guns = Wire.Ballistics
+var room := Match.new()
+var checks := 0
+var failed := false
+
+func _initialize() -> void:
+	root.add_child(room)
+	_run.call_deferred()
+
+func check(ok: bool, why: String) -> void:
+	checks += 1
+	if not ok:
+		if not failed:
+			printerr("FAIL custom rules: ", why)
+		failed = true
+
+func exercise(args: Dictionary) -> void:
+	var r := Rules.defaults()
+	r.merge(args, true)
+	var update := Packet.action("config", r, room.state())
+	check(Rules.valid(r) and update.size() > 14, "valid " + str(r))
+	if update.size() < 15:
+		return
+	var parsed := Packet.request(update, room.round_id, room.phase)
+	check(parsed.get("args") == r and room.act(1, "config", r).is_empty(), "apply options")
+	for n in range(13, update.size()):
+		check(Packet.request(update.slice(0, n), room.round_id, room.phase).is_empty(), "truncated options")
+	update.append(0)
+	check(Packet.request(update, room.round_id, room.phase).is_empty(), "trailing bytes")
+	var state := room.state()
+	var encoded := Packet.packets(state)[0]
+	var result := Packet.state(encoded, 1)
+	check(result.get("rules") == r and result.get("hint") == state.hint, "guest summary")
+	encoded[Packet.HEADER + 1] |= 128
+	check(Packet.state(encoded, 1).is_empty(), "unknown field")
+
+func invalid(args: Dictionary) -> void:
+	var r := Rules.defaults()
+	r.merge(args, true)
+	check(not Rules.valid(r) and not room.act(1, "config", r).is_empty() and Packet.action("config", r, room.state()).is_empty(), "bad " + str(args))
+
+func _run() -> void:
+	room.admit(1, "Хост")
+	room.admit(2, "Гость")
+	for arena in Rules.Options.SIZES.size():
+		if Rules.arena_capacity(arena) >= 2:
+			exercise({"arena": arena, "size": 1, "bots": false, "single_primary": true, "shields": false, "limit": 20})
+	for bad in [{"arena": -1}, {"arena": 1}, {"arena": 100}, {"arena": true}, {"arena": 4.0},
+		{"single_primary": 1}, {"shields": 2}, {"unknown": false}, {"limit": 21}]:
+		invalid(bad)
+	check(not room.act(2, "config", Rules.defaults()).is_empty(), "guest")
+	exercise({"arena": 4, "size": 1, "single_primary": true, "shields": false, "cash": 400})
+	room.act(2, "ready", {"ready": true})
+	check(room.act(1, "start", {}).is_empty(), "start")
+	room._launch()
+	var f := room.fighters[1]
+	check(f.body.single_primary and f.body.has_weapon(Guns.BLADE) and room.layout.arena == 4, "server slots")
+	check(not room.buy(f, Wire.buy(f.life, Guns.LIGHT_SHIELD, 0)) and f.body.credits == 400, "no shields")
+	check(room.buy(f, Wire.buy(f.life, 1, 0)) and f.body.credits == 250, "permitted purchase")
+	if not failed:
+		print("PASS: ", checks, " custom options, immutable cards, authority and bounded guest summary checks")
+	quit(int(failed))

@@ -101,6 +101,8 @@ func _has_opponents() -> bool:
 	return present == 3
 
 func _start_hint() -> String:
+	if not Rules.valid(rules) or Rules.capacity(rules) < members.size():
+		return "Проверьте размер команд и правила"
 	if not reservations.is_empty():
 		return "Ждём возврата игроков"
 	if members.is_empty():
@@ -440,6 +442,8 @@ func _reward(f: Fighter, reason: int) -> void:
 
 func buy(f: Fighter, data: PackedByteArray) -> bool:
 	if phase != Rules.LIVE or not Rules.shop_enabled(rules):
+		return false
+	if data.size() < 6 or (not rules.get("shields", true) and Ballistics.shield_capacity(data[5])):
 		return false
 	if not Rules.single_primary(rules):
 		return super.buy(f, data)

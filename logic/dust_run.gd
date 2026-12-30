@@ -487,6 +487,7 @@ func request_reload() -> void:
 func _sync_armory() -> void:
 	armory.free_roam = not online
 	armory.allowed_mask = Ballistics.SHOP_MASK
+	armory.shields = not friends or arena.room_state.get("rules", {}).get("shields", true)
 	armory.single_primary = friends and PartyRules.single_primary(arena.room_state.get("rules", {}))
 	runner.single_primary = armory.single_primary
 	armory.left_handed = mobile and touch.stick_home.x >= touch.center.x
