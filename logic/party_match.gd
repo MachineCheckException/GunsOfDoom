@@ -475,7 +475,7 @@ func _launch() -> void:
 		devices = MatchDevices.new(self)
 	match Rules.scenario(rules):
 		Rules.MIRROR: variant = preload("res://logic/mirror_match.gd").new(self)
-		Rules.CHARGE_ONE: variant = preload("res://logic/charge_match.gd").new(self)
+		Rules.CHARGE, Rules.CHARGE_ONE: variant = preload("res://logic/charge_match.gd").new(self)
 		Rules.PAYLOAD: variant = preload("res://logic/payload_match.gd").new(self)
 		Rules.FLAGS: variant = preload("res://logic/flag_match.gd").new(self)
 		Rules.POINT, Rules.MOVING: variant = preload("res://logic/point_match.gd").new(self)

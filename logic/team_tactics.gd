@@ -429,13 +429,23 @@ func charge(team: int, attacking: bool, site := Vector3.INF, carrier := -1,
 			_operators[team] = worker.slot
 			count += 1
 	if attacking and not planted and worker and not squad.is_empty():
-		var escort := _closest(squad, worker.body.position, DUTY)
+		# Two nearby teammates can exchange the lead every half second.
+		# Keep one escort for the life and let the other finish their route.
+		var group := _room.fighters.size() > 4
+		var escort := _lead(squad, &"charge_escort", worker.body.position, DUTY, true) if group \
+				else _closest(squad, worker.body.position, DUTY)
 		if escort:
 			squad.erase(escort)
 			# Face the enemy approach when the carrier reaches the site.
 			# Looking at the planter would leave the entrance unguarded.
 			var watch := enemy if worker.body.position.distance_squared_to(target) < 49.0 else target
-			count += int(_tell(escort, worker.body.position, &"escort", DUTY, watch))
+			var rendezvous := worker.body.position
+			var task := _room._brains[escort.slot].task
+			if group and _ours(escort) and task.role == &"escort" and escort.body.position.distance_squared_to(task.point) > 25.0:
+				# Finish the current approach. A new endpoint on every turn
+				# would repeatedly send a distant escort to the preceding node.
+				rendezvous = task.point
+			count += int(_tell(escort, rendezvous, &"escort", DUTY, watch, group))
 	for i in squad.size():
 		var f := squad[i]
 		var guard := target

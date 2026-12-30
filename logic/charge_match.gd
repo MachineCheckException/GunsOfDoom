@@ -2,6 +2,9 @@ extends "res://logic/match_variant.gd"
 ## One life per seat, a single transferable charge and two mutually exclusive
 ## clocks. The combat ledger belongs to the room, round cash to Budget.
 const Budget = preload("res://logic/charge_budget.gd")
+const Bases = preload("res://logic/team_spawns.gd")
+# Surveyed triangles on both Full bases. Everyone starts within trade range.
+const TRIOS := [[46, 50, 56], [44, 51, 53]]
 enum Phase { BUY, FIGHT, PLANT, ARMED, DEFUSE, RESULT }
 const BUY := 15 * HZ
 const BATTLE := 90 * HZ
@@ -17,6 +20,7 @@ const TEAMS := ["Красные", "Жёлтые"]
 var budget := Budget.new()
 var attack := 0
 var sites: Array[Vector3] = []
+var dual := false
 var dropped := Vector3.INF
 var site := -1
 var _safe := Vector3.INF
@@ -32,7 +36,8 @@ func begin() -> void:
 	separate_views = true
 	_ray.collision_mask = Layout.mask(room.layout.arena)
 	var goals := Layout.objectives(room.layout.arena)
-	sites = [goals.a, goals.a]
+	dual = room.layout.arena != Layout.TERMINAL
+	sites = [goals.a, goals.b if dual else goals.a]
 	status = {"stage": Phase.BUY, "out": 0, "frozen": 0, "points": {}, "carrier": -1,
 			"star": -1, "progress": 0, "total": 0, "marks": sites.duplicate()}
 
@@ -69,13 +74,17 @@ func spawn(f) -> bool:
 		f.respawn = 0
 		f.body.hp = 0
 		return true
-	# Opposite docking lanes give the attackers a short approach to A.
-	# Both teammates are close enough for a weapon exchange on either end.
-	var half: int = room.layout.team_spawn_count() >> 1
 	var member: int = f.slot % Wire.TEAM_SIZE
-	var index := half - 2 + member if base_team(f) == 0 else half + 1 - member
+	var base := base_team(f)
 	f.body.world_mask(Layout.mask(room.layout.arena))
-	room._start_life(f, index, room.layout.feet(index), room.layout.yaw(index))
+	if room.layout.arena == Layout.FULL:
+		var index: int = TRIOS[base][member]
+		room._start_life(f, index, Bases.feet(base, index), Bases.yaw(base, index))
+	else:
+		# Opposite docking lanes give attackers a short approach to A.
+		var half: int = room.layout.team_spawn_count() >> 1
+		var index := half - 2 + member if base == 0 else half + 1 - member
+		room._start_life(f, index, room.layout.feet(index), room.layout.yaw(index))
 	if f.slot == _buy_replacement:
 		_buy_replacement = -1
 		f.body.credits = Budget.OPENING
@@ -149,11 +158,12 @@ func _phase(next: int) -> void:
 	status.progress = 0
 	status.total = PLANT if next == Phase.PLANT else (DISARM if next == Phase.DEFUSE else 0)
 	status.star = -1
-	var names := ["Закупка", "Раунд %d" % budget.number, "Установка", "Заряд A", "Снятие", "Итог %d" % budget.number]
+	var mark := "B" if site == 1 else "A"
+	var names := ["Закупка", "Раунд %d" % budget.number, "Установка", "Заряд " + mark, "Снятие", "Итог %d" % budget.number]
 	status.title = names[next]
-	status.detail = "%s атакуют A" % TEAMS[attack]
+	status.detail = "%s атакуют %s" % [TEAMS[attack], "A или B" if dual else "A"]
 	if next in [Phase.ARMED, Phase.DEFUSE]:
-		status.detail = "%s · обезвредьте заряд" % TEAMS[1 - attack]
+		status.detail = "%s · обезвредьте заряд на %s" % [TEAMS[1 - attack], mark]
 	_dirty = true
 	_next_order = 0
 
@@ -259,6 +269,19 @@ func _ready(f) -> bool:
 		return tactics.charge_actor(f.team) == f.slot and room.bot_at_goal(f.slot) and not room.bot_has_contact(f.slot)
 	return interacting(f)
 
+func _reachable(f, placing: bool) -> int:
+	# Lock the hold to a single site. An interrupted attempt must start
+	# from zero even when a new input arrives at the other objective.
+	var radius := SITE_REACH if placing else DEFUSE_REACH
+	if site >= 0:
+		return site if _near(f, sites[site], radius) else -1
+	if placing:
+		if _near(f, sites[0], radius):
+			return 0
+		if dual and _near(f, sites[1], radius):
+			return 1
+	return -1
+
 func command(f, cmd) -> void:
 	if not vulnerable(f):
 		return
@@ -266,7 +289,7 @@ func command(f, cmd) -> void:
 	var removing: bool = f.team != attack and (status.stage == Phase.ARMED or f.slot == status.star)
 	if not (placing or removing) or not _ready(f):
 		return
-	if not _near(f, sites[0], SITE_REACH if placing else DEFUSE_REACH):
+	if _reachable(f, placing) < 0:
 		return
 	# Movement is allowed. Leaving the radius cancels the hold immediately.
 	cmd.shoot = false
@@ -275,15 +298,15 @@ func command(f, cmd) -> void:
 	cmd.switch_to = 0
 
 func _hold(f, placing: bool) -> void:
-	var in_reach: bool = _ready(f) and f.body.is_on_floor() and _near(f, sites[0], SITE_REACH if placing else DEFUSE_REACH)
-	if not in_reach:
+	var at := _reachable(f, placing) if _ready(f) and f.body.is_on_floor() else -1
+	if at < 0:
 		if status.total:
 			_cancel(f)
 		return
 	if not status.total:
 		_phase(Phase.PLANT if placing else Phase.DEFUSE)
 		if placing:
-			site = 0
+			site = at
 		else:
 			status.star = f.slot
 	status.progress += 1
@@ -342,8 +365,26 @@ func before() -> void:
 		return
 	_next_order = room.tick + HZ / 2
 	var armed: bool = status.stage >= Phase.ARMED
-	tactics.charge(attack, true, sites[0], status.carrier, dropped, armed, attack == 1)
-	tactics.charge(1 - attack, false, sites[0], -1, Vector3.INF, armed, attack == 1)
+	var aim := _destination()
+	tactics.charge(attack, true, aim, status.carrier, dropped, armed, attack == 1)
+	# Give the defence both public sites, never the carrier's identity,
+	# chosen route, dropped charge or the current plant attempt.
+	var known := aim if armed or not dual else Vector3.INF
+	tactics.charge(1 - attack, false, known, -1, Vector3.INF, armed, attack == 1)
+
+func _destination() -> Vector3:
+	if site >= 0:
+		return sites[site]
+	if not dual:
+		return sites[0]
+	# Split openings across the two sites. A human leader can redirect
+	# the escort by approaching the other site.
+	var runner = by_slot(status.carrier)
+	if runner and not runner.bot:
+		for at in sites:
+			if runner.body.position.distance_squared_to(at) <= 16.0 * 16.0:
+				return at
+	return sites[(budget.number - 1) % 2]
 
 func _battle() -> void:
 	var alive := 0

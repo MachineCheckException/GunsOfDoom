@@ -176,6 +176,7 @@ run_check --headless --fixed-fps 70 --script res://tests/team_flag_battle.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_charge.gd
 run_check --headless --fixed-fps 70 --script res://tests/charge_budget.gd
 run_check --headless --fixed-fps 70 --script res://tests/charge_match.gd
+run_check --headless --fixed-fps 70 --script res://tests/charge_sites.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_payload.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_weapons.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_cover.gd
