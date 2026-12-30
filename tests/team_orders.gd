@@ -49,7 +49,9 @@ func _priority() -> void:
 	_place(third, Vector3(-5, 0, 0))
 	_place(rival, Vector3(9, 0, 0))
 	var point := Vector3.RIGHT
-	var watch := Vector3.FORWARD * 5.0
+	# The factory now has a marked board across this sight line with a support at z=-3.29.
+	# Keep the visible target in front of it and test the blind side too.
+	var watch := Vector3.FORWARD * 2.8
 	_check(not room.bot_order(-1, point) and not room.bot_order(60, point), "invalid slot")
 	_check(not room.bot_order(rival.slot, point), "issued orders to a person")
 	_check(not room.bot_order(0, Vector3.INF) and not room.bot_order(0, point, 0, NAN), "invalid point or TTL")
@@ -69,8 +71,12 @@ func _priority() -> void:
 		_tick(second)
 	_check(room._brains[1].task.time <= 0.0 and room._brains[1].task.priority == -1, "marker did not expire")
 	_check(absf(bot.body.yaw + PI * 0.5) < 0.07 and room.bot_at_goal(0), "did not watch flank")
-	rival.body.position = watch
+	rival.body.position = Vector3.FORWARD * 5.0
 	covered = false
+	for i in 20:
+		_tick(bot)
+	_check(not room.bot_has_contact(0), "saw through the bullet-permeable board")
+	rival.body.position = watch
 	for i in 20:
 		_tick(bot)
 	_check(room.bot_has_contact(0), "did not see threat at switch")
