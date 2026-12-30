@@ -16,10 +16,12 @@ const MIN_TICKS := 42
 class Frame:
 	var tick := 0
 	var pose := PackedVector4Array()
+	var stance := PackedVector3Array() # pitch, crouch, weapon
 	var life := PackedInt64Array()
 
 	func _init() -> void:
 		pose.resize(Wire.TEAM_SLOTS)
+		stance.resize(Wire.TEAM_SLOTS)
 		life.resize(Wire.TEAM_SLOTS)
 
 # Avoid a script instance per shot. A normal volley needs only one endpoint.
@@ -101,6 +103,7 @@ func sample(states: Array) -> void:
 			continue
 		var point: Vector3 = state.position
 		frame.pose[state.slot] = Vector4(point.x, point.y, point.z, state.yaw)
+		frame.stance[state.slot] = Vector3(state.get("pitch", 0.0), int(state.get("crouched", false)), state.get("weapon", 1))
 		frame.life[state.slot] = state.life
 	_frames.append(frame)
 
@@ -138,6 +141,55 @@ func _track(end: int, killer: int, victim: int) -> Array[Frame]:
 		last = frame.tick
 	frames.reverse()
 	return frames
+
+# Quick play has no lobby or end-of-round packet. Store only samples
+# already received on this device. A gap or a missing shot means no view.
+func sample_quick(states: Array) -> void:
+	if _phase != Rules.LIVE:
+		reset()
+		_phase = Rules.LIVE
+	sample(states)
+
+func last_duel(event: Dictionary, local: int, life: int) -> Dictionary:
+	if _phase != Rules.LIVE or event.victim != local or event.attacker < 0 or event.attacker == local:
+		return {}
+	var frames := _track(event.tick, event.attacker, local)
+	if frames.is_empty() or frames.back().life[local] != life or event.tick - frames.front().tick < MIN_TICKS:
+		return {}
+	var shots: Shots = _volleys.get(event.attacker)
+	if not shots:
+		return {}
+	var origin := Vector3.INF
+	var triggers := PackedInt64Array()
+	var start: int = maxi(frames.front().tick, event.tick - 92)
+	for offset in shots.count:
+		var j := posmod(shots.cursor - offset, MAX_SHOTS)
+		var at := shots.ticks[j]
+		if at < start:
+			break
+		if at > event.tick + GAP:
+			continue
+		if not origin.is_finite() and shots.weapons[j] == event.weapon and absi(at - event.tick) <= GAP:
+			origin = shots.origins[j]
+			at = event.tick
+		triggers.append(mini(event.tick, at))
+	if not origin.is_finite():
+		return {}
+	# Copy both tracks now, before the ring buffer starts reusing samples.
+	var track: Array[Dictionary] = []
+	for frame in frames:
+		if frame.tick + STEP < start:
+			continue
+		var left := frame.pose[event.attacker]
+		var right := frame.pose[local]
+		var eyes := frame.stance[event.attacker]
+		var body := frame.stance[local]
+		track.append({"at": frame.tick, "eyes": Vector3(left.x, left.y, left.z) + Vector3.UP * (Wire.Runner.LOW_EYE if eyes.y else Wire.Runner.EYE),
+			"yaw": left.w, "pitch": eyes.x, "position": Vector3(right.x, right.y, right.z), "heading": right.w,
+			"tilt": body.x, "low": body.y, "gun": int(body.z)})
+	if track.size() < 2 or track.back().eyes.distance_to(origin) > 2.4:
+		return {}
+	return {"life": life, "start": start, "end": event.tick, "origin": origin, "frames": track, "shots": triggers}
 
 func _jumped(a: Frame, b: Frame, slot: int) -> bool:
 	var gap := a.pose[slot] - b.pose[slot]

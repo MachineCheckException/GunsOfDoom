@@ -41,7 +41,7 @@ func bind(run) -> void:
 	run.party.board.moments.evening = _evening
 	run.party.board.moments.replay = _replay
 	run.arena.room_updated.connect(record_replay)
-	run.arena.snapshot.connect(_replay.sample)
+	run.arena.snapshot.connect(_sample)
 	run.arena.volley.connect(_shot.unbind(1))
 	run.arena.room_updated.connect(_evening.update)
 	run.arena.elimination.connect(_frag)
@@ -59,7 +59,16 @@ func record_replay(state: Dictionary, enabled := -1) -> void:
 	else:
 		_replay.reset()
 
+func _sample(states: Array) -> void:
+	if not _run.options.values.replay:
+		return
+	if _run.friends:
+		_replay.sample(states)
+	elif _run.online:
+		_replay.sample_quick(states)
+
 func reset() -> void:
+	_run.last_duel.stop()
 	if not _run.friends or _run.arena.room_state.get("phase") != Rules.RESULTS:
 		_replay.reset()
 	if not _run.friends:
@@ -99,7 +108,7 @@ func _player(slot: int) -> Dictionary:
 	return {"id": 0 if bot else slot + 1, "name": nick, "team": team}
 
 func _shot(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) -> void:
-	if _run.friends:
+	if _run.options.values.replay:
 		_replay.shot(_run.arena._server_tick, slot, origin, ends, weapon)
 
 func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> void:
@@ -119,6 +128,8 @@ func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> voi
 	if _run.friends:
 		_evening.record(event)
 		_replay.record(event, _run.layout, _run.local_slot)
+	elif victim == _run.local_slot and not _run.review.friendly and _run.options.values.replay:
+		_run.last_duel.prepare(_replay.last_duel(event, victim, _run.life))
 	event.expires = _run.ticks + ROW_TICKS
 	if attacker == _run.local_slot and _run.options.values.awards:
 		var awards := History.awards(event)

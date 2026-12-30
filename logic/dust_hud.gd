@@ -690,6 +690,16 @@ func _damage_direction() -> void:
 	draw_colored_polygon(PackedVector2Array([tip, edge - half, edge + half]), hue)
 
 func _eliminated() -> void:
+	if session.last_duel.active:
+		var mid := size.x * 0.5
+		var ink := ORANGE if session.last_duel.shot else CHALK
+		draw_circle(size * 0.5, 1.8 if session.last_duel.shot else 1.0, ink)
+		var y := size.y - 30.0
+		draw_rect(Rect2(mid - 143, y - 16, 286, 34), Color(COAL, 0.90))
+		caption(mid, y - 7, "Повтор  ·  Вид соперника  ·  " + session.review.name, 12, CHALK, MID, true)
+		var skip := "Коснись экрана" if session.mobile else "Пробел"
+		caption(mid, y + 8, skip + " — пропустить", 11, ORANGE, MID)
+		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("140e0f6f"))
 	var x := roundf(size.x * 0.5)
 	var y := roundf(size.y * 0.5)

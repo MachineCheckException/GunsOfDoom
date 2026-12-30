@@ -339,6 +339,28 @@ func _identify(local_team: int, bot: bool) -> void:
 		_marker.texture = _badge_texture(team, bot)
 	_marker.show()
 
+# A replay rig has no remote peer, physics body or live interpolation.
+# Never reuse the eliminated actor, which still belongs to the match.
+func begin_recording(who: int, side: int, gun: int) -> void:
+	set_process(false)
+	var rebuild := not _unit or team != side or slot != who
+	slot = who
+	team = side
+	alive = true
+	_retired = false
+	soft_flash = true
+	_fall = 0.0
+	_motion = 0.0
+	_phase = 0.0
+	_shot = 0.0
+	if rebuild:
+		weapon = gun
+		_equip(1 - team if team >= 0 else slot % 2, null)
+	elif weapon != gun:
+		_show_weapon(gun)
+	_unit.show()
+	show()
+
 func clear() -> void:
 	_remote.clear()
 	life = -1

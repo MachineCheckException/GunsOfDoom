@@ -46,6 +46,7 @@ var _equip_on_sync := 0
 var ground_view := preload("res://logic/ground_view.gd").new()
 var assist := preload("res://logic/trigger_assist.gd").new()
 var callouts := preload("res://logic/team_signals.gd").new()
+var last_duel := preload("res://logic/last_duel.gd").new()
 var highlights := preload("res://logic/highlights.gd").new()
 var spectator := preload("res://logic/spectator.gd").new()
 var action := preload("res://logic/context_action.gd").new()
@@ -151,6 +152,7 @@ func _ready() -> void:
 	$Interface.add_child(action)
 	spectator.name = "Spectator"
 	$Interface.add_child(spectator)
+	add_child(last_duel)
 	$Interface.add_child(highlights)
 	highlights.bind(self)
 	$Interface.add_child(callouts)
@@ -306,6 +308,7 @@ func change_mode(next: Mode) -> void:
 	super.change_mode(next)
 	range_session.set_playing(next == Mode.PLAY)
 	if next != Mode.PLAY:
+		last_duel.stop()
 		if friends:
 			arena.hold(false)
 		action.dismiss(true)
@@ -475,6 +478,8 @@ func _nearby() -> void:
 	action.dismiss()
 
 func _input(event: InputEvent) -> void:
+	if last_duel.handle(event):
+		return
 	if mode == Mode.PLAY and equipment.slot.handle(event):
 		return
 	if range_session.handle(event):
@@ -1261,6 +1266,7 @@ func _snapshot(states: Array) -> void:
 	respawn = current.respawn
 	var refresh: bool = life != current.life or (runner.hp > 0 and current.hp <= 0)
 	if life != current.life:
+		last_duel.stop()
 		runner.single_primary = friends and PartyRules.single_primary(arena.room_state.get("rules", {}))
 		runner.previous = 0
 		_clear_feedback()
