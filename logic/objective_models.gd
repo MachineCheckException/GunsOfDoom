@@ -6,6 +6,10 @@ const Layout = preload("res://logic/arena_layout.gd")
 const FLAGS := [preload("res://art/objectives/flag_red.glb"), preload("res://art/objectives/flag_gold.glb")]
 const CLOTH = preload("res://shaders/pennant.gdshader")
 const CARGO = preload("res://art/objectives/cargo.glb")
+const CAPSULE = preload("res://art/objectives/capsule.glb")
+const DROPPED := Color("71ffdd")
+const ACTIVE := Color("ffac3a")
+const REMOVING := Color("77dfff")
 const DRIVE := 1.8 / 70.0
 const WHEEL := 0.22
 var _mode := -1
@@ -24,8 +28,11 @@ var _destination := Vector3.INF
 var _corner := Vector3.INF
 var _stage := 0
 var _arena := -1
+var _capsule: Node3D
+var _lamps: StandardMaterial3D
 
 func _init() -> void:
+	_ray.hit_from_inside = true
 	_paint.vertex_color_use_as_albedo = true
 	_paint.roughness = 0.78
 	_cloth.shader = CLOTH
@@ -43,6 +50,8 @@ func clear() -> void:
 	_track.clear()
 	_stage = 0
 	_arena = -1
+	_capsule = null
+	_lamps = null
 	_mode = -1
 
 func _instance(scene: PackedScene) -> Node3D:
@@ -67,6 +76,13 @@ func _prepare(scenario: int) -> void:
 		var material := _paint.duplicate() as StandardMaterial3D
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		lights.material_override = material
+		return
+	if scenario != Rules.FLAGS:
+		_capsule = _instance(CAPSULE)
+		_lamps = StandardMaterial3D.new()
+		_lamps.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var pilot := _capsule.find_child("PilotLights", true, false) as MeshInstance3D
+		pilot.material_override = _lamps
 		return
 	for i in 2:
 		var flag := _instance(FLAGS[i])
@@ -155,6 +171,32 @@ func _drive(run, eye: Vector3, at: Vector3, stage: int, arena: int) -> void:
 			axle.rotate_x(spin)
 	_cargo.visible = _sighted(run, eye, next + Vector3.UP * 0.65)
 
+func _placed(state: Dictionary, team: int, stage: int) -> bool:
+	# A missing third mark is normal for defenders until activation.
+	# Also reject a stale mark during a pickup or a change of sides.
+	if state.objective.get("carrier", -1) != -1:
+		return false
+	if stage == 3 or stage == 4:
+		return true
+	return stage in [0, 1] and state.has_all(["red", "yellow"]) and team == Rules.attack(state)
+
+func _present_capsule(run, eye: Vector3, at: Vector3, stage: int) -> void:
+	_capsule.global_position = at
+	_capsule.visible = _sighted(run, eye, at + Vector3.UP * 0.26)
+	if not _capsule.visible:
+		return
+	# A steady light for pickup, one warm pulse per second when armed
+	# and two cooler pulses while someone holds the interaction.
+	var tint := DROPPED
+	if stage >= 3:
+		var wave := TAU * float(run.ticks % 70) / 70.0
+		if stage == 3:
+			tint = ACTIVE.lerp(Color("da3a1c"), 0.50 - 0.50 * cos(wave))
+		else:
+			tint = REMOVING.lerp(Color("d4f7ff"), 0.50 - 0.50 * cos(2.0 * wave))
+	if _lamps.albedo_color != tint:
+		_lamps.albedo_color = tint
+
 func sync(run) -> void:
 	if not run.online or not run.friends:
 		if _mode != -1:
@@ -163,7 +205,8 @@ func sync(run) -> void:
 	var state: Dictionary = run.arena.room_state
 	var rules: Dictionary = state.get("rules", {})
 	var scenario := Rules.scenario(rules)
-	if state.get("phase") != Rules.LIVE or scenario not in [Rules.FLAGS, Rules.PAYLOAD]:
+	var charge := Rules.charge(rules)
+	if state.get("phase") != Rules.LIVE or (not charge and scenario not in [Rules.FLAGS, Rules.PAYLOAD]):
 		if _mode != -1:
 			clear()
 		return
@@ -171,7 +214,8 @@ func sync(run) -> void:
 	var marks: Array = objective.get("marks", [])
 	var stage: int = objective.get("stage", 0)
 	if (scenario == Rules.FLAGS and marks.size() != 4) \
-			or (scenario == Rules.PAYLOAD and (marks.is_empty() or stage not in [1, 2])):
+			or (scenario == Rules.PAYLOAD and (marks.is_empty() or stage not in [1, 2])) \
+			or (charge and (marks.size() != 3 or not _placed(state, run.local_team, stage))):
 		hide()
 		return
 	for p: Vector3 in marks:
@@ -187,6 +231,8 @@ func sync(run) -> void:
 	_ray.collision_mask = Layout.mask(arena)
 	if scenario == Rules.FLAGS:
 		_present_flags(run, camera.global_position, marks, stage)
+	elif charge:
+		_present_capsule(run, camera.global_position, marks[2], stage)
 	else:
 		_drive(run, camera.global_position, marks[0], stage, arena)
 	show()

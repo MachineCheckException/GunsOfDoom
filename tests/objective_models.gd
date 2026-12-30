@@ -52,7 +52,8 @@ func _setup() -> void:
 	camera.look_at(Vector3(0, 1.1, 0))
 	spectator.position = Vector3(-5, 1.67, 0)
 	spectator.look_at(Vector3(0, 1.1, 0))
-	run = {"online": true, "friends": true, "arena": {"room_state": {}}, "runner": {"camera": camera},
+	run = {"online": true, "friends": true, "local_team": 0, "ticks": 0,
+			"arena": {"room_state": {}}, "runner": {"camera": camera},
 			"spectator": {"camera": spectator, "active": false}, "equipment": smoke}
 	var wall := CollisionShape3D.new()
 	wall.shape = BoxShape3D.new()
@@ -85,9 +86,9 @@ func _setup() -> void:
 	floor_mesh.material_override = paint
 	root.add_child(floor_mesh)
 
-func _show(scenario: int, stage: int, marks: Array) -> void:
-	var state := {"phase": Rules.LIVE, "rules": Rules.preset(scenario),
-			"objective": {"stage": stage, "marks": marks}}
+func _show(scenario: int, stage: int, marks: Array, carrier := -1, swapped := false) -> void:
+	var state := {"phase": Rules.LIVE, "rules": Rules.preset(scenario), "red": 2 if swapped else 0,
+			"yellow": 1 if swapped else 0, "objective": {"stage": stage, "marks": marks, "carrier": carrier}}
 	state.merge(Packet.unpack(Packet.pack(state)), true)
 	run.arena.room_state = state
 	models.sync(run)
@@ -258,12 +259,128 @@ func _cargo_test() -> void:
 	await process_frame
 	_check(not models.get_child_count(), "cleanup on disconnect")
 
+func _capsule_test() -> void:
+	_assets(Models.CAPSULE, 2, 0.439, 1800)
+	camera.fov = 32.0
+	for scenario in [Rules.CHARGE_ONE, Rules.CHARGE, Rules.CHARGE_FIVE]:
+		var arena := Rules.arena(Rules.preset(scenario))
+		var goals := Layout.objectives(arena)
+		var a: Vector3 = goals.a
+		var b: Vector3 = a if scenario == Rules.CHARGE_ONE else goals.b
+		var dropped := Vector3.ZERO
+		var marks := [a, b, dropped]
+		screen.collision_layer = Layout.mask(arena)
+		camera.position = Vector3(0.82, 0.75, 0.58)
+		camera.look_at(Vector3.UP * 0.21)
+		run.local_team = 0
+		_show(scenario, 1, marks)
+		var capsule := models._capsule
+		_check(capsule.is_visible_in_tree() and capsule.global_position == dropped and
+				models._lamps.albedo_color == Models.DROPPED, "dropped pickup")
+		if scenario == Rules.CHARGE_ONE:
+			await _shoot("pickup")
+		for half in 2:
+			for team in [-1, 0, 1]:
+				run.local_team = team
+				var swapped := half == 1
+				_show(scenario, 1, [a, b], -1, swapped)
+				_check(not capsule.is_visible_in_tree(), "no public third mark")
+				_show(scenario, 1, marks, -1, swapped)
+				_check(capsule.is_visible_in_tree() == (half == team), "revealed drop to wrong team")
+				_show(scenario, 1, marks, 2, swapped)
+				_check(not capsule.is_visible_in_tree(), "revealed carrier")
+				_show(scenario, 2, marks, -1, swapped)
+				_check(not capsule.is_visible_in_tree(), "revealed site before activation")
+		for site: Vector3 in [a, b]:
+			marks = [a, b, site]
+			camera.position = site + Vector3(0.65, 0.53, 0.84)
+			camera.look_at(site + Vector3.UP * 0.21)
+			run.ticks = 0
+			run.local_team = 1
+			_show(scenario, 3, marks)
+			_check(capsule.is_visible_in_tree() and capsule.global_position == site and
+					models._lamps.albedo_color == Models.ACTIVE, "defence sees active site")
+			if scenario == Rules.CHARGE and site == a:
+				await _shoot("armed")
+			run.ticks = 35
+			models.sync(run)
+			_check(models._lamps.albedo_color != Models.ACTIVE, "armed pulse")
+			run.ticks = 70
+			_show(scenario, 4, marks)
+			_check(capsule.visible and models._lamps.albedo_color == Models.REMOVING, "defuse lamp")
+			if scenario == Rules.CHARGE_FIVE and site == b:
+				camera.position = site + Vector3(0, 1.18, 0.48)
+				camera.look_at(site + Vector3.UP * 0.21)
+				models.sync(run)
+				await _shoot("defuse")
+			camera.position = site + Vector3(3, 1.65, 0)
+			camera.look_at(site + Vector3.UP * 0.21)
+			screen.position = camera.position.lerp(site, 0.5)
+			await physics_frame
+			await physics_frame
+			models.sync(run)
+			_check(not capsule.visible, "wall revealed capsule")
+			screen.position = camera.position
+			await physics_frame
+			await physics_frame
+			models.sync(run)
+			_check(not capsule.visible, "embedded camera revealed capsule")
+			screen.position = Vector3(2, 1.7, 9.0)
+			await physics_frame
+			await physics_frame
+			smoke.center = site + Vector3.UP * 0.25
+			models.sync(run)
+			_check(not capsule.visible, "smoke revealed capsule")
+			smoke.center = Vector3.INF
+			models.sync(run)
+			_check(capsule.is_visible_in_tree() and models._capsule == capsule, "lost active capsule")
+		_show(scenario, 5, marks)
+		_check(not capsule.is_visible_in_tree(), "round result left active capsule")
+		_show(scenario, 3, [a, b])
+		_check(not capsule.is_visible_in_tree(), "partial active mark")
+	run.friends = false
+	models.sync(run)
+	await process_frame
+	_check(not models.get_child_count(), "cleanup on leaving friends")
+
+func _arena_test() -> void:
+	# Check the actual collision layers too. The full map uses the original
+	# triangle mesh, while Terminal and Factory have their own physics scenes.
+	run.friends = true
+	screen.collision_layer = 0
+	var layout := Layout.new()
+	root.add_child(layout)
+	var full := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = preload("res://art/dust_ii/collision.res")
+	full.add_child(shape)
+	root.add_child(full)
+	for scenario in [Rules.CHARGE_ONE, Rules.CHARGE, Rules.CHARGE_FIVE]:
+		var arena := Rules.arena(Rules.preset(scenario))
+		layout.configure(arena, false)
+		await physics_frame
+		await physics_frame
+		var goals := Layout.objectives(arena)
+		var sites := [goals.a] if scenario == Rules.CHARGE_ONE else [goals.a, goals.b]
+		for p: Vector3 in sites:
+			for i in 8:
+				var step := Vector2.from_angle(i * TAU / 8.0) * 0.8
+				camera.position = p + Vector3(step.x, 1.59, step.y)
+				_show(scenario, 3, [sites.front(), sites.back(), p])
+				_check(models._capsule.is_visible_in_tree() and models._capsule.global_position == p,
+						"hidden from a nearby player at site %s on map %d" % [p, arena])
+	full.queue_free()
+	layout.queue_free()
+	await process_frame
+
 func _run() -> void:
 	_setup()
 	await physics_frame
 	await physics_frame
 	await _flag_test()
 	await _cargo_test()
+	await _capsule_test()
+	await _arena_test()
 	models.clear()
 	models.clear()
 	if not failures:

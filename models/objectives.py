@@ -1,7 +1,7 @@
 """Rebuild the original objective props in Blender 5, in millimetres, Z up.
 
 blender --background --factory-startup --python-exit-code 1 --threads 4 \
-        --python models/objectives.py -- flags cargo
+        --python models/objectives.py -- flags cargo capsule
 """
 from math import cos, sin, tau
 from pathlib import Path
@@ -185,7 +185,52 @@ def cargo():
                     ("RearAxle", trolley_axle(), (0, -457, 220))]
 
 
-BUILDERS = {"flags": flags, "cargo": cargo}
+def capsule():
+    m, lamps = Part(), Part()
+    # A portable relay with a luminous core. Broad collars protect the
+    # recessed windows and carry the same chevrons as the larger props.
+    column(m, 0, 27, 171, 191, RUBBER)
+    column(m, 27, 51, 191, 191, STEEL)
+    column(m, 51, 67, 189, 175, GUN)
+    column(m, 65, 102, 173, 173, "ebede2")
+    column(m, 102, 131, 175, 149, DARK)
+    column(m, 131, 314, 142, 142, INK)
+    column(m, 139, 151, 146, 146, BRASS)
+    column(m, 290, 302, 146, 146, BRASS)
+    column(m, 314, 336, 145, 172, STEEL)
+    column(m, 336, 373, 172, 172, "ebede2")
+    column(m, 373, 396, 185, 185, DARK)
+    column(m, 396, 420, 185, 159, GUN, cap=STEEL)
+    column(m, 420, 428, 142, 136, INK)
+    column(lamps, 428, 432, 122, 122, "ffffff")
+    column(m, 431, 437, 93, 88, INK, cap=DARK)
+    # Keep both arrows unbroken when viewed from above.
+    chevron = [(-50, 9), (0, -25), (50, 9), (41, 23), (0, -4), (-41, 23)]
+    for offset in (-28, 28):
+        m.loft([[Vector((x, y + offset, z)) for x, y in chevron] for z in (436, 439)], IVORY)
+    for i in range(6):
+        a = i * tau / 6
+        x, y = cos(a), sin(a)
+        tilt = (0, 0, i * 60)
+        m.box((153*x, 153*y, 222), (44, 58, 251), DARK, 12, tilt)
+        m.box((175*x, 175*y, 222), (13, 39, 177), GOLD, 0, tilt)
+        m.box((181*x, 181*y, 258), (4, 41, 12), STEEL, 0, tilt)
+        m.box((167*x, 167*y, 358), (8, 41, 15), INK, 0, tilt)
+        m.rod((137*x, 137*y, 415), (137*x, 137*y, 423), 12, SILVER, 6)
+        # Enclosed lamps are a separate mesh so a single material can
+        # signal dropped, active and interrupted states from every angle.
+        a += tau / 12
+        x, y = cos(a), sin(a)
+        tilt = (0, 0, i * 60 + 30)
+        m.box((138*x, 138*y, 221), (11, 76, 134), STEEL, 0, tilt)
+        lamps.box((145*x, 145*y, 234), (6, 55, 85), "ffffff", 0, tilt)
+        lamps.box((145*x, 145*y, 173), (6, 55, 18), "ffffff", 0, tilt)
+        m.box((183*x, 183*y, 39), (10, 99, 22), INK, 0, tilt)
+        lamps.box((188*x, 188*y, 39), (5, 76, 13), "ffffff", 0, tilt)
+    yield "capsule", [("Capsule", m), ("PilotLights", lamps)]
+
+
+BUILDERS = {"flags": flags, "cargo": cargo, "capsule": capsule}
 
 
 def export(name, parts):
