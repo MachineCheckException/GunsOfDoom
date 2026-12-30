@@ -394,6 +394,7 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python models/rivet.py
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python models/weapon_icons.py
 python3 models/weapon_audio.py
+python3 models/extra_weapon_audio.py
 ```
 
 Для отдельного рендера бойцов из исходных скриптов выполни `"$BLENDER" --background --factory-startup --python-exit-code 1 --python models/studio.py`. Готовый кадр появится в `build/lineup.png`.

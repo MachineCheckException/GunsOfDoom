@@ -11,6 +11,37 @@ const GUNS := [
 	preload("res://art/effects/rivet.wav"),
 ]
 const GUN_DB := [-2.0, -4.0, -5.0, -3.0, -4.5, -5.0]
+# Level in dB, first-person clip and optional world mix. World mixes leave
+# the shooter's mechanical action in the background. All sources are mono.
+const REPORTS := {
+	7: [-7.0, preload("res://art/effects/arsenal/blade.wav"),
+		preload("res://art/effects/arsenal/blade_world.wav")],
+	8: [-3.5, preload("res://art/effects/arsenal/judge.wav"),
+		preload("res://art/effects/arsenal/judge_world.wav")],
+	9: [-2.5, preload("res://art/effects/arsenal/trident.wav"),
+		preload("res://art/effects/arsenal/trident_world.wav")],
+	10: [-6.0, preload("res://art/effects/arsenal/double.wav"),
+		preload("res://art/effects/arsenal/double_world.wav")],
+	11: [-3.0, preload("res://art/effects/arsenal/fang.wav"),
+		preload("res://art/effects/arsenal/fang_world.wav")],
+	12: [-8.0, preload("res://art/effects/arsenal/whisper.wav"),
+		preload("res://art/effects/arsenal/whisper_world.wav")],
+	13: [-4.0, preload("res://art/effects/arsenal/twin.wav"),
+		preload("res://art/effects/arsenal/twin_world.wav")],
+	14: [-4.5, preload("res://art/effects/arsenal/bolt.wav"),
+		preload("res://art/effects/arsenal/bolt_world.wav")],
+	15: [-5.5, preload("res://art/effects/arsenal/hammer.wav"),
+		preload("res://art/effects/arsenal/hammer_world.wav")],
+}
+const FLIGHTS := {
+	14: [-6.0, preload("res://art/effects/arsenal/bolt_flight.wav")],
+	15: [-4.0, preload("res://art/effects/arsenal/hammer_flight.wav")],
+}
+const IMPACTS := {
+	7: [-5.0, preload("res://art/effects/arsenal/blade_impact.wav")],
+	14: [-4.5, preload("res://art/effects/arsenal/bolt_impact.wav")],
+	15: [-6.5, preload("res://art/effects/arsenal/hammer_impact.wav")],
+}
 const STEPS := [
 	preload("res://art/effects/step_01.wav"),
 	preload("res://art/effects/step_02.wav"),
@@ -163,12 +194,20 @@ func _reserve(shot: bool, volume: float) -> AudioStreamPlayer3D:
 	quietest.stop()
 	return quietest
 
-func _spatial_clip(clip: AudioStream, origin: Vector3, volume: float, pitch: float, shot: bool) -> void:
+func _spatial_clip(clip: AudioStream, origin: Vector3, volume: float, pitch: float,
+		shot: bool, radius := 0.0) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if not camera:
 		return
 	var eye := camera.global_position
 	var distance := eye.distance_to(origin)
+	if radius > 0.0:
+		# Fade before the AI hearing boundary. Out-of-range effects need
+		# neither an occlusion ray nor a slot in the team mix.
+		var gain := 1.0 - smoothstep(radius * 0.56, radius, distance)
+		if gain <= 0.0001:
+			return
+		volume += linear_to_db(gain)
 	if not shot and distance >= 44.0:
 		return
 	# Compute one gain curve. Godot normally applies both inverse distance and
@@ -228,15 +267,7 @@ func gun(weapon: int, from: Vector3 = Vector3.INF, gain_db := 0.0) -> void:
 	if muted or gun_level <= 0.0 or weapon < 1:
 		return
 	if weapon > GUNS.size():
-		match weapon:
-			7: _weapon_cue("switch", from, gain_db)
-			8, 13: gun(5, from, gain_db)
-			9: gun(1, from, gain_db)
-			10: gun(2, from, gain_db)
-			11: gun(4, from, gain_db)
-			12: _weapon_cue("latch", from, gain_db)
-			14: _weapon_cue("bolt", from, gain_db)
-			15: _weapon_cue("blast", from, gain_db)
+		_weapon_cue(weapon, &"shot", REPORTS, from, gain_db)
 		return
 	var volume: float = GUN_DB[weapon - 1] + linear_to_db(gun_level)
 	var clip: AudioStream = GUNS[weapon - 1]
@@ -246,19 +277,20 @@ func gun(weapon: int, from: Vector3 = Vector3.INF, gain_db := 0.0) -> void:
 	else:
 		_local_clip(clip, volume, pitch)
 
-func _weapon_cue(key: String, origin: Vector3, gain_db: float) -> void:
-	if muted or gun_level <= 0.0 or not clips.has(key):
+func _weapon_cue(weapon: int, event: StringName, bank: Dictionary,
+		origin: Vector3, gain_db: float) -> void:
+	if muted or gun_level <= 0.0 or not bank.has(weapon):
 		return
-	var level: float = VOICES[key][7] + gain_db + linear_to_db(gun_level)
+	var cue: Array = bank[weapon]
+	var level: float = cue[0] + gain_db + linear_to_db(gun_level)
+	var pitch := _sound_rng.randf_range(0.962, 1.035)
 	if origin.is_finite():
-		_spatial_clip(clips[key], origin, level, 1.0, true)
+		_spatial_clip(cue[-1], origin, level, pitch, true, Acoustics.radius(weapon, event))
 	else:
-		_local_clip(clips[key], level, 1.0)
+		_local_clip(cue[1], level, pitch)
 
 func flight(weapon: int, origin: Vector3, gain_db := 0.0) -> void:
-	if Acoustics.kind(weapon, &"flight") != &"":
-		_weapon_cue("switch", origin, gain_db)
+	_weapon_cue(weapon, &"flight", FLIGHTS, origin, gain_db)
 
 func impact(weapon: int, origin: Vector3 = Vector3.INF, gain_db := 0.0) -> void:
-	if Acoustics.kind(weapon, &"impact") != &"":
-		_weapon_cue("blast" if weapon == 15 else "hit", origin, gain_db)
+	_weapon_cue(weapon, &"impact", IMPACTS, origin, gain_db)
