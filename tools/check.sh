@@ -68,6 +68,7 @@ run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/forge_document.gd
 run_check --headless --fixed-fps 70 --script res://tests/forge_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/forge_yard.gd
+run_check --headless --fixed-fps 70 --script res://tests/forge_walk.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_mobility.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_drill.gd
