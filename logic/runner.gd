@@ -513,13 +513,13 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 	ballistics.tick(delta, velocity, is_on_floor(), crouched)
 
 func shot_directions() -> PackedVector3Array:
-	return ballistics.directions(yaw, pitch, weapon == 2)
+	return ballistics.directions(yaw, pitch, Ballistics.projectile_count(weapon) > 1)
 
 func kick_weapon() -> void:
 	if reload_ticks > 0 or ammo() <= 0:
 		return
 	_consume_round()
-	ballistics.kick(weapon == 2)
+	ballistics.kick(Ballistics.projectile_count(weapon) > 1)
 
 func eye() -> Vector3:
 	return position + Vector3.UP * (_eye_height + _rise_offset)

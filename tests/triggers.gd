@@ -140,10 +140,30 @@ func _trident() -> void:
 	check(shots == [at, at + 5, at + 10], "lost packets cannot swallow or multiply shots")
 	check(not Wire.valid_gear(body.gear(), 0, body.weapon, false, body.extra_gear() | Match.Runner.SALVO_BITS), "invalid salvo")
 
+func _double() -> void:
+	arm(Guns.DOUBLE)
+	var body := f.body
+	check(body.ammo() == 2 and Guns.price(body.weapon) == 175, "DOUBLE role")
+	var dirs := body.shot_directions()
+	check(dirs.size() == 8 and Guns.damage(body.weapon, 2.5) == 15, "eight pellets")
+	check(Wire.endpoints(Wire.shot(1, Vector3.ZERO, dirs, body.weapon)).size() == 8, "eight trajectories")
+	check(Guns.damage(body.weapon, 8) * 8 < Guns.damage(2, 8) * 9 and Guns.damage(body.weapon, 10.1) == 0, "SCATTER has more reach")
+	step(true)
+	for i in 20:
+		step(true)
+	check(shots.size() == 1 and body.ammo() == 1, "one barrel per trigger")
+	step(false)
+	step(true)
+	check(shots.size() == 2 and body.reload_ticks == 147 and body.ammo() == 0, "second barrel")
+	for i in 147:
+		step(false)
+	check(not body.reload_ticks and body.ammo() == 2, "2.1 s reload")
+
 func _run() -> void:
 	f = room._create_fighter(1)
 	_judge()
 	_trident()
+	_double()
 	if not failed:
 		print("PASS: weapon trigger state, release, loss, cooldown, damage bands and slot ownership")
 	quit(int(failed))

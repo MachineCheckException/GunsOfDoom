@@ -43,14 +43,14 @@ func _series(weapon: int, metres: float, ticks: int, aimed := false,
 		for i in wait:
 			gun.tick(DT, Vector3.FORWARD * speed, not air, false)
 		var amount := 0
-		for ray in gun.directions(0.0, pitch, weapon == 2):
+		for ray in gun.directions(0.0, pitch, Guns.projectile_count(weapon) > 1):
 			var contact := Hit.intersect(origin, ray, box)
 			if contact.x >= 0:
 				amount += Guns.damage(weapon, contact.x, int(contact.y))
 		if amount > 0:
 			result.hits += 1
 		result.damage += amount
-		gun.kick(weapon == 2)
+		gun.kick(Guns.projectile_count(weapon) > 1)
 	print("%s %dm %dt aim=%s v=%.2f air=%s hits=%d/%d damage=%d" % [
 		Guns.weapon_name(weapon), metres, ticks, aimed, speed, air, result.hits, count, result.damage])
 	return result
