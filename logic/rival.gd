@@ -451,7 +451,9 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	var crouch := _duck * (1.0 - collapse)
 	var lean := -0.45 * crouch - 0.14 * _motion
 	var recoil := 0.105 * _shot * smoothstep(0.012, 0.061, _since_fire) * Ballistics.recoil_strength(weapon)
-	var reload := 1.0 - _reload_ticks / Ballistics.reload_duration(weapon) if _reload_ticks > 0 else 0.0
+	var reload := 0.0
+	if _reload_ticks > 0 and weapon != Motion.BLADE:
+		reload = 1.0 - _reload_ticks / Ballistics.reload_duration(weapon)
 	var lift_weapon := Equipment.reload_lift(reload)
 	var height := 0.889 + breath - 0.596*crouch - _motion*(0.012+0.062*lift)
 	var hips := Vector3(0.018*_motion*cycle, lerpf(height, 0.172, collapse), 0.092*crouch)
@@ -472,6 +474,18 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 		_arm.rotation.z -= _action_pose.side * 0.049 * _shot
 	elif weapon == Motion.HAMMER:
 		_arm.position.z += 0.040 * _shot
+	if lift_weapon > 0.0:
+		match weapon:
+			Motion.JUDGE:
+				_arm.rotation.x += 0.66 * smoothstep(0.18, 0.28, reload) * (1.0 - smoothstep(0.30, 0.40, reload))
+			Motion.DOUBLE:
+				_arm.rotation.x += 0.40 * lift_weapon
+			Motion.TWIN:
+				_arm.rotation.z += (0.38 + sin(reload * TAU) * 0.38) * lift_weapon
+			Motion.FANG, Motion.BOLT:
+				_arm.rotation.z -= 0.19 * lift_weapon
+			Motion.HAMMER:
+				_arm.rotation.y += 0.28 * lift_weapon
 	for leg in _legs:
 		var q := cycle * leg.side
 		var stride := q * (0.296 - 0.139*crouch) * _motion
@@ -510,7 +524,19 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 
 func _action(t: float) -> void:
 	if weapon >= Extra.FIRST and t <= 0.0:
+		if _arm.mesh == _loader:
+			_arm.mesh = Distant.pistol_arms(_rifle_arms) if weapon == Motion.JUDGE else _rifle_arms
+		if _bolt and weapon == Motion.FANG:
+			_bolt.rotation.z = 0.0
+		if _magazine:
+			_magazine.show()
+			_magazine.transform = Transform3D.IDENTITY
 		_action_pose.shoot(_since_fire)
+		return
+	if weapon == Motion.TWIN or Motion.CONTACTS.has(weapon):
+		_action_pose.load_pose(t, true)
+		if weapon != Motion.TWIN:
+			_follow_load(t)
 		return
 	if weapon == 2:
 		_pump.position.z = Equipment.BOLT_TRAVEL[1] * Equipment.pull(t) if t > 0 \
@@ -540,6 +566,10 @@ func _action(t: float) -> void:
 	elif weapon == Ballistics.RIVET:
 		_bolt.position.z = maxf(_bolt.position.z, Equipment.rivet_travel(_since_fire))
 		_load_box(t)
+	elif weapon in [Motion.TRIDENT, Motion.FANG, Motion.WHISPER]:
+		if weapon == Motion.FANG:
+			_bolt.rotation.z = -0.26 * Equipment.pull(t)
+		_load_box(t)
 	_magazine.visible = t < 0.32 or t > 0.41
 	if t >= 0.18 and t < 0.35:
 		_magazine.transform = Equipment.departing_cell(weapon, t)
@@ -548,13 +578,20 @@ func _action(t: float) -> void:
 	else:
 		_magazine.transform = Transform3D.IDENTITY
 
+func _follow_load(t: float) -> void:
+	var keys: Array = Motion.CONTACTS[weapon]
+	var b := 0
+	while b < keys.size() and t > keys[b]:
+		b += 1
+	var start := 0.0 if b == 0 else float(keys[b - 1])
+	var stop := 1.0 if b == keys.size() else float(keys[b])
+	_blend_contacts(b - 1, b, smoothstep(start, stop, t))
+
 func _load_box(t: float) -> void:
 	if t <= 0.0 or t >= 0.978:
 		if _arm.mesh != _rifle_arms:
 			_arm.mesh = _rifle_arms
 		return
-	if _arm.mesh != _loader:
-		_arm.mesh = _loader
 	# Same contact timing as the first-person hand and the replicated box.
 	# A negative index is the neutral fore-end grip.
 	var a := -1
@@ -588,6 +625,12 @@ func _load_box(t: float) -> void:
 		a = Grip.SEATED
 		b = Grip.RELEASED
 		mix = smoothstep(0.18, 0.285, t)
+	_blend_contacts(a, b, mix)
+
+func _blend_contacts(a: int, b: int, mix: float) -> void:
+	_loader = Distant.loading_arms(_rifle_arms, weapon)
+	if _arm.mesh != _loader:
+		_arm.mesh = _loader
 	for i in _arm.get_blend_shape_count():
 		_arm.set_blend_shape_value(i, (1.0 - mix) if i == a else (mix if i == b else 0.0))
 

@@ -25,9 +25,10 @@ const SCOPE_IN := Ballistics.SCOPE_IN
 const MAG_GRIPS := [Vector3(0, -0.119, -0.143), Vector3(0, -0.085, -0.115),
 	Vector3(0, -0.127, -0.142), Vector3(0, -0.103, -0.147), Vector3(0, -0.168, 0.046),
 	Vector3(-0.049, -0.175, -0.151)] + Extra.MAG_GRIPS
-const HAND_STOP := Vector3(0, -0.062, -0.304)
-const PISTOL_GRIP := Vector3(0.009, -0.103, -0.014)
-const PISTOL_WRIST := Vector3(0.26, 0.018, 0.07)
+const HAND_STOP := Motion.HAND_STOP
+const ELBOW := Vector3(-0.365, -0.262, 0.108) # Left sleeve end in models/arsenal.py.
+const PISTOL_GRIP := Motion.PISTOL_GRIP
+const PISTOL_WRIST := Motion.PISTOL_WRIST
 const BOLT_GRIPS := [Vector3(-0.083, 0.010, 0.079), HAND_STOP,
 	Vector3(-0.097, 0.010, -0.102), Vector3(-0.122, -0.015, -0.050), Vector3(-0.034, 0.018, 0.034),
 	Vector3(-0.108, 0.009, -0.044)] + Extra.BOLT_GRIPS
@@ -220,6 +221,8 @@ func _select(id: int) -> void:
 	_bursts[0].position = MUZZLES[id - 1]
 
 func _reset_action() -> void:
+	if _shown >= Extra.FIRST:
+		_motion.seat()
 	if _magazine:
 		_magazine.show()
 		_magazine.transform = Transform3D.IDENTITY
@@ -227,6 +230,7 @@ func _reset_action() -> void:
 		_bolt.transform = Transform3D.IDENTITY
 	_support.transform = Transform3D.IDENTITY
 	_spare.hide()
+	_spare.transform = Transform3D.IDENTITY
 	for shell in _loading:
 		shell.hide()
 	_reloading = false
@@ -289,7 +293,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 		rotation += Vector3(-0.008, -0.034, -0.031)
 	var power: float = runner.muzzle
 	if extended:
-		_extra_pose(runner, seconds, power, kick)
+		_extra_pose(runner, seconds, power, kick, progress)
 	_last_power = power
 	var blend = runner.get("aim_blend")
 	var aim := clampf(float(blend), 0.0, 1.0) if blend != null else 0.0
@@ -327,7 +331,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 			_fly_brass(spent, seconds)
 	_flash(power, twin, seconds, aim)
 
-func _extra_pose(runner, seconds: float, power: float, kick: float) -> void:
+func _extra_pose(runner, seconds: float, power: float, kick: float, progress: float) -> void:
 	var index := _shown - Extra.FIRST
 	var cells = runner.get("magazines")
 	var rounds: int = cells[_shown - 1] if cells != null and cells.size() >= _shown else -1
@@ -341,7 +345,8 @@ func _extra_pose(runner, seconds: float, power: float, kick: float) -> void:
 	else:
 		_motion.supply(rounds)
 	var age := seconds - _shot_at if _shot_at >= 0.0 and seconds >= _shot_at else 1.0
-	_motion.shoot(age)
+	if progress <= 0.0:
+		_motion.shoot(age)
 	_bursts[0].position = _motion.muzzle()
 	var low := 1.0 if runner.get("crouched") else 0.0
 	var dt := seconds - _pose_at
@@ -429,6 +434,12 @@ static func departing_cell(id: int, t: float) -> Transform3D:
 		shift = Vector3(0, -0.164, 0.041) * released
 	elif id == Ballistics.RIVET:
 		shift = Vector3(-0.063, -0.182, 0.005) * released
+	elif id == Motion.FANG:
+		shift = Vector3(-0.036, -0.117, 0.028) * released
+	elif id == Motion.WHISPER:
+		shift = Vector3(-0.014, -0.159, -0.049) * released
+	elif id == Motion.TRIDENT:
+		shift = Vector3(-0.023, -0.169, -0.020) * released
 	shift += Vector3(-0.148 * drop, -0.18 * drop - 0.42 * drop * drop, 0.07 * drop)
 	return _pivot(anchor, anchor + shift, Vector3(1.7, -0.63, -1.32) * drop)
 
@@ -442,12 +453,28 @@ static func arriving_cell(id: int, t: float) -> Transform3D:
 		shift = Vector3(-0.180, -0.211, 0.017) * reach + Vector3(0, -0.137, 0.034) * seat
 	elif id == Ballistics.RIVET:
 		shift = Vector3(-0.19, -0.27, 0.021) * reach + Vector3(-0.041, -0.136, 0.0) * seat
+	elif id == Motion.FANG:
+		shift = Vector3(-0.184, -0.196, 0.065) * reach + Vector3(-0.011, -0.087, 0.014) * seat
+	elif id == Motion.WHISPER:
+		shift = Vector3(-0.13, -0.231, -0.024) * reach + Vector3(0, -0.125, -0.048) * seat
+	elif id == Motion.TRIDENT:
+		shift = Vector3(-0.176, -0.236, 0.080) * reach + Vector3(0, -0.127, -0.018) * seat
 	return _pivot(anchor, anchor + shift, Vector3(0.23, -0.14, 0.17) * reach)
 
 func _reload(t: float) -> void:
 	# All parts sample the same authoritative reload phase. Reconciliation,
 	# cancellation, respawn or a skipped frame never leave a loose prop.
 	_reloading = true
+	if Motion.CONTACTS.has(_shown) or _shown == Motion.TWIN:
+		_motion.load_pose(t)
+		position += _motion.offset
+		rotation += _motion.rotation
+		if _shown == Motion.TWIN:
+			_trigger.transform = _motion.hand(true)
+			_support.transform = _motion.hand(false)
+		else:
+			_load_hand(_motion.grip, _motion.wrist, reload_lift(t))
+		return
 	var index := _shown - 1
 	var lift := reload_lift(t)
 	var seat := smoothstep(0.54, 0.60, t) * (1.0 - smoothstep(0.60, 0.68, t))
@@ -466,6 +493,18 @@ func _reload(t: float) -> void:
 		# lower latches while the much wider box clears the support glove.
 		position += Vector3(0.034, -0.046, -0.030) * lift
 		rotation += Vector3(-0.029, 0.051, -0.104) * lift
+	elif _shown == Motion.TRIDENT:
+		# Seat the long magazine with a second upward tap.
+		var tap := smoothstep(0.60, 0.635, t) * (1.0 - smoothstep(0.635, 0.67, t))
+		position += Vector3(0.011, -0.027, -0.026) * lift + Vector3.UP * 0.017 * tap
+		rotation.z += 0.15 * lift
+	elif _shown == Motion.FANG:
+		# Roll the tall peep sight clear of the support hand.
+		position += Vector3(0.027, -0.009, -0.076) * lift
+		rotation += Vector3(-0.07, 0.12, -0.27) * lift + Vector3(0.08, 0, 0.21) * rack
+	elif _shown == Motion.WHISPER:
+		position += Vector3(-0.022, -0.018, -0.014) * lift
+		rotation += Vector3(0.035, -0.14, 0.25) * lift - Vector3(0.0, 0.0, 0.19) * seat
 	position += Vector3(0.009, 0.015, -0.009) * seat + Vector3(0.012, -0.012, 0.031) * rack
 	rotation += Vector3(0.063, 0.345, -0.62) * lift
 	rotation += Vector3(-0.072, -0.091, -0.115) * twirl + Vector3(0.042, 0, 0.063) * seat
@@ -514,6 +553,9 @@ func _reload(t: float) -> void:
 	var back := smoothstep(0.85, 0.978, t)
 	_bolt.position.z = BOLT_TRAVEL[index] * rack
 	var handle: Vector3 = (home if _shown == 2 else BOLT_GRIPS[index]) + Vector3.BACK * _bolt.position.z
+	if _shown == Motion.FANG:
+		_bolt.rotation.z = -0.26 * rack
+		handle = _bolt.transform * BOLT_GRIPS[index]
 	var grip := home.lerp(target, reach).lerp(handle, latch).lerp(home, back)
 	# The wrist arcs clear of the receiver between points of contact.
 	grip += Vector3(-0.052, -0.042, 0) * sin(PI * reach)
@@ -523,7 +565,20 @@ func _reload(t: float) -> void:
 		action = Vector3(0.96, -0.05, 0.68)
 	var rest := PISTOL_WRIST if _shown == Ballistics.PISTOL else Vector3.ZERO
 	var angles := rest.lerp(tilt, reach).lerp(action, latch).lerp(rest, back)
-	_support.transform = _pivot(HAND_STOP, grip, angles)
+	if _shown >= Extra.FIRST:
+		_load_hand(grip, angles, lift)
+	else:
+		_support.transform = _pivot(HAND_STOP, grip, angles)
+
+func _load_hand(grip: Vector3, angles: Vector3, lift: float) -> void:
+	# Swing the forearm about the contact, independently of the weapon roll.
+	# Otherwise the sleeve crosses the camera when breaking open the barrels.
+	var wrist := Basis.from_euler(angles)
+	var current := (basis * wrist * (ELBOW - HAND_STOP)).normalized()
+	var target := (Vector3(-0.255, -0.52, 0.145) - transform * grip).normalized()
+	var swing := Quaternion.IDENTITY.slerp(Quaternion(current, target), smoothstep(0.0, 0.37, lift))
+	var facing := basis.transposed() * Basis(swing) * basis * wrist
+	_support.transform = Transform3D(facing, grip - facing * HAND_STOP)
 
 func _eject_brass(seconds: float, velocity: Vector3) -> void:
 	var spent := _brass[_round]

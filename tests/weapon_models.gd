@@ -207,6 +207,64 @@ func _extra(id: int) -> void:
 	hands.pose(player, 3.0, 0)
 	_check(hands._trigger.transform == Transform3D.IDENTITY and hands._support.mesh == hands._forearm, "normal hands restored")
 
+func _load_extra(id: int) -> void:
+	player.weapon = id
+	player.swap = 0.0
+	player.muzzle = 0.0
+	player.magazines[id - 1] = 0
+	player.reload_ticks = 0
+	var duration := Ballistics.reload_duration(id)
+	player.tick_reload(true)
+	for tick in range(1, duration + 1):
+		player.tick_reload(false)
+		var time := tick / float(Wire.HZ)
+		hands.pose(player, time, 0)
+		var palm := hands._support.transform * Hands.HAND_STOP
+		var action := hands._bolt.transform
+		var cell := hands._magazine.transform
+		_check(palm.is_finite() and action.is_finite() and cell.is_finite(), "finite load pose")
+		if id != Motion.TWIN:
+			var elbow := hands.transform * hands._support.transform * Hands.ELBOW
+			_check(elbow.y < elbow.z - 0.065, "left sleeve clear of view")
+		if tick == roundi(duration * 0.25):
+			match id:
+				Motion.JUDGE:
+					_check(cell.origin.x < -0.09 and hands._bolt.rotation.x < -0.35, "open cylinder")
+				Motion.DOUBLE:
+					var hinge: Vector3 = Hands.BOLT_GRIPS[id - 1]
+					_check(hinge.distance_to(action * hinge) < 0.001 and hands._bolt.rotation.x < -0.50, "hinge")
+				Motion.TWIN:
+					_check(cell.origin.y < -0.09 and hands._motion._left_magazine.position.y > -0.03, "staggered magazines")
+				Motion.BOLT:
+					var anchor := Vector3(0, 0.037, -0.349)
+					_check((action * anchor).distance_to(anchor) < 0.001 and not hands._magazine.visible, "fixed string anchors")
+				Motion.HAMMER:
+					_check(action.origin.z < -0.15 and not hands._magazine.visible, "exposed chamber")
+		if tick == roundi(duration * 0.48):
+			if Motion.CONTACTS.has(id):
+				_check(palm.distance_to(hands._motion.grip) < 0.001, "wrist follows animated contact")
+			elif id != Motion.TWIN:
+				_check(hands._spare.visible and not hands._magazine.visible, "spare drawn")
+			var wrist := hands._support.transform
+			hands.pose(player, time, 0)
+			_check(wrist.is_equal_approx(hands._support.transform) and action.is_equal_approx(hands._bolt.transform)
+					and cell.is_equal_approx(hands._magazine.transform), "repeatable load after resync")
+		if tick == roundi(duration * 0.80) and id in [Motion.TRIDENT, Motion.FANG, Motion.WHISPER]:
+			_check(palm.distance_to(action * Hands.BOLT_GRIPS[id - 1]) < 0.002, "charging handle")
+	_check(not hands._reloading and player.ammo() == Ballistics.capacity(id), "finished reload")
+	_check(hands._magazine.visible and hands._magazine.transform.is_equal_approx(Transform3D.IDENTITY), "loaded")
+	player.reload_ticks = duration / 2
+	hands.pose(player, 4.0, 0)
+	player.weapon = Ballistics.PISTOL
+	player.reload_ticks = 0
+	hands.pose(player, 4.01, 0)
+	_check(not hands._reloading and not hands._spare.visible and hands._support.mesh == hands._forearm, "cancel")
+	player.weapon = id
+	hands.pose(player, 4.1, 0)
+	_check(hands._bolt.transform.is_equal_approx(Transform3D.IDENTITY), "no stale action")
+	if id == Motion.TWIN:
+		_check(hands._motion._left_magazine.visible and hands._motion._left_bolt.transform.is_equal_approx(Transform3D.IDENTITY), "paired reset")
+
 func _extra_operator(actor: Rival, state: Dictionary, depth: float) -> void:
 	for id in range(Hands.Extra.FIRST, Ballistics.WEAPON_COUNT + 1):
 		state.weapon = id
@@ -235,6 +293,19 @@ func _extra_operator(actor: Rival, state: Dictionary, depth: float) -> void:
 			actor._process(0.13)
 			actor.fire()
 			_check(actor._flash.position.x < 0.0, "alternating remote barrels")
+		if id != Motion.BLADE:
+			state.tick += 2
+			state.reload_ticks = roundi(Ballistics.reload_duration(id) * 0.47)
+			actor.sync(state, 0)
+			actor._process(0.06)
+			_check(absf(actor._arm.rotation.z) > 0.03, "operator reload at both distances")
+			if not actor._compact:
+				actor._action(0.42)
+				if id != Motion.TWIN:
+					_check(actor._arm.mesh == actor._loader and actor._arm.get_blend_shape_count() == 6, "support arm keyframes")
+				actor._action(0.0)
+				_check(actor._arm.mesh != actor._loader, "remote reload cleared")
+			state.erase("reload_ticks")
 	state.crouched = false
 	state.erase("ammo")
 
@@ -319,6 +390,8 @@ func _drive() -> void:
 		_cycle(id)
 	for id in range(Hands.Extra.FIRST, Ballistics.WEAPON_COUNT + 1):
 		_extra(id)
+		if id != Motion.BLADE:
+			_load_extra(id)
 	_remote()
 	await process_frame
 	if not failed:

@@ -10,7 +10,7 @@ const Motion = Equipment.Motion
 const PISTOL := Ballistics.PISTOL
 const PISTOL_OFFSET := Vector3(-0.052, 0.005, -0.140)
 static var _pistol_arms: Dictionary[Mesh, ArrayMesh] = {}
-static var _rivet_arms: Dictionary[Mesh, ArrayMesh] = {}
+static var _loading_arms: Dictionary[Mesh, Dictionary] = {}
 enum Grip { SEATED, RELEASED, FRESH, INSERT, HANDLE, PULLED }
 
 static func rig(suit: PackedScene, guns: Array) -> PackedScene:
@@ -105,19 +105,33 @@ static func pistol_arms(source: Mesh) -> ArrayMesh:
 	return result
 
 static func rivet_arms(source: Mesh) -> ArrayMesh:
-	# Precompute the left arm's contact poses once per uniform. Interpolate
-	# the shared shapes only on nearby operators while changing a box.
-	if _rivet_arms.has(source):
-		return _rivet_arms[source]
-	var id := Ballistics.RIVET
-	var box: Vector3 = Equipment.MAG_GRIPS[id - 1]
-	var bolt: Vector3 = Equipment.BOLT_GRIPS[id - 1]
-	var grips := [box, Equipment.departing_cell(id, 0.285) * box,
-		Equipment.arriving_cell(id, 0.35) * box, Equipment.arriving_cell(id, 0.54) * box,
-		bolt, bolt + Vector3.BACK * Equipment.BOLT_TRAVEL[id - 1]]
+	return loading_arms(source, Ballistics.RIVET)
+
+static func loading_arms(source: Mesh, id: int) -> ArrayMesh:
+	# Only near operators pay for the six elbow poses. Suits share this cache,
+	# including when a whole team reloads the same gun at once.
+	if not _loading_arms.has(source):
+		_loading_arms[source] = {}
+	if _loading_arms[source].has(id):
+		return _loading_arms[source][id]
+	var grips: Array[Vector3] = []
+	if Motion.CONTACTS.has(id):
+		var motion := Motion.new()
+		motion.id = id
+		for time: float in Motion.CONTACTS[id]:
+			motion.load_pose(time, true)
+			grips.append(motion.grip)
+	else:
+		var box: Vector3 = Equipment.MAG_GRIPS[id - 1]
+		var bolt: Vector3 = Equipment.BOLT_GRIPS[id - 1]
+		grips.assign([box, Equipment.departing_cell(id, 0.285) * box,
+			Equipment.arriving_cell(id, 0.35) * box, Equipment.arriving_cell(id, 0.54) * box,
+			bolt, bolt + Vector3.BACK * Equipment.BOLT_TRAVEL[id - 1]])
 	var arrays := source.surface_get_arrays(0)
 	var rest: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var original: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	if id == Motion.JUDGE:
+		arrays = pistol_arms(source).surface_get_arrays(0)
 	var result := ArrayMesh.new()
 	result.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
 	var poses: Array[Array] = []
@@ -128,6 +142,8 @@ static func rivet_arms(source: Mesh) -> ArrayMesh:
 	var lower := elbow.distance_to(wrist)
 	for grip: Vector3 in grips:
 		var shift := grip - Equipment.HAND_STOP
+		if id == Motion.JUDGE:
+			shift = Vector3(-0.075, -0.028, 0.137) + grip - Equipment.PISTOL_GRIP
 		var delta := wrist + shift - shoulder
 		var axis := delta.normalized()
 		var distance := minf(delta.length(), upper + lower)
@@ -137,6 +153,10 @@ static func rivet_arms(source: Mesh) -> ArrayMesh:
 		var vertices := rest.duplicate()
 		var normals := original.duplicate()
 		_bend(rest, vertices, normals, true, shoulder, elbow, wrist, target, shift)
+		if id == Motion.JUDGE:
+			_bend(rest, vertices, normals, false, Vector3(0.225, -0.007, -0.002),
+				Vector3(0.282, -0.291, -0.081), Vector3(0.153, -0.108, -0.219),
+				Vector3(0.2767, -0.2228, -0.2042), PISTOL_OFFSET)
 		var pose := []
 		pose.resize(Mesh.ARRAY_MAX)
 		pose[Mesh.ARRAY_VERTEX] = vertices
@@ -145,7 +165,7 @@ static func rivet_arms(source: Mesh) -> ArrayMesh:
 		result.add_blend_shape(Grip.keys()[poses.size()])
 		poses.append(pose)
 	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, poses)
-	_rivet_arms[source] = result
+	_loading_arms[source][id] = result
 	return result
 
 static func _bend(rest: PackedVector3Array, points: PackedVector3Array, normals: PackedVector3Array,
