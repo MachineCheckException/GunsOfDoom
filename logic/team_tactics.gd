@@ -15,6 +15,7 @@ var _search: Dictionary[int, Vector2i] = {}
 var _assigned: Dictionary[int, Dictionary] = {}
 var _progress: Dictionary[int, Dictionary] = {}
 var _rescue: Dictionary[int, Dictionary] = {}
+var _leaders: Array[Dictionary] = [{}, {}]
 
 func _init(room: Match, arena_id: int) -> void:
 	_room = room
@@ -91,6 +92,24 @@ func _closest(squad: Array[Match.Fighter], at: Vector3, priority := DIRECT) -> M
 			best = distance
 	return choice
 
+func _lead(squad: Array[Match.Fighter], job: StringName, at: Vector3) -> Match.Fighter:
+	# Keep the assignment stable while two runners pass one another.
+	if squad.is_empty():
+		return null
+	var leaders := _leaders[squad[0].team]
+	if leaders.has(job):
+		var current: Dictionary = leaders[job]
+		var actor := _room._active_bot(current.slot)
+		if actor and actor.life == current.life and actor in squad and at == current.point \
+				and _room._brains[actor.slot].task.priority <= DIRECT:
+			return actor
+	var candidate := _closest(squad, at)
+	if candidate:
+		leaders[job] = {"slot": candidate.slot, "life": candidate.life, "point": at}
+	else:
+		leaders.erase(job)
+	return candidate
+
 func _post(f: Match.Fighter, point: Vector3, index: int, spacing := 1.65) -> Vector3:
 	# Spread defenders down different surveyed approaches to the objective.
 	# An arbitrary radial offset could send a guard through a wall or floor.
@@ -114,6 +133,23 @@ func _view(f: Match.Fighter, post: Vector3, toward: Vector3) -> Vector3:
 		if point.distance_squared_to(post) > 2.25:
 			return point
 	return toward
+
+func _cover(f: Match.Fighter, at: Vector3, toward: Vector3, spacing: float) -> Vector3:
+	# Walk a few metres down the selected lane. At a dead end, defenders
+	# occupy successive positions along the only entrance to the site.
+	var graph := _room._brains[f.slot]._pilot._lanes
+	var node := graph.get_closest_point(at)
+	var origin := graph.get_point_position(node)
+	var path := graph.get_point_path(node, graph.get_closest_point(toward))
+	if path.size() < 2:
+		return _post(f, at, 1, spacing)
+	for i in range(1, path.size()):
+		var distance := origin.distance_to(path[i])
+		if distance >= spacing:
+			return origin.move_toward(path[i], spacing)
+		spacing -= distance
+		origin = path[i]
+	return origin
 
 func _hunt(f: Match.Fighter, index: int, rally: Vector3) -> bool:
 	if not _room.bot_melee(f.slot):
@@ -273,4 +309,30 @@ func extract(team: int, exit: Vector3) -> int:
 		if _tell(f, post, &"move", DIRECT, _goals.center):
 			_watch_progress(f)
 			count += 1
+	return count
+
+func point(team: int, at: Vector3) -> int:
+	# One runner commits to the circle even while taking fire. The first
+	# guard watches an alternate approach. Further helpers can answer pings.
+	if not at.is_finite():
+		return 0
+	var squad := _squad(team)
+	var lead := _lead(squad, &"point", at)
+	if not lead:
+		return 0
+	var enemy := _base(1 - team)
+	var count := int(_tell(lead, at, &"move", DIRECT, _view(lead, at, enemy)))
+	var flank: Vector3 = _goals.b if team else _goals.a
+	if at.distance_squared_to(flank) < 4.0:
+		flank = _goals.center
+	var routes := [flank, enemy, _goals.center, _base(team)]
+	var i := 0
+	for f in squad:
+		if f == lead:
+			continue
+		var route: Vector3 = routes[i % routes.size()]
+		var post := _cover(f, at, route, 2.4 + i * 1.35)
+		var role := &"hold" if i == 0 else &"attack"
+		count += int(_tell(f, post, role, DUTY if i == 0 else FREE, _view(f, post, route)))
+		i += 1
 	return count
