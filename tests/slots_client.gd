@@ -52,11 +52,27 @@ func _run() -> void:
 	await _wait(19)
 	_check(a.runner.weapon == Guns.BLADE and f.body.weapon == Guns.BLADE, "melee")
 	await _capture("knife")
+	var serial := room.ground.place(1, 8, f.body.position + Vector3.UP * 0.13, room.tick)
+	await _wait(8)
+	_check(a.ground_view.props.has(serial) and a.action.visible and a.action.item == serial, "replicated prompt")
+	_check(a.action.title.contains("8/30") and a.action.detail.contains("VIPER"), "show incoming and outgoing")
+	_check(not b.action.visible, "only show reachable items")
+	await _capture("pickup")
+	if a.mobile:
+		_tap(a, a.action.button)
+	else:
+		_key(a, KEY_E)
+	await _wait(28)
+	_check(f.body.weapon == 1 and f.body.ammo() == 8 and a.runner.weapon == 1 and a.runner.ammo() == 8, "pickup acknowledged")
+	_check(not a.ground_view.props.has(serial) and f.body.credits == 250 and room.ground.items.size() == 1, "exchange replication")
 	var life := f.life
 	room._die(f, null)
 	await _wait(186)
 	_check(a.runner.weapon == Guns.PISTOL and a.runner.owned_mask == (Guns.STARTER_MASK | Guns.BLADE_MASK), "starter kit restored")
 	_check(not room.buy(f, Server.Wire.buy(life, 1, 0)), "previous life")
+	room.scores[0] = room.rules.limit
+	await _wait()
+	_check(room.ground.items.is_empty() and not a.action.visible and a.ground_view.props.is_empty(), "end-of-round cleanup")
 	a.leave_match()
 	b.leave_match()
 	await _wait()

@@ -6,7 +6,7 @@ const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 
 enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
-	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME, REFRESH, REPAIR, GROUND, TAKE }
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME, REFRESH, REPAIR, GROUND, TAKE, EQUIPPED }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
@@ -181,6 +181,12 @@ static func valid_income(data: PackedByteArray) -> bool:
 		Ballistics.Income.ASSIST: return data[2] <= Ballistics.ASSIST_REWARD
 		Ballistics.Income.RESPAWN: return data[2] <= maxi(Ballistics.RESPAWN_MIN, Ballistics.RESPAWN_REWARD)
 	return false
+
+static func equipped(life: int, weapon: int) -> PackedByteArray:
+	var data := packet(Kind.EQUIPPED, 6)
+	data.encode_u32(1, life)
+	data[5] = weapon
+	return data
 
 static func buy(life: int, weapon: int, replacing := -1) -> PackedByteArray:
 	var data := packet(Kind.BUY, 6)

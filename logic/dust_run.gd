@@ -40,6 +40,9 @@ var _remote_room := false
 var _room_host := ""
 var _room_port := 0
 var layout := Layout.new()
+var _equip_on_sync := 0
+var ground_view := preload("res://logic/ground_view.gd").new()
+var action := preload("res://logic/context_action.gd").new()
 var race_step := 0
 var race_points := 0
 var race_position := 1
@@ -124,6 +127,12 @@ func _ready() -> void:
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	get_viewport().audio_listener_enable_3d = true
 	add_child(layout)
+	add_child(ground_view)
+	arena.ground_list.connect(ground_view.refresh)
+	arena.equipped.connect(func(which: int): _equip_on_sync = which)
+	action.mobile = mobile
+	$Interface.add_child(action)
+	action.use.connect(_use_context)
 	arena.name = "Arena"
 	add_child(arena)
 	arena.joined.connect(_joined)
@@ -248,6 +257,8 @@ func change_mode(next: Mode) -> void:
 		runner.clear_aim()
 		_refresh_camera()
 	super.change_mode(next)
+	if next != Mode.PLAY:
+		action.dismiss(true)
 	var title_view := next in [Mode.TITLE, Mode.FRIENDS] or (next == Mode.NETWORK and _panel_from == Mode.TITLE) \
 			or (next in [Mode.SETTINGS, Mode.HUD_EDIT] and _settings_from == Mode.TITLE)
 	if title_view:
@@ -345,7 +356,22 @@ func return_to_title() -> void:
 	front.begin()
 	reset(Mode.TITLE)
 
+func _use_context(kind: StringName, id: int) -> void:
+	if mode != Mode.PLAY or not online or runner.hp <= 0 or connecting:
+		return
+	if kind == &"pickup" and ground_view.items.has(id):
+		var gun: int = ground_view.items[id].weapon
+		arena.take_from_ground(id, runner.replacement(gun))
+
+func _nearby() -> void:
+	if online and mode == Mode.PLAY and not connecting and runner.hp > 0:
+		if ground_view.prompt(runner, arena._server_tick, action):
+			return
+	action.dismiss()
+
 func _input(event: InputEvent) -> void:
+	if mode == Mode.PLAY and action.handle(event):
+		return
 	if friends and _friend_controls(event):
 		return
 	if mode == Mode.TITLE:
@@ -605,6 +631,7 @@ func waiting_for_aim() -> bool:
 	return restore_aim and runner.reload_ticks > 0 and (_right_held or (mobile and touch.aim_requested()))
 
 func _clear_feedback() -> void:
+	_equip_on_sync = 0
 	_right_held = false
 	incoming = Vector2.ZERO
 	incoming_ticks = 0
@@ -957,6 +984,9 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, Layout.mask(layout.arena)))
 
 func _clear_round() -> void:
+	action.dismiss(true)
+	ground_view.clear()
+	runner.single_primary = false
 	race_step = 0
 	race_points = 0
 	race_position = 1
@@ -1070,6 +1100,8 @@ func _snapshot(states: Array) -> void:
 	respawn = current.respawn
 	var refresh: bool = life != current.life or (runner.hp > 0 and current.hp <= 0)
 	if life != current.life:
+		runner.single_primary = friends and PartyRules.single_primary(arena.room_state.get("rules", {}))
+		runner.previous = 0
 		_clear_feedback()
 		defeat_detail = ""
 		_barrels.clear()
@@ -1108,6 +1140,13 @@ func _snapshot(states: Array) -> void:
 	if runner.hp <= 0:
 		_close_armory()
 		_clear_feedback()
+	elif _equip_on_sync and runner.has_weapon(_equip_on_sync):
+		# The acknowledgement and snapshot travel on different channels.
+		# Supersede any equip command sent while the pickup was in flight.
+		if mode == Mode.PLAY:
+			_pending.switch_to = _equip_on_sync
+		toast("Получено " + Ballistics.weapon_name(_equip_on_sync), 65)
+		_equip_on_sync = 0
 	elif _awaiting_weapon and runner.has_weapon(_awaiting_weapon):
 		if mode == Mode.PLAY:
 			_pending.switch_to = _awaiting_weapon
@@ -1269,6 +1308,7 @@ func step(cmd: Command, delta: float) -> void:
 		cmd = Command.new()
 	ticks += 1
 	seconds += delta
+	_nearby()
 	note_time = maxi(0, note_time - 1)
 	hit_time = maxi(0, hit_time - 1)
 	incoming_ticks = maxi(0, incoming_ticks - 1)

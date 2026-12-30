@@ -125,7 +125,9 @@ func _poll() -> void:
 			continue
 		if data[0] == Wire.Kind.TAKE:
 			var match_room: Node = party if party.members.has(id) else teams
-			match_room.ground.take(match_room.fighters.get(id), data, tick, _space)
+			var player: Fighter = match_room.fighters.get(id)
+			if player and match_room.ground.take(player, data, tick, _space):
+				Wire.send(_peer, id, Wire.equipped(player.life, player.body.weapon))
 			continue
 		if data[0] == Wire.Kind.REFRESH:
 			if data.size() == 5 and _packed.has(id) and data.decode_u32(1) + Wire.GAP_TICKS <= tick \
