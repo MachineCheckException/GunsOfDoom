@@ -228,6 +228,12 @@ run_check --headless --fixed-fps 70 --script res://tests/systems.gd
 run_check --headless --fixed-fps 70 --script res://tests/route.gd
 run_check --headless --fixed-fps 70 --script res://tests/intake_route.gd
 run_check --headless --fixed-fps 70 --script res://tests/foundry_route.gd
+run_check --headless --fixed-fps 70 --script res://tests/uplink_layout.gd
+run_check --headless --fixed-fps 70 --script res://tests/warden.gd
+run_check --headless --fixed-fps 70 --script res://tests/uplink_route.gd
+run_check --headless --fixed-fps 70 --script res://tests/uplink_route.gd -- --south --touch --mute
+run_check --headless --fixed-fps 70 --script res://tests/uplink_route.gd -- --plain --mute
+run_check --headless --fixed-fps 70 --script res://tests/uplink_route.gd -- --bypass --mute
 run_check --headless --fixed-fps 70 --script res://tests/campaign.gd
 run_check --headless --fixed-fps 70 --script res://tests/campaign.gd -- --touch --mute
 if [ "${1:-}" = "--network" ]; then

@@ -9,6 +9,7 @@ const Combat = preload("res://logic/combat.gd")
 var action := "RESTART RELAY"
 var fuse := false
 var online := false
+var warden: Actor
 var auxiliary := false
 var aux_panel: Marker3D
 var secret := false
@@ -23,6 +24,7 @@ func reset(station: Station, task := "RESTART RELAY") -> void:
 	online = false
 	auxiliary = false
 	aux_panel = station.get_node_or_null("AuxTerminal")
+	warden = station.get_node_or_null("Actors/Warden")
 	secret = false
 	prompt = ""
 	key_at = station.get_node("Actors/Fuse").position
@@ -32,17 +34,26 @@ func reset(station: Station, task := "RESTART RELAY") -> void:
 func needs_auxiliary() -> bool:
 	return fuse and aux_panel != null and not auxiliary
 
+func defended() -> bool:
+	return warden != null and warden.hp > 0
+
 func goal() -> Vector3:
+	if online and defended():
+		return warden.position
 	if needs_auxiliary():
 		return aux_panel.position
 	return pad if online else (terminal if fuse else key_at)
 
 func objective() -> String:
+	if online and defended():
+		return "STOP THE WARDEN"
 	if needs_auxiliary():
 		return "START AUX FEED"
 	return "REACH EXTRACTION" if online else (action if fuse else "FIND THE FUSE")
 
 func color() -> Color:
+	if online and defended():
+		return Color("ff7458")
 	return Color("9fe879") if online else (Color("ffad43") if fuse else Color("58f3e5"))
 
 func collect(game, item: Actor) -> void:
@@ -106,7 +117,10 @@ func interact(game, use: bool) -> void:
 	prompt = ""
 	var station: Station = game.station
 	if online and Combat.flat_distance(game.player.position, pad) < 1.02:
-		game.victory()
+		if defended():
+			prompt = "EXIT LOCKED  /  STOP THE WARDEN"
+		else:
+			game.victory()
 		return
 	if needs_auxiliary() and _panel(game, aux_panel.position):
 		prompt = "[E]  START AUX FEED"
@@ -125,7 +139,7 @@ func interact(game, use: bool) -> void:
 			online = true
 			prompt = ""
 			station.paints["core"].set_shader_parameter("online", true)
-			game.toast("ONLINE  /  REACH EXTRACTION", 180)
+			game.toast("ONLINE  /  " + objective(), 180)
 			game.sound.play("switch")
 		return
 	for door: Gate in station.gates:

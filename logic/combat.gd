@@ -124,6 +124,8 @@ func hit(actor: Actor, amount: int) -> void:
 	if not explosive:
 		kills += 1
 	actor.destroy()
+	if actor.is_warden:
+		game.toast("WARDEN DOWN  /  REACH EXTRACTION", 165)
 	sparks.spray(p, 52 if explosive else 26, Color("ff5418"), 1.35)
 	sound.play_at("blast", p)
 	if explosive:
@@ -142,13 +144,16 @@ func launch(actor: Actor) -> void:
 	var from := actor.center()
 	var target := player.position + Vector3.UP * 0.5 + player.velocity * (0.18 if heavy else 0.06)
 	var travel := maxf(0.10, flat_distance(from, target) / (5.5 if heavy else 6.4))
-	var bolt := Bolt.new()
-	bolt.body = PLASMA.instantiate()
-	bolt.body.position = from
-	bolt.velocity = (target - from) / travel
-	bolt.damage = 17 if heavy else 9
-	add_child(bolt.body)
-	bolts.append(bolt)
+	var velocity := (target - from) / travel
+	var lanes := 1 if actor.is_warden else 0
+	for lane in range(-lanes, lanes + 1):
+		var bolt := Bolt.new()
+		bolt.body = PLASMA.instantiate()
+		bolt.body.position = from
+		bolt.velocity = velocity.rotated(Vector3.UP, 0.17 * lane)
+		bolt.damage = 13 if actor.is_warden else (17 if heavy else 9)
+		add_child(bolt.body)
+		bolts.append(bolt)
 	sound.play_at("bolt", from)
 	sparks.spray(from, 8, Color("ff5322"), 0.45)
 

@@ -2,6 +2,11 @@
 extends CharacterBody3D
 ## Enemy, prop or pickup. Position refers to the floor, including for hovering actors.
 
+const WARDEN := preload("res://art/actors/warden.svg")
+const WARDEN_HP := 320
+const WINDUP := 40
+@export var is_warden := false
+
 const ART := {
 	"drone": preload("res://art/actors/drone.png"),
 	"walker": preload("res://art/actors/walker.png"),
@@ -55,12 +60,16 @@ func configure() -> void:
 	hp = HEALTH.get(kind, 0)
 	radius = RADIUS.get(kind, 0.19)
 	height = HEIGHT.get(kind, 0.39)
+	if is_warden:
+		hp = WARDEN_HP
+		height = 1.41
+		radius = 0.41
 	var width := height
 	if kind in ["drone", "cells", "medkit", "shells", "scatter"]:
 		width *= 1.4
 	if kind == "barrel":
 		width *= 0.9
-	sprite.texture = ART[kind]
+	sprite.texture = WARDEN if is_warden else ART[kind]
 	sprite.pixel_size = height / 80.0
 	sprite.scale = Vector3(width / height, 1, 1)
 	sprite.position.y = height * 0.5
@@ -78,9 +87,9 @@ func configure() -> void:
 	if hp > 0:
 		var shape := CylinderShape3D.new()
 		shape.radius = radius
-		shape.height = 0.55
+		shape.height = 0.91 if is_warden else 0.55
 		$Hitbox.shape = shape
-		$Hitbox.position.y = 0.595
+		$Hitbox.position.y = 0.72 if is_warden else 0.595
 	else:
 		$Hitbox.shape = null
 
@@ -89,7 +98,7 @@ func reset(rng: RandomNumberGenerator, light: float) -> void:
 	velocity = Vector3.ZERO
 	awake = false
 	phase = rng.randf_range(0, TAU)
-	delay = rng.randi_range(35, 100)
+	delay = 0 if is_warden else rng.randi_range(35, 100)
 	charge = 0
 	flash = 0.0
 	brightness = light
@@ -157,10 +166,10 @@ func tick(game, index: int) -> void:
 		if charge == 0:
 			if game.sight(center(), game.player.eye()):
 				game.combat.launch(self)
-			delay = (94 if heavy else 74) + game.rng.randi_range(0, 44)
+			delay = (66 if hp * 2 < WARDEN_HP else 83) if is_warden else (94 if heavy else 74) + game.rng.randi_range(0, 44)
 		return
 	if delay == 0 and distance < 12.5:
-		charge = 32 if heavy else 23
+		charge = WINDUP if is_warden else (32 if heavy else 23)
 		game.sound.play_at("charge", center())
 		return
 	var face := toward.normalized()

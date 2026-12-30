@@ -18,6 +18,8 @@ func _draw() -> void:
 	if p.hurt > 0.025:
 		_damage(p)
 	_crosshair(p)
+	if game.mode == Game.Mode.PLAY and game.mission.online and game.mission.defended():
+		_warden()
 	if game.mobile:
 		if game.mode == Game.Mode.MAP:
 			_map(p)
@@ -32,6 +34,17 @@ func _draw() -> void:
 		_map(p)
 	elif game.mode != Game.Mode.PLAY:
 		_overlay()
+
+func _warden() -> void:
+	var boss := game.mission.warden
+	var y := 61 if game.mobile else 49
+	bar(179, y, 122, 18, Color(DARK, 0.86))
+	var warning := boss.charge > 0
+	centered(240, y + 2, "DODGE   /   VOLLEY" if warning else "WARDEN   %03d" % boss.hp, GOLD if warning else PAPER)
+	bar(182, y + 12, 116, 3, Color("45242c"))
+	bar(182, y + 12, ceili(116.0 * boss.hp / boss.WARDEN_HP), 3, CORAL)
+	if warning:
+		bar(182, y + 12, ceili(116.0 * (1.0 - float(boss.charge) / boss.WINDUP)), 3, GOLD)
 
 func _instruments(p: Player) -> void:
 	var gc := game.mission.color()

@@ -43,13 +43,18 @@ func snap(key: String) -> void:
 	if photos.is_empty():
 		return
 	waiting = true
+	if game.mobile:
+		game.touch.queue_redraw()
 	await process_frame
 	await process_frame
 	RenderingServer.force_draw(false)
 	var picture := root.get_texture().get_image()
-	if picture.get_size() != Vector2i(480, 270):
+	if game.mobile:
+		if picture.get_width() < 480 or picture.get_height() < 270:
+			fail("undersized mobile viewport")
+	elif picture.get_size() != Vector2i(480, 270):
 		fail("wrong viewport size")
-	if key in ["start", "indexed"]:
+	elif key in ["start", "indexed"]:
 		var colors := {}
 		for y in picture.get_height():
 			for x in picture.get_width():

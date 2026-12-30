@@ -1,0 +1,42 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80" shape-rendering="crispEdges">
+  <!-- Twin ceramic shoulders protect the capacitor and the red rangefinder. -->
+  <defs>
+    <g id="arm">
+      <path fill="#0b121a" d="M5 10h8v4h10v-4h5v20h5v21h-9v7H4v-4H1V19h4z"/>
+      <path fill="#434d58" d="M7 12h3v7H7zm16 3h3v6h-3zM4 28h19v16H4z"/>
+      <path fill="#b84820" d="M3 19h4v-3h14v3h4v13h-4v3H7v-3H3z"/>
+      <path fill="#f3a322" d="M4 20h4v-3h12v3h4v8h-4v3H7v-3H4z"/>
+      <path fill="#ffe5ab" d="M5 20h17v2H5z"/>
+      <path fill="#402227" d="M6 24h3v5H6zm6 0h3v5h-3zm6 0h3v5h-3z"/>
+      <path fill="#212f3d" d="M4 41h3v-4h13v3h4v12h-4v4H7v-4H4z"/>
+      <path fill="#72848c" d="M6 41h3v-2h10v2h3v9h-3v3H9v-3H6z"/>
+      <path fill="#111722" d="M8 43h3v-2h6v2h3v6h-3v2h-6v-2H8z"/>
+      <path fill="#ff4624" d="M10 44h8v4h-8z"/><path fill="#ffca78" d="M12 44h4v3h-4z"/>
+    </g>
+    <g id="leg">
+      <path fill="#0b1318" d="M19 48h20v30H14V66h5z"/>
+      <path fill="#445067" d="M24 50h10v14H24zm-6 17h17v7H18z"/>
+      <path fill="#929fa0" d="M19 68h15v3H19z"/>
+      <path fill="#b05321" d="M21 57h16v10H21z"/>
+      <path fill="#ffad2e" d="M21 57h16v6H21z"/>
+      <path fill="#ffefb0" d="M22 57h14v2H22z"/>
+    </g>
+  </defs>
+  <use xlink:href="#leg"/><use xlink:href="#leg" transform="translate(80 0) scale(-1 1)"/>
+  <path fill="#080d16" d="M18 18h44v30h-5v7H23v-7h-5z"/>
+  <path fill="#3c5564" d="M23 23h34v18h-6v9H29v-9h-6z"/>
+  <path fill="#829998" d="M28 22h24v4H28zM26 44h28v3H26z"/>
+  <path fill="#152331" d="M25 29h30v11H25z"/>
+  <path fill="#e1ae53" d="M27 29h3v10h-3zm23 0h3v10h-3z"/>
+  <path fill="#0d1116" d="M31 2h18v3h4v16h-4v4H31v-4h-4V5h4z"/>
+  <path fill="#c56c21" d="M34 4h12v3h4v10H30V7h4z"/>
+  <path fill="#ffcf54" d="M34 4h12v3H34zm-4 3h20v3H30z"/>
+  <path fill="#300e11" d="M27 11h26v8H27z"/>
+  <path fill="#ff3a27" d="M30 13h20v4H30z"/>
+  <path fill="#ffeecc" d="M35 13h10v2H35z"/>
+  <path fill="#8d9da2" d="M33 20h14v2H33z"/>
+  <path fill="#080d16" d="M34 27h12v3h3v10h-3v3H34v-3h-3V30h3z"/>
+  <path fill="#eb3928" d="M36 29h8v3h3v6h-3v3h-8v-3h-3v-6h3z"/>
+  <path fill="#ffdb99" d="M37 32h6v6h-6z"/>
+  <use xlink:href="#arm"/><use xlink:href="#arm" transform="translate(80 0) scale(-1 1)"/>
+</svg>

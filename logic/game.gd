@@ -8,6 +8,7 @@ const CHAPTERS := [
 	{"scene": preload("res://scenes/spillway.tscn"), "title": "THE SPILLWAY", "name": "Водосброс", "action": "RESTART RELAY"},
 	{"scene": preload("res://scenes/intake.tscn"), "title": "INTAKE", "name": "Водозабор", "action": "START PUMP"},
 	{"scene": preload("res://scenes/foundry.tscn"), "title": "FOUNDRY", "name": "Литейная", "action": "START FURNACE"},
+	{"scene": preload("res://scenes/uplink.tscn"), "title": "UPLINK", "name": "Передатчик", "action": "ENABLE UPLINK"},
 ]
 const PROGRESS := "user://campaign.cfg"
 var chapter := 0
@@ -163,7 +164,7 @@ func refresh_view() -> void:
 	fuse_light.light_energy = 1.3 + sin(seconds * 3.0) * 0.35
 	reactor_light.light_color = Color("5bffd7") if mission.online else Color("ff6119")
 	reactor_light.light_energy = 1.4 + sin(seconds * 4.0) * 0.24
-	pad.visible = mission.online
+	pad.visible = mission.online and not mission.defended()
 	palette.visible = indexed
 	hud.queue_redraw()
 
