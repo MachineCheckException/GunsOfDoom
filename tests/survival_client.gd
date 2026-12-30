@@ -49,6 +49,7 @@ func _run() -> void:
 	room._die(downed, null)
 	await _wait(20)
 	_check(b.runner.hp == 1 and a.action.visible and a.action.item == b.local_slot, "aid prompt")
+	_check(not b.hands.visible and a.avatars[b.local_slot].wounded and downed.body.crouched, "downed pose hands=%s remote=%s low=%s" % [b.hands.visible, a.avatars[b.local_slot].wounded, downed.body.crouched])
 	if failed:
 		return
 	_hold(a, true)
@@ -62,6 +63,7 @@ func _run() -> void:
 	await _wait(187)
 	_hold(a, false)
 	_check(b.runner.hp == 40 and b.runner.ammo() == 4 and not a.action.visible, "return with magazine")
+	_check(b.hands.visible and not a.avatars[b.local_slot].wounded, "standing after rescue")
 	_check(a.arena.room_state.objective.revives.get(a.local_slot) == 1, "revive stats")
 	room._die(downed, null)
 	await _wait(16)

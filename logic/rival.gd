@@ -72,6 +72,7 @@ var life := -1
 var weapon := Ballistics.PISTOL
 var alive := false
 var heavy := false
+var wounded := false
 var plates: MeshInstance3D
 var _unit: Node3D
 var _hips: Node3D
@@ -402,6 +403,7 @@ func sync(state: Dictionary, local_team: int = -1, collision_mask := 1) -> void:
 	if weapon >= Extra.FIRST:
 		_action_pose.supply(state.get("ammo", -1))
 	_reload_ticks = state.get("reload_ticks", 0) if alive else 0
+	wounded = alive and state.get("wounded", false)
 	if heavy != state.get("heavy", false):
 		heavy = not heavy
 		if heavy and not plates:
@@ -528,6 +530,9 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 	var breath := sin(_time*2.35) * 0.005 * (1.0 - _motion)
 	var crouch := _duck * (1.0 - collapse)
 	var lean := -0.45 * crouch - 0.14 * _motion
+	if wounded:
+		lean -= 0.2
+		pitch = -0.95
 	var recoil := 0.105 * _shot * smoothstep(0.012, 0.061, _since_fire) * Ballistics.recoil_strength(weapon)
 	var reload := 0.0
 	if _reload_ticks > 0 and weapon != Motion.BLADE:

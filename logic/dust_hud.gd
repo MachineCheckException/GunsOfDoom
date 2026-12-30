@@ -436,6 +436,8 @@ func _match_status() -> void:
 					notice = "Вы ранены · ждите помощи" if session.arena.room_state.players.size() > 1 else "Самопомощь · один раз за матч"
 				else:
 					notice = "Союзник ранен · подойдите ближе"
+				if session.action.kind == &"objective":
+					notice = "Не отпускайте" if session.action.held else ("Удерживайте кнопку" if session.mobile else "Удерживайте E")
 		if _income.y > 0 and (alive or _income.x == Ballistics.Income.ASSIST):
 			var label := "Убийство"
 			match _income.x:

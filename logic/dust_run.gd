@@ -295,7 +295,7 @@ func change_mode(next: Mode) -> void:
 	elif _title_camera.current:
 		runner.camera.make_current()
 	if hands:
-		hands.visible = not title_view and runner.hp > 0
+		hands.visible = not title_view and _show_hands()
 	front.visible = next == Mode.TITLE
 	party.visible = next in [Mode.FRIENDS, Mode.STANDINGS]
 	duel.visible = next == Mode.NETWORK
@@ -341,10 +341,13 @@ func reset(next := Mode.PLAY) -> void:
 	_refresh_camera()
 	change_mode(next)
 
+func _show_hands() -> bool:
+	return runner.hp > 0 and not (friends and local_slot >= 0 and arena.room_state.get("objective", {}).get("wounded", 0) & (1 << local_slot))
+
 func _refresh_camera() -> void:
 	runner.update_camera()
 	if hands:
-		hands.visible = runner.hp > 0
+		hands.visible = _show_hands()
 		if hands.visible:
 			hands.pose(runner, seconds, maxi(0, local_slot), local_team)
 
@@ -1286,7 +1289,7 @@ func _snapshot(states: Array) -> void:
 	if refresh:
 		_refresh_camera()
 	if hands:
-		hands.visible = runner.hp > 0
+		hands.visible = _show_hands()
 	# Pick the correct rig and footsteps relative to the new spawn immediately.
 	for state: Dictionary in states:
 		if state.slot != local_slot:
@@ -1317,6 +1320,7 @@ func _sync_remote(state: Dictionary) -> void:
 	var track := _steps[slot]
 	track.heavy = _is_heavy(slot)
 	state.heavy = track.heavy
+	state.wounded = friends and bool(arena.room_state.get("objective", {}).get("wounded", 0) & (1 << slot))
 	track.gain_db = -8.0 if team_mode and state.team == local_team else 0.0
 	var audible: bool = state.hp > 0 and not sound.muted
 	if audible and (team_mode or friends):
@@ -1487,6 +1491,8 @@ func step(cmd: Command, delta: float) -> void:
 	if friends and local_slot >= 0 and arena.room_state.get("objective", {}).get("frozen", 0) & (1 << local_slot):
 		runner.velocity = Vector3.ZERO
 		runner.clear_aim()
+		if arena.room_state.objective.wounded & (1 << local_slot):
+			runner.camera.position.y = move_toward(runner.camera.position.y, 0.77, delta * 3.2)
 		arena.submit(Command.new(), runner)
 		trails.tick(delta, runner.camera)
 		return

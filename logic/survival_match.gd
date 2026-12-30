@@ -259,6 +259,7 @@ func down(victim, _attacker) -> bool:
 	# Keep the existing life, magazine and wallet. PartyMatch excludes
 	# frozen slots from input and targeting and acknowledges stale commands.
 	victim.body.hp = 1
+	victim.body._set_low(true)
 	victim.body.velocity = Vector3.ZERO
 	victim.body.salvo = 0
 	victim.body.reload_ticks = 0
@@ -348,6 +349,8 @@ func _rescue() -> void:
 			continue
 		var patient = by_slot(target)
 		patient.body.hp = 40
+		if patient.body._can_stand():
+			patient.body._set_low(false)
 		if target == slot:
 			_solo = false
 		status.revives[slot] = status.revives.get(slot, 0) + 1
@@ -438,7 +441,7 @@ func _report(notify: bool) -> void:
 	elif buying:
 		status.detail = "Волна %d/5 · %s" % [wave, " и ".join(labels)]
 	elif not _wounds.is_empty():
-		status.detail = "Удерживайте E для самопомощи" if _solo else "Ранен союзник · удерживайте E рядом"
+		status.detail = "Можно подняться" if _solo else "Ранен союзник"
 		status.progress = 0
 		status.total = HELP
 		for action in _aid.values():
