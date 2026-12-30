@@ -4,6 +4,7 @@ extends Node3D
 const Flash = preload("res://logic/muzzle.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const Extra = preload("res://logic/extra_models.gd")
+const Blade = preload("res://logic/blade_stroke.gd")
 const Motion = preload("res://logic/weapon_motion.gd")
 const Finishes = preload("res://logic/personal_finishes.gd")
 const PULSE := preload("res://art/arsenal/pulse.glb")
@@ -55,6 +56,9 @@ var _pump: Node3D
 var _support: MeshInstance3D
 var _trigger: MeshInstance3D
 var _forearm: Mesh
+var _grip_mesh: Mesh
+var _sleeve: MeshInstance3D
+var _cut := Blade.new()
 var _motion := Motion.new()
 var _last_power := 0.0
 var _stance := 0.0
@@ -97,6 +101,7 @@ func _ready() -> void:
 	_support = gloves.find_child("SupportHand", true, false)
 	_trigger = gloves.find_child("TriggerHand", true, false)
 	_forearm = _support.mesh
+	_grip_mesh = _trigger.mesh
 	_spare = _prop(null)
 	var flash := Flash.crown()
 	for offset in [MUZZLES[0], MUZZLES[1] - Vector3.RIGHT * 0.027, MUZZLES[1] + Vector3.RIGHT * 0.027]:
@@ -226,6 +231,17 @@ func _select(id: int) -> void:
 		_weapons[i].visible = i + 1 == id
 	var gun := _weapons[id - 1]
 	_motion.mount(id, gun)
+	_cut.clear()
+	_trigger.mesh = Blade.part("Fist") if id == Motion.BLADE else _grip_mesh
+	if id == Motion.BLADE and not _sleeve:
+		_sleeve = MeshInstance3D.new()
+		_sleeve.name = "KnifeSleeve"
+		_sleeve.mesh = Blade.part("Cuff")
+		_sleeve.material_override = _fabric
+		_sleeve.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_rig.add_child(_sleeve)
+	if _sleeve:
+		_sleeve.visible = id == Motion.BLADE
 	_support.visible = id != Motion.BLADE
 	_support.mesh = _trigger.mesh if id == Motion.TWIN else _forearm
 	_trigger.transform = Transform3D.IDENTITY
@@ -373,6 +389,8 @@ func _extra_pose(runner, seconds: float, power: float, kick: float, progress: fl
 	# The local shot has already consumed its cartridge. A positive edge also
 	# survives a skipped render frame at the start of a burst.
 	if power > 0.30 and power > _last_power and _shown == runner.weapon:
+		if _shown == Motion.BLADE:
+			_cut.strike(seconds - _shot_at)
 		_shot_at = seconds
 		_motion.fire(rounds + 1 if rounds >= 0 else -1)
 		if _shown in [Motion.TRIDENT, Motion.FANG, Motion.WHISPER, Motion.TWIN]:
@@ -391,10 +409,8 @@ func _extra_pose(runner, seconds: float, power: float, kick: float, progress: fl
 	rotation += Extra.HIP_ANGLES[index] + Vector3(-0.006, 0.0, 0.026) * _stance
 	match _shown:
 		Motion.BLADE:
-			var slice := Motion.swing(age)
-			var draw := smoothstep(0.0, 0.047, age) * (1.0 - smoothstep(0.047, 0.125, age))
-			position += Vector3(0.065, 0.015, 0.048) * draw + Vector3(-0.294, -0.028, -0.153) * slice
-			rotation += Vector3(0.04, -0.38, -0.35) * draw + Vector3(-0.19, 0.71, 0.74) * slice
+			transform = Blade.grip(transform, _cut.offset(age))
+			_sleeve.transform = transform.affine_inverse() * Blade.sleeve(transform)
 		Motion.JUDGE:
 			rotation.x += 0.115 * kick
 		Motion.DOUBLE:

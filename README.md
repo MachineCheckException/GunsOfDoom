@@ -225,6 +225,8 @@
 | 12 · WHISPER, тихий автомат | 250 | 36 | 18 | 12 | 1,5 с |
 | 13 · TWIN, два пистолета | 200 | 30 | 16 | 11 | 1,9 с |
 
+При быстрых ударах **BLADE** чередует диагональный рез, обратный взмах и выпад. После паузы примерно в секунду серия начинается заново. Движения различаются только анимацией. Нож достаёт до 1,6 м, удар в спину наносит 110 урона до поглощения щитом.
+
 [Сравнение в тире и цена промаха](docs/arsenal.md) включает щиты, движущиеся мишени и дистанции от 1 до 40 метров.
 
 Урон указан за одну пулю или дробину вблизи. Маркер у прицела показывает фактический урон, попадание в защиту и её пробитие.
@@ -417,6 +419,7 @@ adb install --no-incremental --user current -r build/DuskRelay-android-arm64.apk
 BLENDER=/Applications/Blender.app/Contents/MacOS/Blender
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python models/operators.py
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python models/arsenal.py
+"$BLENDER" --background --factory-startup --python-exit-code 1 --python models/blade_arm.py
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python models/loadout.py
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python models/dart.py
 "$BLENDER" --background --factory-startup --python-exit-code 1 --python models/rivet.py

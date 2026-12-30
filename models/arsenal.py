@@ -497,9 +497,13 @@ def left_glove():
     return m
 
 
-def right_glove():
+def right_glove(blade=False):
     m = Part()
-    forearm(m, (39, -69, -131), (214, -370, -265), False)
+    if not blade:
+        forearm(m, (39, -69, -131), (214, -370, -265), False)
+    else:
+        # Rounded wrist plug hides the joint through pronation.
+        m.rod((39, -48, -111), (39, -86, -143), 33, GLOVE, 12)
     m.span((45, -72, -131), (37, -28, -91), 75, 63, NYLON, 18)
     m.span((37, -47, -99), (33, 2, -94), 53, 80, GLOVE, 16)
     m.span((32, -43, -87), (27, -31, -52), 49, 43, NYLON, 12)
@@ -513,6 +517,14 @@ def right_glove():
         m.span((8, y + 12, z), (-19, y + 9, z), 20, 19, GLOVE, 6)
         m.span((-14, y + 11, z), (-28, y - 9, z), 18, 18, RUBBER, 5)
         m.box((52, -1, z), (17, 24, 15), STEEL, 5)
+    if blade:
+        # Wrap around the handle just behind the guard, tucked under the thumb.
+        m.span((37, -23, -73), (30, 11, -74), 24, 21, GLOVE, 7)
+        m.span((31, 11, -74), (8, 24, -76), 22, 21, NYLON, 6)
+        m.span((11, 24, -76), (-18, 19, -76), 22, 20, GLOVE, 5)
+        m.span((-15, 20, -76), (-28, 1, -75), 18, 18, RUBBER, 5)
+        m.box((49, 5, -73), (15, 22, 15), STEEL, 4)
+        return m
     # Index finger curls separately to meet the trigger.
     m.span((41, -14, -71), (38, 20, -58), 26, 22, GLOVE, 7)
     m.span((37, 18, -58), (13, 42, -59), 22, 21, NYLON, 6)

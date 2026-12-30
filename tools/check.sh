@@ -135,6 +135,7 @@ run_check --headless --fixed-fps 70 --script res://tests/triggers.gd
 run_check --headless --fixed-fps 70 --script res://tests/trigger_assist.gd
 run_check --headless --fixed-fps 70 --script res://tests/economy.gd
 run_check --headless --fixed-fps 70 --script res://tests/weapon_models.gd
+run_check --headless --fixed-fps 70 --script res://tests/blade_stroke.gd
 run_check --headless --fixed-fps 70 --script res://tests/reload_variants.gd
 run_check --headless --fixed-fps 70 --script res://tests/reload_special.gd
 run_check --headless --fixed-fps 70 --script res://tests/extra_models.gd

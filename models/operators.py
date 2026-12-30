@@ -388,12 +388,15 @@ class Operator:
             p.box((0,.161,1.754),(.039,.012,.013),self.edge,.003)
         return self.piece('Head',p,(0,.002,1.529),spine)
 
-    def arms(self, spine):
+    def arms(self, spine, blade_parts=None):
         p=Part()
         for s in [-1,1]:
             shoulder=Vector((.225*s,.017,1.392))
             elbow=Vector((.282,.096,1.108)) if s==1 else Vector((-.209,.285,1.159))
             wrist=Vector((.153,.234,1.291)) if s==1 else Vector((.054,.546,1.311))
+            if blade_parts is not None and s == -1:
+                elbow = Vector((-.315, .184, 1.155))
+                wrist = Vector((-.214, .383, 1.309))
             p.shaft(shoulder,elbow,.101,self.legs,.077,10,.015)
             p.band(shoulder,elbow,.10,.55,.095,self.coat,.091,10)
             p.band(shoulder,elbow,.47,.588,.097,RUBBER,.093)
@@ -409,6 +412,9 @@ class Operator:
                 p.box(center+Vector((s*.132,.018*n,.022)),(.006,.011,.029),self.edge,.002,(-17,-s*15,0))
             p.box(elbow,(.154,.159,.144),RUBBER,.036,(30,0,0))
             p.box(elbow+Vector((.035*s,-.038,-.036)),(.127,.119,.098),self.plate,.026,(28,-s*22,0))
+            if blade_parts is not None and s == 1:
+                blade_parts['Upper'] = p
+                p = Part()
             p.shaft(elbow,wrist,.081,self.coat,.057,10,.013)
             p.band(elbow,wrist,.204,.804,.084,self.cloth,.067)
             p.band(elbow,wrist,.300,.673,.085,self.plate,.071,10)
@@ -418,6 +424,19 @@ class Operator:
             if s==-1:
                 p.box(elbow.lerp(wrist,.587)+Vector((-.043,.029,.039)),(.071,.098,.052),BLACK,.012,(8,-16,-42))
                 p.box(elbow.lerp(wrist,.587)+Vector((-.054,.028,.065)),(.047,.063,.008),self.edge,.003,(8,-16,-42))
+            if blade_parts is not None:
+                if s == -1:
+                    # Free hand in guard, fingers curled, thumb over the index.
+                    p.shaft(wrist, (-.179,.419,1.359), .058, BLACK, .052, 10, .009)
+                    p.box((-.184,.421,1.355), (.088,.101,.092), self.coat, .017, (18,-21,-9))
+                    for i in range(4):
+                        p.box((-.185+i*.019,.455,1.362-i*.008), (.024,.042,.063), RUBBER, .007, (18,-18,-9))
+                    p.box((-.132,.43,1.37), (.030,.065,.044), BLACK, .01, (15,-18,-15))
+                    blade_parts['Guard'] = p
+                    p = Part()
+                else:
+                    blade_parts['Sleeve'] = p
+                    return
         # Gloves sit against the common trigger and fore-end of both weapons.
         p.shaft((.154,.217,1.272),(.146,.292,1.331),.057,BLACK,.054,10,.012)
         p.box((.158,.287,1.322),(.077,.101,.117),self.coat,.019,(8,-8,0))
