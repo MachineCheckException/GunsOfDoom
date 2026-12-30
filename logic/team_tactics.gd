@@ -13,6 +13,7 @@ var _room: Match
 var _goals: Dictionary
 var _search: Dictionary[int, Vector2i] = {}
 var _assigned: Dictionary[int, Dictionary] = {}
+var _progress: Dictionary[int, Dictionary] = {}
 
 func _init(room: Match, arena_id: int) -> void:
 	_room = room
@@ -118,4 +119,49 @@ func infection(team: int, infected: bool, rally := Vector3.INF) -> int:
 				# Retreat from the last visible threat while still covering
 				# the group. No tracking after that threat leaves sight.
 				brain.task.avoid(f.body.position, near, 3.8, 0.8)
+	return count
+
+func _watch_progress(f: Match.Fighter) -> void:
+	var cmd := _room._commands[f.slot]
+	if not cmd.sprint or cmd.move.is_zero_approx() or _room.bot_has_contact(f.slot) \
+			or _room.bot_at_goal(f.slot) or _room._brains[f.slot].task.remaining > 0.0:
+		_progress.erase(f.slot)
+		return
+	var last: Dictionary = _progress.get(f.slot, {})
+	if last.is_empty() or f.life != last.life or _room.tick - last.sample > Match.Wire.HZ \
+			or f.body.position.distance_squared_to(last.position) >= 0.64:
+		last = {"life": f.life, "position": f.body.position, "since": _room.tick}
+		_progress[f.slot] = last
+	last.sample = _room.tick
+
+func stranded(team: int) -> PackedInt32Array:
+	# Report candidates only. The mode still has to verify a clear, distant
+	# gate and relocate the same life without granting a kill or an assist.
+	var result := PackedInt32Array()
+	for f in _squad(team):
+		var last: Dictionary = _progress.get(f.slot, {})
+		if not last.is_empty() and f.life == last.life and _room.tick - last.sample <= Match.Wire.HZ \
+				and _room.tick - last.since >= 3 * Match.Wire.HZ \
+				and f.body.position.distance_squared_to(last.position) < 0.64 and not _room.bot_has_contact(f.slot):
+			result.append(f.slot)
+	return result
+
+func wave(team: int, at: Vector3) -> int:
+	if not at.is_finite():
+		return 0
+	var squad := _squad(team)
+	var count := 0
+	for i in squad.size():
+		var f := squad[i]
+		# The gate determines the approach. A shield carrier closes first,
+		# while the support gun sets up further back on the same lane.
+		var support := f.body.weapon == Match.Ballistics.RIVET
+		var shield := f.body.armor > 0 and not support
+		var post := _post(f, at, 0 if shield else i % 5, 1.4)
+		if not _tell(f, post, &"attack", DUTY, _view(f, post, at)):
+			continue
+		var pilot := _room._brains[f.slot]._pilot
+		pilot.hold_range = 21.0 if support else (7.5 if shield else 13.0)
+		_watch_progress(f)
+		count += 1
 	return count
