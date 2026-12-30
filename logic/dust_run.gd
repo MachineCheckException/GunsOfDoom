@@ -1330,6 +1330,9 @@ func _physics_process(delta: float) -> void:
 	if mode == Mode.PLAY and runner.hp > 0:
 		cmd = take_command()
 		cmd.crouch = cmd.crouch or Input.is_physical_key_pressed(KEY_C)
+		if cmd.crouch and Input.is_physical_key_pressed(KEY_ALT):
+			cmd.move = cmd.move.limit_length(0.48)
+			cmd.sprint = false
 	step(cmd, delta)
 
 func step(cmd: Command, delta: float) -> void:

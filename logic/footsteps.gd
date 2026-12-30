@@ -2,6 +2,7 @@ extends RefCounted
 ## Footfalls follow actual ground travel. One tracker per listener-side body,
 ## so packet timing, obstructed movement and camera movement do not make noise.
 const Sound = preload("res://logic/sound.gd")
+const QUIET_SPEED := 1.4 # metres per second, also evaluated on remote snapshots
 var _previous := Vector3.INF
 var _distance := 0.0
 var _elapsed := 1.0
@@ -46,7 +47,7 @@ func sample(delta: float, feet: Vector3, velocity: Vector3, grounded: bool, low:
 	var speed := Vector2(velocity.x, velocity.z).length()
 	if not landing:
 		# Walking softly never suppresses a landing or banks a future step.
-		if silent or _silent:
+		if silent or _silent or (low and speed <= QUIET_SPEED):
 			_distance = 0.0
 			return
 		if travel < 0.002 or speed < 0.35:

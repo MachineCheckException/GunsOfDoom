@@ -166,6 +166,20 @@ func _steps() -> void:
 	for i in 60:
 		other.run_tick(walk, DT, room._sound)
 	_check(other.position.x > 3.5 and not pilot._heard.is_finite(), "quiet walking")
+	other.reset(Vector3(2, 0.005, 0))
+	walk.move.x = 0.48
+	for i in 100:
+		other.run_tick(walk, DT, room._sound)
+	_check(other.position.x > 3.4 and not pilot._heard.is_finite(), "analogue half-stick stealth")
+	walk.move.x = -1.0
+	for i in 42:
+		other.run_tick(walk, DT, room._sound)
+	_check(pilot._heard_kind == &"step", "full speed crouch stays audible")
+	pilot.reset(0)
+	for i in 70:
+		other.steps.sample(DT * 2.0, Vector3(2 + i * 0.035, 0, 0), Vector3.RIGHT * 1.225,
+				true, true, room._sound, true)
+	_check(not pilot._heard.is_finite(), "remote crouch cadence")
 	other.reset(Vector3(3, 1.9, 0))
 	other.steps.set_silent(true)
 	for i in 45:
