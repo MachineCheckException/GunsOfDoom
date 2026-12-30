@@ -6,11 +6,11 @@ const Frame = preload("res://logic/net_frame.gd")
 const Rules = preload("res://logic/party_rules.gd")
 enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING }
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME }
-const VERSION := 1
+const VERSION := 2
 const COMMANDS := ["config", "team", "ready", "start", "again", "lobby"]
 const MAX_NICK_BYTES := 2 * Rules.MAX_NAME
 const MAX_TEXT := 144
-const HEADER := 36
+const HEADER := 37
 const ROW := 13
 const READY := 64
 const LEFT := 128
@@ -45,12 +45,15 @@ static func _put_rules(data: PackedByteArray, at: int, r: Dictionary) -> void:
 	data[at + 3] = r.minutes
 	data[at + 4] = r.limit
 	data[at + 5] = Rules.CASH.find(r.cash)
+	data[at + 6] = Rules.scenario(r)
 
 static func _rules(data: PackedByteArray, at: int) -> Dictionary:
 	if data[at + 2] > 1 or data[at + 5] >= Rules.CASH.size():
 		return {}
 	var r := {"mode": data[at], "size": data[at + 1], "bots": bool(data[at + 2]),
 			"minutes": data[at + 3], "limit": data[at + 4], "cash": Rules.CASH[data[at + 5]]}
+	if data[at + 6]:
+		r.scenario = data[at + 6]
 	return r if Rules.valid(r) else {}
 
 static func action(what: String, args: Dictionary, state: Dictionary) -> PackedByteArray:
@@ -65,7 +68,7 @@ static func action(what: String, args: Dictionary, state: Dictionary) -> PackedB
 		"config":
 			if not Rules.valid(args):
 				return PackedByteArray()
-			data.resize(13)
+			data.resize(14)
 			_put_rules(data, 7, args)
 		"team":
 			if args.get("team") not in [0, 1]:
@@ -85,7 +88,7 @@ static func request(data: PackedByteArray, round_id: int, phase: int) -> Diction
 	var args := {}
 	match what:
 		"config":
-			if data.size() != 13:
+			if data.size() != 14:
 				return {}
 			args = _rules(data, 7)
 			if args.is_empty():
@@ -114,8 +117,8 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 	data[26] = state.reason
 	data[27] = int(state.can_start)
 	_put_rules(data, 28, state.rules)
-	data[34] = hint.size()
-	data[35] = state.players.size()
+	data[35] = hint.size()
+	data[36] = state.players.size()
 	data.append_array(hint)
 	for p: Dictionary in state.players:
 		var at := data.size()
@@ -134,11 +137,11 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 static func state(data: PackedByteArray, you: int) -> Dictionary:
 	if data.size() < HEADER or data[0] != Kind.ROOM or data.size() > Wire.TEAM_STATE_BYTES \
 			or data[13] > Rules.RESULTS or data[14] < 1 or data[14] > Wire.TEAM_SLOTS \
-			or data[26] > Rules.LEFT or data[27] > 1 or data[34] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
+			or data[26] > Rules.LEFT or data[27] > 1 or data[35] > MAX_TEXT or you < 1 or you > Wire.TEAM_SLOTS:
 		return {}
 	var r := _rules(data, 28)
-	var count := data[35]
-	var at := HEADER + data[34]
+	var count := data[36]
+	var at := HEADER + data[35]
 	if r.is_empty() or count < 1 or count > Rules.capacity(r) or at + count * (ROW + 1) > data.size():
 		return {}
 	var phase := data[13]
@@ -179,4 +182,4 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 			"phase": phase, "host": data[14], "seconds": data.decode_u16(15),
 			"red": data.decode_u32(17), "yellow": data.decode_u32(21), "winner": winner,
 			"reason": data[26], "can_start": bool(data[27]), "rules": r, "players": entries,
-			"hint": data.slice(HEADER, HEADER + data[34]).get_string_from_utf8()}
+			"hint": data.slice(HEADER, HEADER + data[35]).get_string_from_utf8()}

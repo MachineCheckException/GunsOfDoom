@@ -27,6 +27,18 @@ func _run() -> void:
 	old[6] -= 1
 	_check(Packet.nickname(old).is_empty(), "incompatible friends version")
 	var st := {"round_id": 88, "phase": Rules.LOBBY}
+	for id in Rules.presets():
+		var setup := Rules.preset(id)
+		var order := Packet.action("config", setup, st)
+		_check(Packet.request(order, 88, Rules.LOBBY).get("args") == setup, "card order %d" % id)
+		_check(room.admit(1, "Host") == 1, "admit for card")
+		_check(room.act(1, "config", setup).is_empty(), "apply card")
+		var state := Packet.packets(room.state())[0]
+		_check(Packet.state(state, 1).get("rules") == setup, "card snapshot")
+		state[34] = 255
+		order[13] = 255
+		_check(Packet.state(state, 1).is_empty() and Packet.request(order, 88, Rules.LOBBY).is_empty(), "unknown card")
+		room.depart(1)
 	for args in [{"what": "team", "args": {"team": 1}}, {"what": "ready", "args": {"ready": true}},
 			{"what": "start", "args": {}}, {"what": "config", "args": rules}, {"what": "again", "args": {}},
 			{"what": "lobby", "args": {}}]:
@@ -68,7 +80,7 @@ func _run() -> void:
 		_check(Packet.state(full.slice(0, i), 1).is_empty(), "truncated roster")
 	if full.size() > 40:
 		for field in [[13, 9], [14, 0], [25, 2], [26, 4], [27, 8], [28, 8], [29, 0], [30, 2], [31, 77],
-				[32, 0], [33, 99], [34, 252], [35, 61]]:
+				[32, 0], [33, 99], [34, 252], [35, 252], [36, 61]]:
 			var broken := full.duplicate()
 			broken[field[0]] = field[1]
 			_check(Packet.state(broken, 2).is_empty(), "invalid field %d" % field[0])
