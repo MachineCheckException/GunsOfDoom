@@ -464,10 +464,15 @@ func _bots(card := Rules.CHARGE_ONE) -> void:
 
 func _battle(card: int, trial: int) -> int:
 	_clear()
+	room.tick = 0
+	room.start_tick = 0
 	room.rules = Rules.preset(card)
 	room._rng.seed = 8820 + trial
+	# Repeat a series with the same player seeds on opposite sides.
+	var reverse := "--swap" in OS.get_cmdline_user_args()
 	for slot in Wire.TEAM_SLOTS:
-		room._brains[slot]._pilot._rng.seed = 121 + 391 * slot + trial * 97
+		var player := (slot + Wire.TEAM_SIZE) % Wire.TEAM_SLOTS if reverse else slot
+		room._brains[slot]._pilot._rng.seed = 121 + 391 * player + trial * 97
 	room._launch()
 	mode = room.variant
 	var before := shots
@@ -496,7 +501,7 @@ func _battle(card: int, trial: int) -> int:
 	if extended:
 		_check(room.phase == Rules.RESULTS and room._winner in [0, 1] and room.scores.max() == 4, "unresolved match")
 		_check(causes.size() == room.scores[0] + room.scores[1] and mode.attack == 1, "round count")
-	print("SERIES card=", card, " trial=", trial, " first=", first, " winner=", room._winner, " score=", room.scores,
+	print("SERIES card=", card, " trial=", trial, " swap=", reverse, " first=", first, " winner=", room._winner, " score=", room.scores,
 			" shots=", shots - before, " plants=", plants, " defuses=", disarms, " outcomes=", causes)
 	return int(first == room._winner)
 

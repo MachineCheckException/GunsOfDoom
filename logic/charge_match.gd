@@ -5,6 +5,7 @@ const Budget = preload("res://logic/charge_budget.gd")
 const Bases = preload("res://logic/team_spawns.gd")
 # Surveyed triangles on both Full bases. Everyone starts within trade range.
 const TRIOS := [[46, 50, 56], [44, 51, 53]]
+const SHIFT := [[5, 4, 5, 6, 7], [4, 5, 4, 2, 3]]
 enum Phase { BUY, FIGHT, PLANT, ARMED, DEFUSE, RESULT }
 const BUY := 15 * HZ
 const BATTLE := 90 * HZ
@@ -80,6 +81,19 @@ func spawn(f) -> bool:
 	if room.layout.arena == Layout.FULL:
 		var index: int = TRIOS[base][member]
 		room._start_life(f, index, Bases.feet(base, index), Bases.yaw(base, index))
+	elif room.layout.arena == Layout.FACTORY:
+		# Three players in the central bay and two at a side gate. Use the
+		# central door's surveyed exit for the third, staggered spawn too.
+		# Rotate who starts at the side door. An early win should not repeat
+		# the very same weapon matchups on every approach of the half.
+		var turn := maxi(0, budget.number - 1) % (Budget.SWITCH - 1)
+		member = (member + turn) % SHIFT[base].size()
+		var index: int = base * (room.layout.team_spawn_count() >> 1) + SHIFT[base][member]
+		var at: Vector3 = room.layout.feet(index)
+		if member == 2:
+			at.x += 1.65 if base == 0 else -1.65
+			at.z = 0.0
+		room._start_life(f, index, at, room.layout.yaw(index))
 	else:
 		# Opposite docking lanes give attackers a short approach to A.
 		var half: int = room.layout.team_spawn_count() >> 1

@@ -115,7 +115,9 @@ const CARDS := {
 	CHARGE_ONE: {"title": "Заряд на A", "summary": "2×2 · до четырёх побед", "arena": 5,
 		"mode": TEAMS, "size": 2, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true},
 	CHARGE: {"title": "Заряд на A и B", "summary": "3×3 · две площадки", "arena": 0,
-		"mode": TEAMS, "size": 3, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true}
+		"mode": TEAMS, "size": 3, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true},
+	CHARGE_FIVE: {"title": "Заряд на заводе", "summary": "5×5 · обмен базами", "arena": 6,
+		"mode": TEAMS, "size": 5, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true}
 }
 
 static func presets() -> Array[int]:
