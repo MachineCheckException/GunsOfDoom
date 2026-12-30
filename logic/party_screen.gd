@@ -79,5 +79,5 @@ func back(live: bool) -> void:
 		action.emit("close", {})
 	elif gate.visible:
 		gate.back()
-	elif lobby.visible and not lobby.close_presets():
+	elif lobby.visible and not lobby.close_overlay():
 		_leave()

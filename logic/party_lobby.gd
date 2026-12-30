@@ -13,7 +13,10 @@ const SOLO_FIELDS := ["mode", "size", "minutes", "limit", "cash"]
 const LABELS := {"mode": "Режим", "size": "Формат", "bots": "Боты", "minutes": "Время",
 	"limit": "Лимит убийств", "cash": "Очки на старте"}
 const KEYS := ["primary", "red", "yellow", "prev", "next", "mode", "size", "bots", "minutes", "limit", "cash", "presets", "leave"]
-const INTERNET_KEYS := KEYS + ["copy"]
+const INTERNET_KEYS := KEYS + ["copy", "requests"]
+const ANSWERS := ["allow0", "deny0", "allow1", "deny1", "allow2", "deny2"]
+const REVIEW_KEYS := ["back", "approval"] + ANSWERS + ["prev", "next"]
+const REQUEST_ROWS := 3
 const CHOICES := ["choice0", "choice1", "choice2"]
 const PICKER := CHOICES + ["prev", "next", "back"]
 const TEAM_KEYS := ["red", "yellow"]
@@ -36,6 +39,9 @@ var _preset_page := 0
 var _notice := ""
 var _positive := false
 var _invite := ""
+var _requests: Array[Dictionary] = []
+var _reviewing := false
+var _request_page := 0
 var _lifetime := 0.0
 
 func _ready() -> void:
@@ -63,6 +69,7 @@ func _layout() -> void:
 	if not visible:
 		_page = 0
 		_choosing = false
+		_forget_requests()
 		notice("")
 	queue_redraw()
 
@@ -73,9 +80,11 @@ func update_state(state: Dictionary) -> void:
 	if state.get("phase", -1) == Rules.LOBBY and not Rules.player(state, state.get("you", 0)).is_empty():
 		for key in ["rules", "players", "host", "you", "can_start", "hint"]:
 			view[key] = state[key]
+		view.approval = state.get("approval", false) == true
 	if _state == view:
 		return
 	var reset_page: bool = view.is_empty() or _state.is_empty() or view.you != _state.you or view.rules.mode != _state.rules.mode
+	var changed_player: bool = view.get("you") != _state.get("you")
 	_state = view.duplicate(true)
 	_me = Rules.player(_state, _state.get("you", 0))
 	_others.clear()
@@ -90,6 +99,13 @@ func update_state(state: Dictionary) -> void:
 	_page = 0 if reset_page else mini(_page, _pages() - 1)
 	# A release must never turn a guest's ready press into a host's start.
 	var focus := _buttons.focus
+	if changed_player or not _host() or _invite.is_empty():
+		if _reviewing:
+			focus = Menu.Buttons.NONE
+		_forget_requests()
+	elif not _state.approval:
+		_requests.clear()
+		_request_page = 0
 	if _choosing and (reset_page or not _host()):
 		_choosing = false
 		focus = Menu.Buttons.NONE
@@ -103,8 +119,39 @@ func set_invite(code: String) -> void:
 	if _invite == value:
 		return
 	_invite = value
+	_forget_requests()
 	_buttons.reset()
 	notice("")
+
+func _forget_requests() -> void:
+	_requests.clear()
+	_request_page = 0
+	_reviewing = false
+
+func set_requests(requests: Array) -> void:
+	if _invite.is_empty() or not _host():
+		return
+	var next: Array[Dictionary] = []
+	var ids := {}
+	for item in requests:
+		if not item is Dictionary or not item.get("id") is int or not item.get("name") is String:
+			continue
+		var id: int = item.id
+		if id < 1 or id > 65535 or ids.has(id):
+			continue
+		var nick := Rules.clean(item.name)
+		if nick.is_empty():
+			continue
+		ids[id] = true
+		next.append({"id": id, "name": nick})
+	if next == _requests:
+		return
+	_requests = next
+	_request_page = mini(_request_page, _request_pages() - 1)
+	if _reviewing:
+		# Never accept a different player if a row moved under a held finger.
+		_buttons.reset()
+	queue_redraw()
 
 func _write_clipboard(text: String) -> bool:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
@@ -138,6 +185,8 @@ func _pages() -> int:
 	return maxi(1, ceili(float(_others.size()) / _per_page()))
 
 func _keys() -> Array:
+	if _reviewing:
+		return REVIEW_KEYS
 	if _choosing:
 		return PICKER
 	return KEYS if _invite.is_empty() else INTERNET_KEYS
@@ -161,7 +210,24 @@ func _picker_rect(key: String) -> Rect2:
 		return Rect2(LEFT_EDGE, 40 + row * step, RIGHT_EDGE - LEFT_EDGE, step - 6)
 	return Rect2()
 
+func _request_pages() -> int:
+	return maxi(1, ceili(float(_requests.size()) / REQUEST_ROWS))
+
+func _review_rect(key: String) -> Rect2:
+	match key:
+		"back": return Rect2(LEFT_EDGE, 209, 86, 34)
+		"approval": return Rect2(LEFT_EDGE, 40, RIGHT_EDGE - LEFT_EDGE, 36)
+		"prev", "next":
+			if _state.approval and _request_pages() > 1:
+				return Rect2(350 if key == "prev" else 422, 4, 32, 32)
+	var slot := ANSWERS.find(key)
+	if _state.approval and slot >= 0 and _request_page * REQUEST_ROWS + slot / 2 < _requests.size():
+		return Rect2(240 + (slot % 2) * 110, 82 + (slot / 2) * 41, 104, 35)
+	return Rect2()
+
 func _rect(key: String) -> Rect2:
+	if _reviewing:
+		return _review_rect(key)
 	if _choosing:
 		return _picker_rect(key)
 	match key:
@@ -170,7 +236,10 @@ func _rect(key: String) -> Rect2:
 				return Rect2(LEFT_EDGE, 4, 86 if _pages() > 1 else 126, 32)
 		"presets":
 			if _host():
-				return Rect2(LEFT_EDGE, 171, COLUMN, 32)
+				return Rect2(LEFT_EDGE, 171, COLUMN if _invite.is_empty() else 130, 32)
+		"requests":
+			if _host() and not _invite.is_empty():
+				return Rect2(146, 171, 82, 32)
 		"leave": return Rect2(LEFT_EDGE, 209, 86, 34)
 		"primary": return Rect2(320, 209, 134, 34)
 		"prev", "next":
@@ -245,6 +314,14 @@ func _cycle(key: String, step: int) -> void:
 	elif Rules.valid(rules):
 		action.emit("config", rules)
 
+func close_overlay() -> bool:
+	if _reviewing:
+		_reviewing = false
+		_buttons.reset(INTERNET_KEYS.find("requests"))
+		notice("")
+		return true
+	return close_presets()
+
 func close_presets() -> bool:
 	if not _choosing:
 		return false
@@ -282,13 +359,40 @@ func _choose(key: String) -> void:
 		if rules != _state.rules:
 			action.emit("config", rules)
 
+func _review(key: String) -> void:
+	match key:
+		"back":
+			close_overlay()
+		"approval":
+			action.emit("approval", {"enabled": not _state.approval})
+		"prev", "next":
+			_request_page = posmod(_request_page + (1 if key == "next" else -1), _request_pages())
+			_buttons.reset()
+			notice("")
+		_:
+			var slot := ANSWERS.find(key)
+			var allow := slot % 2 == 0
+			if allow and _others.size() + 1 >= Rules.capacity(_state.rules):
+				notice("Нет мест. Выберите режим с большим составом")
+				return
+			var row := _requests[_request_page * REQUEST_ROWS + slot / 2]
+			action.emit("answer", {"id": row.id, "allow": allow})
+
 func _activate(key: String, step := 1) -> void:
 	if not _enabled(key):
+		return
+	if _reviewing:
+		_review(key)
 		return
 	if _choosing:
 		_choose(key)
 		return
 	match key:
+		"requests":
+			_reviewing = true
+			_request_page = 0
+			_buttons.reset(REVIEW_KEYS.find("approval"))
+			notice("")
 		"copy":
 			if _write_clipboard(_invite):
 				notice("Код скопирован", true)
@@ -324,10 +428,16 @@ func _key(event: InputEventKey) -> void:
 	var code := event.physical_keycode if event.physical_keycode else event.keycode
 	if code == KEY_ESCAPE:
 		_buttons.reset()
-		if not close_presets():
+		if not close_overlay():
 			_activate("leave")
 		return
 	if _buttons._pointer != Menu.Buttons.NONE:
+		return
+	if code == KEY_G:
+		if _reviewing:
+			close_overlay()
+		else:
+			_activate("requests")
 		return
 	if code == KEY_P:
 		if not close_presets():
@@ -481,14 +591,48 @@ func _picker() -> void:
 			caption(442, y - offset, "Выбрано", 12, ORANGE, RIGHT, true)
 		else:
 			_arrow(Vector2(438, y - offset), 1, CHALK)
+	_overlay_footer("После смены правил гостям нужно снова нажать «Я готов»")
+
+func _overlay_footer(default_hint: String) -> void:
 	panel_button(_rect("back"), "Назад", false, _focused("back"), 13)
-	var hint := "После смены правил гостям нужно снова нажать «Я готов»" if _notice.is_empty() else _notice
+	var hint := default_hint if _notice.is_empty() else _notice
 	var color := LIGHT if _notice.is_empty() else DANGER
 	if measure(hint, 12) <= 340:
 		caption(110, 226, hint, 12, color)
 	else:
 		draw_multiline_string(_medium, Vector2(110, 223), hint, LEFT, 340, 11, 2, color,
 				TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
+
+func _draw_requests() -> void:
+	caption(14, 19, "Вход в комнату", 21, CHALK, LEFT, true)
+	var approval: bool = _state.approval
+	if approval:
+		caption(200, 20, "Ожидают  %d" % _requests.size(), 12, LIGHT)
+		if _request_pages() > 1:
+			_pager(402, _request_page, _request_pages())
+	var toggle := _rect("approval")
+	draw_rect(toggle, PLATE)
+	if _focused("approval") or _held("approval"):
+		draw_rect(toggle, LIGHT if _held("approval") else DIVIDER, false, 1)
+	caption(22, toggle.get_center().y, "Подтверждать вход гостей", 14, CHALK, LEFT, true)
+	toggle_switch(Vector2(425, toggle.get_center().y), approval)
+	if not approval or _requests.is_empty():
+		var title := "Заявок пока нет" if approval else "Друзья входят по коду"
+		var info := "Когда друг введёт код, здесь появится его ник" if approval else "Включите подтверждение, чтобы проверять ники перед входом"
+		caption(232, 127, title, 18, CHALK, MID, true)
+		caption(232, 153, info, 12, LIGHT, MID)
+	else:
+		var first := _request_page * REQUEST_ROWS
+		for i in mini(REQUEST_ROWS, _requests.size() - first):
+			var yes: String = ANSWERS[i * 2]
+			var no: String = ANSWERS[i * 2 + 1]
+			var y := _rect(yes).get_center().y
+			caption(24, y, str(first + i + 1), 12, LIGHT, MID)
+			caption(42, y, _requests[first + i].name, 15, CHALK, LEFT, true)
+			var free := _others.size() + 1 < Rules.capacity(_state.rules)
+			panel_button(_rect(yes), "Принять" if free else "Нет мест", free, _focused(yes) or _held(yes))
+			panel_button(_rect(no), "Отклонить", false, _focused(no) or _held(no))
+	_overlay_footer("Занято мест  %d из %d" % [_others.size() + 1, Rules.capacity(_state.rules)])
 
 func _invite_button() -> void:
 	var rect := _rect("copy")
@@ -586,12 +730,29 @@ func _footer() -> void:
 			draw_multiline_string(_medium, Vector2(103, 223), status, MID, 210, 11, 2, color,
 					TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
 
+func _host_buttons() -> void:
+	var rect := _rect("presets")
+	panel_button(rect, "Быстрые правила", false, _focused("presets"), 14 if _invite.is_empty() else 13)
+	if _invite.is_empty():
+		if not _touch:
+			keycap(rect.position.x + 16, rect.get_center().y, "P")
+		_arrow(Vector2(rect.end.x - 16, rect.get_center().y), 1, LIGHT)
+		return
+	var pending: bool = _state.approval and not _requests.is_empty()
+	var label := "Заявки  %d" % _requests.size() if pending else "Гости"
+	panel_button(_rect("requests"), label, pending, _focused("requests"), 13)
+	if _state.approval and not pending:
+		draw_circle(Vector2(158, rect.get_center().y), 2.5, BLUE, true, -1.0, true)
+
 func _draw() -> void:
 	if _state.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("10131696"))
 	draw_set_transform(_origin, 0, Vector2.ONE * _scale)
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfa"))
+	if _reviewing:
+		_draw_requests()
+		return
 	if _choosing:
 		_picker()
 		return
@@ -603,11 +764,7 @@ func _draw() -> void:
 	var height := 20
 	if _host():
 		height = mini(20, (90 if _teams() else 126) / (rows + 1))
-		var rect := _rect("presets")
-		panel_button(rect, "Быстрые правила", false, _focused("presets"), 14)
-		if not _touch:
-			keycap(rect.position.x + 16, rect.get_center().y, "P")
-		_arrow(Vector2(rect.end.x - 16, rect.get_center().y), 1, LIGHT)
+		_host_buttons()
 	var y := (77 if _teams() else 37) + height * 0.5
 	_row(_me, y, height)
 	for i in rows:

@@ -390,6 +390,26 @@ func _preset_paging() -> void:
 	_tap("choice0")
 	_expect("config", Rules.preset(Rules.LONG_DUEL))
 	panel._catalog = saved
+	# All published cards must be reachable, including solo games on later pages.
+	for i in saved.size():
+		panel.update_state(_fixture(2))
+		_tap("presets")
+		for p in i / Lobby.CHOICES.size():
+			_tap("next")
+		var key: String = Lobby.CHOICES[i % Lobby.CHOICES.size()]
+		_tap(key)
+		if saved[i] == Rules.CLASSIC:
+			_check(events.is_empty(), "reapplying Full sent a change")
+			continue
+		var rules := Rules.preset(saved[i])
+		_expect("config", rules)
+		var state := _fixture(2, 1, rules.mode == Rules.FFA)
+		state.rules = rules
+		panel.update_state(state)
+		_check(panel.button("red").has_area() == (rules.mode == Rules.TEAMS), "solo preset showed team picker")
+		_tap("presets")
+		_check(panel._focused(key) and panel._preset_page == i / Lobby.CHOICES.size(), "published preset focus")
+		_tap("back")
 
 func _invite(view: Control) -> void:
 	panel.update_state(_fixture(2))
@@ -435,6 +455,97 @@ func _invite(view: Control) -> void:
 	panel.set_invite("")
 	_key(KEY_C)
 	_check(panel.copies.is_empty() and not panel.button("copy").has_area() and events.is_empty(), "invite leak")
+
+func _queue() -> Array:
+	return [{"id": 65535, "name": "WWWWWWWWWWWW"}, {"id": 1, "name": "Заря"},
+			{"id": 4, "name": "Туча"}, {"id": 9, "name": "Ворон"}, {"id": 17, "name": "Дождь"}]
+
+func _requests(view: Control) -> void:
+	var state := _fixture(2)
+	var rows := _queue()
+	panel.update_state(state)
+	panel.set_requests(rows)
+	_key(KEY_G)
+	_check(panel._requests.is_empty() and not panel.button("requests").has_area(), "LAN showed guest requests")
+	panel.set_invite("ABC234")
+	_tap("requests")
+	_check(not panel.button("allow0").has_area() and not panel.button("copy").has_area(), "requests before approval")
+	_tap("approval")
+	_expect("approval", {"enabled": true})
+	_check(not panel._state.approval, "approval changed without a snapshot")
+	state.approval = true
+	panel.update_state(state)
+	panel.set_requests(rows + [null, {}, {"id": 1, "name": "Дубликат"}, {"id": -1, "name": "Ошибка"},
+			{"id": 65536, "name": "Мимо"}, {"id": 0, "name": "Ноль"}, {"id": 6, "name": "!!!"},
+			{"id": "8", "name": "Строка"}, {"id": 8, "name": 9}])
+	_check(panel._requests == rows, "invalid or duplicate private request survived")
+	for size: Vector2 in SIZES:
+		view.size = size
+		var seen: Array[Rect2] = []
+		for key: String in Lobby.REVIEW_KEYS:
+			var box := panel.button(key)
+			_check(Rect2(Vector2.ZERO, size).encloses(box) and box.size.y >= 27.99, "small review control " + key)
+			for old in seen:
+				_check(not box.intersects(old), "overlapping review controls")
+			seen.append(box)
+	view.size = SIZES[1]
+	var point := panel.button("allow0").get_center()
+	_press(point, true)
+	panel.set_requests(rows)
+	_press(point, false)
+	_expect("answer", {"id": 65535, "allow": true})
+	_tap("deny1")
+	_expect("answer", {"id": 1, "allow": false})
+	_check(panel._requests == rows, "client optimistically removed request")
+	_tap("next")
+	_check(panel._request_page == 1 and not panel.button("allow2").has_area(), "unexpected last request page")
+	_tap("allow0")
+	_expect("answer", {"id": 9, "allow": true})
+	_key(KEY_PAGEUP)
+	_press(point, true)
+	rows.pop_front()
+	panel.set_requests(rows)
+	_press(point, false)
+	_check(events.is_empty(), "different guest accepted after reorder")
+	_tap("next")
+	panel.set_requests(rows.slice(0, 1))
+	_check(panel._request_page == 0 and not panel.button("next").has_area(), "queue didn't shrink")
+	state.rules = Rules.preset(Rules.LONG_DUEL)
+	panel.update_state(state)
+	_tap("allow0")
+	_check(events.is_empty() and not panel._notice.is_empty(), "approval would overfill room")
+	_tap("deny0")
+	_expect("answer", {"id": 1, "allow": false})
+	_tap("approval")
+	_expect("approval", {"enabled": false})
+	state.approval = false
+	panel.update_state(state)
+	_check(panel._requests.is_empty() and not panel.button("allow0").has_area(), "approval off kept applicants")
+	_check(panel.close_overlay() and not panel.close_overlay(), "Back should only close requests once")
+	_key(KEY_G)
+	_key(KEY_ENTER)
+	_expect("approval", {"enabled": true})
+	state.approval = true
+	panel.update_state(state)
+	panel.set_requests(rows)
+	_key(KEY_ESCAPE)
+	_check(not panel._reviewing and events.is_empty(), "Escape left lobby from requests")
+	_tap("requests")
+	_press(panel.button("deny0").get_center(), true)
+	state.host = 2
+	panel.update_state(state)
+	_press(panel.button("primary").get_center(), false)
+	panel.set_requests(rows)
+	_key(KEY_G)
+	_check(events.is_empty() and panel._requests.is_empty() and not panel._reviewing, "host migration leaked applicants")
+	_check(not panel.button("requests").has_area(), "guest can inspect requests")
+	state.host = 1
+	panel.update_state(state)
+	panel.set_requests(rows)
+	_tap("requests")
+	panel.set_invite("ABC567")
+	_check(not panel._reviewing and panel._requests.is_empty(), "applicants leaked across rooms")
+	panel.set_invite("")
 
 func _idle() -> void:
 	var state := _fixture(60, 15)
@@ -482,6 +593,14 @@ func _pictures(view: Control) -> void:
 	await _capture("invite", state)
 	_tap("copy")
 	await _capture("copied", state)
+	_tap("requests")
+	await _capture("requests-off", state)
+	state.approval = true
+	panel.update_state(state)
+	panel.set_requests(_queue())
+	await _capture("requests", state)
+	_tap("back")
+	await _capture("pending", state)
 	panel.set_invite("WWWWWW")
 	await _capture("invite-full", _fixture(60, 2))
 	panel.set_invite("")
@@ -494,6 +613,10 @@ func _pictures(view: Control) -> void:
 	panel.update_state(state)
 	_tap("presets")
 	await _capture("presets", state)
+	if panel._preset_pages() > 1:
+		_tap("next")
+		await _capture("presets-more", state)
+		_tap("prev")
 	_tap("choice1")
 	_expect("config", Rules.preset(Rules.LONG_DUEL))
 	state.rules = Rules.preset(Rules.LONG_DUEL)
@@ -540,9 +663,10 @@ func _run() -> void:
 	_presets()
 	_preset_paging()
 	_invite(view)
+	_requests(view)
 	await _idle()
 	if not photos.is_empty():
 		await _pictures(view)
 	if not failed:
-		print("PASS: ", checks, " lobby input, authority, settings, presets, pagination, geometry and cache checks, touch=", mobile)
+		print("PASS: ", checks, " lobby input, authority, settings, presets, invites, requests, geometry and cache checks, touch=", mobile)
 	quit(1 if failed else 0)
