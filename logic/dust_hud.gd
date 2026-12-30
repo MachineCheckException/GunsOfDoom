@@ -590,7 +590,7 @@ func _pause() -> void:
 	draw_rect(Rect2(90, 13, 300, 244), Color("15191cfa"))
 	var live := session.online and not session.bot_mode
 	var match_title := "Свободная игра"
-	var summary := "Dust II"
+	var summary := session.layout.title()
 	var join := "F2    Дуэль"
 	if session.online:
 		var team: String = Run.TEAM_LABELS[session.local_team].capitalize() if session.team_mode else ("С ботом" if session.bot_mode else "Дуэль")
@@ -630,6 +630,8 @@ func _pause() -> void:
 	caption(240, 237, "Esc   Продолжить           Q   Главное меню", 11, LIGHT, MID)
 
 func _location(p: Vector3) -> String:
+	if Run.Layout.original(session.layout.arena):
+		return session.layout.zone(p)
 	# The bridge to A spans the lower passage through CT spawn.
 	if p.z < -46.0:
 		if p.x < -32.0:
@@ -664,6 +666,8 @@ func _location(p: Vector3) -> String:
 	return "MID"
 
 func _project(p: Vector3) -> Vector2:
+	if session.layout.overview:
+		return Vector2(128, 26) + Vector2(224, 220) * session.layout.map_uv(p)
 	# tools/dust_survey.gd bakes the floor plan at 3x the HUD resolution.
 	return Vector2(256, 195) + Vector2(p.x, p.z) * 1.8
 
@@ -712,7 +716,10 @@ func _track_allies() -> bool:
 func _team_map() -> void:
 	# Keep base labels off the exact spawn so the player arrow stays clear.
 	for team in 2:
-		var point := _project(Bases.feet(team, 0)).round()
+		var spawn_at := Bases.feet(team, 0)
+		if session.layout.arena:
+			spawn_at = session.layout.feet(team * (session.layout.team_spawn_count() >> 1))
+		var point := _project(spawn_at).round()
 		var color: Color = TeamPanel.TEAM_COLORS[team]
 		draw_arc(point, 11, 0, TAU, 28, DARK, 3)
 		draw_arc(point, 11, 0, TAU, 28, color, 1)
@@ -729,9 +736,15 @@ func _team_map() -> void:
 		diamond(roundi(point.x), roundi(point.y), 2, Color.WHITE)
 
 func _map(p: Player) -> void:
-	draw_texture_rect(PLAN, Rect2(128, 26, 224, 220), false)
-	_site(Vector3(28.8, 2.4, -60.4), "A")
-	_site(Vector3(-40, 0, -67.2), "B")
+	var overview := session.layout.overview
+	draw_texture_rect(overview if overview else PLAN, Rect2(128, 26, 224, 220), false)
+	if overview:
+		var sites := session.layout.sites()
+		for code in sites:
+			_site(sites[code], code)
+	else:
+		_site(Vector3(28.8, 2.4, -60.4), "A")
+		_site(Vector3(-40, 0, -67.2), "B")
 	if session.team_mode:
 		_team_map()
 	elif not session.online:
@@ -747,7 +760,7 @@ func _map(p: Player) -> void:
 		var half := side * span * 0.65
 		draw_colored_polygon(PackedVector2Array([tip, rear - half, pos - look, rear + half]),
 			COAL if span > 7.0 else CHALK)
-	caption(16, 22, "Dust II", 19, CHALK, LEFT, true)
+	caption(16, 22, session.layout.title(), 15 if overview else 19, CHALK, LEFT, true)
 	caption(16, 42, area_name(_location(p.position)), 12, ORANGE)
 	if session.team_mode:
 		var team := session.local_team

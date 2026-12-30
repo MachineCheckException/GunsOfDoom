@@ -695,6 +695,7 @@ func _room_updated(state: Dictionary) -> void:
 			return
 		var region := PartyRules.arena(state.rules)
 		if layout.arena != region:
+			$DustII.visible = not Layout.original(region)
 			layout.configure(region, true)
 			runner.world_mask(Layout.mask(region))
 		local_team = arena._team
@@ -939,6 +940,7 @@ func _clear_round() -> void:
 	race_position = 1
 	if layout.arena != Layout.FULL:
 		layout.configure(Layout.FULL, false)
+		$DustII.visible = true
 		runner.world_mask(Layout.mask(Layout.FULL))
 	if mode == Mode.HUD_EDIT:
 		editor.cancel()

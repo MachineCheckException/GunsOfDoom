@@ -120,6 +120,17 @@ func _lobby(client: Run, key: String) -> void:
 	_tap(client, client.party.lobby.button(key))
 	await _wait(10)
 
+func _card(client: Run, which: int) -> void:
+	var lobby := client.party.lobby
+	await _lobby(client, "presets")
+	var index := lobby._catalog.find(which)
+	_check(index >= 0, "registered card %d" % which)
+	var page := int(index / lobby.CHOICES.size())
+	for i in absi(page - lobby._preset_page):
+		await _lobby(client, "next" if page > lobby._preset_page else "prev")
+	await _lobby(client, "choice%d" % (index % lobby.CHOICES.size()))
+	_check(Rules.scenario(client.arena.room_state.rules) == which, "selected card %d" % which)
+
 func _board(client: Run, key: String) -> void:
 	_tap(client, client.party.board.button(key))
 	await _wait(10)
