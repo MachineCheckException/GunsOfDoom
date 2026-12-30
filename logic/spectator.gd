@@ -26,7 +26,7 @@ var _name := ""
 var _status := ""
 var _index := ""
 var _summary := ""
-var _cup_clock := ""
+var _round_clock := ""
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -62,12 +62,15 @@ func sync(run, eliminated: bool) -> void:
 		_release()
 		return
 	_collect(run.arena.room_state)
-	if run.arena.room_state.has("bracket"):
-		var room: Dictionary = run.arena.room_state
-		var clock: String = room.objective.title + "    ·    " + Rules.clock(room.seconds) if room.seconds else "Пауза  ·  ждём игрока"
-		if _cup_clock != clock:
-			_cup_clock = clock
-			queue_redraw()
+	var room: Dictionary = run.arena.room_state
+	var clock := ""
+	if room.has("bracket"):
+		clock = room.objective.title + "    ·    " + Rules.clock(room.seconds) if room.seconds else "Пауза  ·  ждём игрока"
+	elif Rules.scenario(room.get("rules", {})) == Rules.ROYALE:
+		clock = "Живы %d    ·    %s    ·    %s" % [room.red, room.objective.title, Rules.clock(room.seconds)]
+	if _round_clock != clock:
+		_round_clock = clock
+		queue_redraw()
 	var slot := _preferred
 	if not _states.has(slot):
 		slot = _slots.front() if not _slots.is_empty() else -1
@@ -124,12 +127,16 @@ func _collect(room: Dictionary) -> void:
 	if not _present(me) or me.id <= 0 or me.id != room.you:
 		return
 	var dead := false
+	var out: int = room.get("objective", {}).get("out", 0) if Rules.scenario(room.rules) == Rules.ROYALE else 0
 	for state: Dictionary in _run.peers:
 		var slot: int = state.slot
 		if slot == local:
 			dead = state.hp <= 0 and state.life == _run.life and state.team == team
 			continue
 		if state.hp <= 0 or state.team != team or slot < 0 or slot >= Wire.TEAM_SLOTS:
+			continue
+		# The reliable elimination can arrive before the final movement frame.
+		if out & (1 << slot):
 			continue
 		if slot % Wire.TEAM_SIZE >= capacity or (slot >= capacity if team < 0 else Wire.side(slot) != team):
 			continue
@@ -300,8 +307,8 @@ func _draw() -> void:
 	if target < 0:
 		return
 	var text := "Наблюдение    " + _index
-	if cup:
-		text = _cup_clock
+	if not _round_clock.is_empty():
+		text = _round_clock
 	var width := measure(text, 13, true) + 28
 	draw_rect(Rect2(cx - width * 0.5, board.position.y, width, 28), FIELD)
 	caption(cx, board.position.y + 14, text, 13, CHALK, MID, true)

@@ -105,6 +105,10 @@ static func _before(a: Dictionary, b: Dictionary) -> bool:
 func _place(index: int) -> int:
 	if not _teams:
 		var rows: Array = _groups[0]
+		if Rules.scenario(_state.rules) == Rules.ROYALE and rows[index].has("objective"):
+			# Survivor ranks are authoritative even after a departure, and
+			# simultaneous storm victims have the same place.
+			return clampi(_state.rules.size + 1 - rows[index].objective, 1, _state.rules.size)
 		while index > 0 and _points(rows[index - 1]) == _points(rows[index]):
 			index -= 1
 	return index + 1
@@ -405,6 +409,7 @@ func _header() -> void:
 
 func _table(side: int, x: float, width: float) -> void:
 	var rows: Array = _groups[side]
+	var royale := Rules.scenario(_state.rules) == Rules.ROYALE
 	var cols := [width - 99, width - 75, width - 51, width - 19] if _teams else [width - 227, width - 160, width - 94, width - 31]
 	var names: float = cols[0] - (13 if _teams else 38)
 	if _teams:
@@ -422,6 +427,8 @@ func _table(side: int, x: float, width: float) -> void:
 		caption(x + 23, 48, "Игрок", 12, LIGHT, LEFT, true)
 		if Rules.scenario(_state.rules) == Rules.SURVIVAL:
 			caption(x + names, 48, "Поднято", 11, LIGHT, RIGHT)
+		elif royale:
+			caption(x + names, 48, "Статус", 11, LIGHT, RIGHT)
 		elif not _state.objective.get("points", {}).is_empty():
 			caption(x + names, 48, "Очки", 11, LIGHT, RIGHT)
 		elif Rules.race_step(_state.rules):
@@ -441,11 +448,16 @@ func _table(side: int, x: float, width: float) -> void:
 		var ink := BLUE if me else (LIGHT if left or row.id == 0 else CHALK)
 		if me or n % 2 == 1:
 			draw_rect(Rect2(x, y - _row_height * 0.5, width, _row_height), Color(BLUE, 0.15) if me else Color(1, 1, 1, 0.034))
-		caption(x + 16, y, str(_place(n)), 11, ink if me else LIGHT, RIGHT)
+		var out: bool = royale and bool(_state.objective.get("out", 0) & (1 << row.slot))
+		var rank := "·" if royale and not _results and not out else str(_place(n))
+		caption(x + 16, y, rank, 11, ink if me else LIGHT, RIGHT)
 		var end := x + names
 		if Rules.scenario(_state.rules) == Rules.SURVIVAL:
 			caption(end, y, str(row.get("revives", 0)), 12, ORANGE, RIGHT, true)
 			end -= 42
+		elif royale:
+			caption(end, y, "Выбыл" if out else "Жив", 11, LIGHT if out else ORANGE, RIGHT, true)
+			end -= 38
 		elif row.has("objective") and not _teams:
 			caption(end, y, str(row.objective), 12, ORANGE, RIGHT, true)
 			end -= 38
@@ -482,7 +494,12 @@ func _summary() -> void:
 			status = _state.hint.left(1) + _state.hint.substr(1).to_lower()
 	var status_px := _font_size(status, 164, 12, true)
 	status = _fit(status, status_px, 164, true)
-	if _my_index >= 0 and _my_index / ROWS != page:
+	if Rules.scenario(_state.rules) == Rules.ROYALE and _my_index >= 0:
+		var alive := not bool(_state.objective.get("out", 0) & (1 << _mine.slot))
+		var text := "В бою   %d из %d" % [_state.red, _state.rules.size] if alive and not _results \
+				else "Ваше место   %d из %d" % [_place(_my_index), _state.rules.size]
+		caption(12, y, text, 12, BLUE, LEFT, true)
+	elif _my_index >= 0 and _my_index / ROWS != page:
 		var personal := "Вы    %d-е место     %d К     %d С     %d П     %d урона" % [
 			_place(_my_index), _mine.kills, _mine.deaths, _mine.assists, _mine.damage]
 		var px := _font_size(personal, _width - 32 - measure(status, status_px, true), 12, true, 9)
