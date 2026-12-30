@@ -7,8 +7,9 @@ const Discovery = preload("res://logic/lan_room.gd")
 const Rules = preload("res://logic/party_rules.gd")
 const Scene = preload("res://scenes/dust_run.tscn")
 const HOST := "127.0.0.1"
-const PORT := 31972
-const DISCOVERY := 31973
+# Parallel worktrees and GPU captures must not share a discovery responder.
+var PORT := 33000 + 2 * (OS.get_process_id() % 7500)
+var DISCOVERY := PORT + 1
 var server := Server.new()
 var finder := Discovery.new()
 var a: Run
