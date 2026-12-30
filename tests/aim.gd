@@ -121,22 +121,33 @@ func _profiles() -> void:
 		run._pending.shoot = true
 		_step(1)
 		_check(run.combat.shots == before + 1 and p.ammo() == capacity - 1 and p.weapon == gun, "one aimed shot")
+		if capacity == 1:
+			_check(p.reload_ticks > 0 and run.waiting_for_aim(), "single shot starts reload in ADS")
 		_focus(false)
 		_step(p.LOWER_TICKS)
 		_check(is_equal_approx(p.camera.fov, hip) and p.aim_blend == 0.0, "release restores camera")
 		if gun == Guns.PIKE:
 			_check(p.ballistics.deviation() > deg_to_rad(10.0), "lowering scope restores hip penalty")
-		_focus(true)
-		_step(21)
-		run.request_reload()
-		_step(10)
-		_check(p.reload_ticks > 0 and not run.take_command().aim and p.aim_blend == 0.0, "no sticky ADS after reload")
-		_check(run.waiting_for_aim(), "manual reload remembers original aim")
-		_step(p.reload_ticks + Guns.AIM_TICKS[gun - 1])
-		_check(p.ammo() == capacity and p.aim_blend == 1.0, "manual reload restores ADS")
-		_focus(false)
-		_step(p.LOWER_TICKS)
-		_check(p.aim_blend == 0.0, "release after auto restore")
+		if capacity == 1:
+			# A single-shot weapon cannot have a partly filled magazine.
+			# The release above cancelled restoration during its auto reload.
+			_step(p.reload_ticks + Guns.AIM_TICKS[gun - 1])
+			_check(p.ammo() == capacity and p.aim_blend == 0.0 and not run.waiting_for_aim(), "lowered while loading single shot")
+			run.request_reload()
+			_step(1)
+			_check(p.reload_ticks == 0, "full single shot cannot reload")
+		else:
+			_focus(true)
+			_step(21)
+			run.request_reload()
+			_step(10)
+			_check(p.reload_ticks > 0 and not run.take_command().aim and p.aim_blend == 0.0, "no sticky ADS after reload")
+			_check(run.waiting_for_aim(), "manual reload remembers original aim")
+			_step(p.reload_ticks + Guns.AIM_TICKS[gun - 1])
+			_check(p.ammo() == capacity and p.aim_blend == 1.0, "manual reload restores ADS")
+			_focus(false)
+			_step(p.LOWER_TICKS)
+			_check(p.aim_blend == 0.0, "release after auto restore")
 		# Last bullet, held aim, automatic reload.
 		p.magazines[gun - 1] = 1
 		_focus(true)
