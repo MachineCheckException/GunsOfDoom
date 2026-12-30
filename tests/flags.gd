@@ -91,7 +91,11 @@ func _expiry() -> void:
 	_start()
 	_steal(red)
 	red.body.position = center
-	var reserve := room.suspend(1, 200)
+	room._move_connection(1, 11)
+	check(mode.expires[1] > 0 and mode.carried[1] == -1, "fast connection migration drops cargo")
+	_step()
+	check(mode.carried[1] == red.slot, "new connection may reclaim it")
+	var reserve := room.suspend(11, 200)
 	check(mode.expires[1] > 0 and room.reclaim(reserve, 3, 204), "drop on connection loss")
 	_step()
 	check(mode.carried[1] == red.slot, "rejoin may pick up again")

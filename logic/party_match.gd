@@ -274,7 +274,9 @@ func _move_connection(old_peer: int, new_peer: int) -> void:
 			devices._known.erase(f.slot)
 		if variant:
 			variant.press(f, false)
-			if new_peer < 0:
+			# Resuming before ENet has timed out the former connection is
+			# also a break in contact. Reclaiming a reserved slot isn't one.
+			if old_peer > 0:
 				variant.disconnected(f)
 		# Keep the body, inventory, life, lag history and combat accounting.
 		# Only the input sequence belongs to the old connection.
