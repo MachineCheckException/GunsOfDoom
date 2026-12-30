@@ -6,7 +6,7 @@ const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 
 enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
-	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME }
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME, REFRESH, REPAIR }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
@@ -17,6 +17,8 @@ const PACKED_REVISION := REVISION
 # drives remote animation and the authoritative hitbox rewind together.
 const HZ := 70.0
 const STATE_TICKS := 2
+const GAP_TICKS := 3 * STATE_TICKS
+const REPAIR_COOLDOWN := 16
 const VIEW_TICKS := 3
 const TEAM_SIZE := 30
 const TEAM_SLOTS := TEAM_SIZE * 2

@@ -13,6 +13,8 @@ var _peer: ENetMultiplayerPeer
 var _pending: Dictionary[int, int] = {}
 var _packed: Dictionary[int, bool] = {}
 var _expired: Array[int] = []
+# Negative = one pending request. Positive = tick of the last repair.
+var _repairs: Dictionary[int, int] = {}
 var _team_events := PackedByteArray()
 var _party_events := PackedByteArray()
 
@@ -66,10 +68,12 @@ func _on_connected(id: int) -> void:
 	_pending[id] = Time.get_ticks_msec() + CONNECT_TIMEOUT
 
 func _retire(id: int) -> void:
+	_repairs.erase(id)
 	_packed.erase(id)
 	_pending[id] = Time.get_ticks_msec() + 500
 
 func _remove(id: int, deliberate := false) -> void:
+	_repairs.erase(id)
 	party.cancel_review(id)
 	_pending.erase(id)
 	_packed.erase(id)
@@ -114,6 +118,13 @@ func _poll() -> void:
 		var id := _peer.get_packet_peer()
 		var data := _peer.get_packet()
 		if data.is_empty():
+			continue
+		if data[0] == Wire.Kind.REFRESH:
+			if data.size() == 5 and _packed.has(id) and data.decode_u32(1) + Wire.GAP_TICKS <= tick \
+					and (fighters.has(id) or teams.fighters.has(id) or party.fighters.has(id)):
+				var last: int = _repairs.get(id, 0)
+				if last >= 0 and (last == 0 or tick - last >= Wire.REPAIR_COOLDOWN):
+					_repairs[id] = -1
 			continue
 		if party.waiting.has(id):
 			if data[0] == Wire.Kind.LEAVE:
@@ -235,14 +246,26 @@ func _send_snapshot(at: int, members: Array, points: Array[int], batch := Packed
 	_flush(batch, room)
 	var modern: Array[PackedByteArray] = []
 	var classic: Array[PackedByteArray] = []
+	var repaired: Array[PackedByteArray] = []
 	for f: Fighter in members:
 		if f.bot or f.id <= 0:
 			continue
 		if _packed.has(f.id):
 			if modern.is_empty():
 				modern = Frame.packets(Frame.encode(at, members, points))
-			for data in modern:
-				Wire.send(_peer, f.id, data, false)
+			if _repairs.get(f.id, 0) == -1:
+				if repaired.is_empty():
+					for part in modern:
+						var copy := part.duplicate()
+						if copy[0] == Wire.Kind.PART:
+							copy[0] = Wire.Kind.REPAIR
+						repaired.append(copy)
+				for data in repaired:
+					Wire.send(_peer, f.id, data)
+				_repairs[f.id] = at
+			else:
+				for data in modern:
+					Wire.send(_peer, f.id, data, false)
 		else:
 			if classic.is_empty():
 				classic = Frame.packets(Wire.state(at, members, points))

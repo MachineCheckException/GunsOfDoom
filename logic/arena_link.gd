@@ -49,6 +49,9 @@ var _window := InputWindow.new()
 var _assembly := Frame.Assembly.new()
 var _last_receive := 0
 var _server_tick := 0
+var _repair := Frame.Assembly.new()
+var _quiet_ticks := 0
+var _ask_after := 0
 var _life := 0
 var _seq := 0
 var _ack := 0
@@ -154,6 +157,7 @@ func leave(deliberate := true) -> void:
 	_packed = false
 	aim_enabled = false
 	_server_tick = 0
+	_reset_repairs()
 	_assembly = Frame.Assembly.new()
 	_new_life(0)
 
@@ -193,6 +197,25 @@ func _fail(reason: String) -> void:
 	lost.emit(reason)
 	interrupted = PackedByteArray()
 
+func _reset_repairs() -> void:
+	_repair = Frame.Assembly.new()
+	_quiet_ticks = 0
+	_ask_after = 0
+
+func _check_gap(link: ENetMultiplayerPeer, old_tick: int) -> void:
+	if _slot < 0 or (not _packed and not _member):
+		return
+	_ask_after = maxi(0, _ask_after - 1)
+	_quiet_ticks = _quiet_ticks + 1 if old_tick == _server_tick else 0
+	if _quiet_ticks < Wire.GAP_TICKS or _ask_after:
+		return
+	# Recover a whole current state. Never retransmit a history of movement.
+	var request := Wire.packet(Wire.Kind.REFRESH, 5)
+	request.encode_u32(1, _server_tick)
+	Wire.send(link, 1, request)
+	_meter.outgoing += request.size()
+	_ask_after = Wire.REPAIR_COOLDOWN
+
 func _physics_process(_delta: float) -> void:
 	var link := _peer
 	if not link:
@@ -214,6 +237,7 @@ func _physics_process(_delta: float) -> void:
 			Wire.send(link, 1, Wire.hello(_team))
 			Wire.send(link, 1, Wire.options())
 			Wire.send(link, 1, Wire.aim_option())
+	var old_tick := _server_tick
 	while link == _peer and link.get_available_packet_count() > 0:
 		var sender := link.get_packet_peer()
 		var data := link.get_packet()
@@ -223,6 +247,7 @@ func _physics_process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if link != _peer:
 		return
+	_check_gap(link, old_tick)
 	var timeout := JOIN_TIMEOUT if _slot < 0 and not _member else IDLE_TIMEOUT
 	if now - _last_receive > (32500 if review_pending else timeout):
 		_fail("SERVER TIMED OUT")
@@ -278,6 +303,7 @@ func _room_packet(data: PackedByteArray) -> void:
 				_slot = Rules.player(state, _member).slot
 				_team = -1 if state.rules.mode == Rules.FFA else Wire.side(_slot)
 				_server_tick = maxi(0, state.start_tick - 1)
+				_reset_repairs()
 				_assembly = Frame.Assembly.new()
 				_new_life(0)
 				_meter = Meter.new()
@@ -296,13 +322,19 @@ func _receive(data: PackedByteArray) -> void:
 		if data[0] >= RoomWire.Kind.JOIN:
 			_room_packet(data)
 			return
-		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.SHOT,
+		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.SHOT,
 				Wire.Kind.HURT, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
 	if data[0] == Wire.Kind.EVENTS:
 		if _slot >= 0 and (_team >= 0 or _member):
 			for event in Wire.events(data):
 				_dispatch(event)
+		return
+	if data[0] == Wire.Kind.REPAIR:
+		if _slot >= 0:
+			var frame := _repair.accept(data, _server_tick, Wire.Kind.REPAIR)
+			if not frame.is_empty():
+				_dispatch(frame)
 		return
 	if data[0] == Wire.Kind.PART:
 		if _slot >= 0 and (_team >= 0 or _member):
