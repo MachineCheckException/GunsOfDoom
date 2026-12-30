@@ -225,6 +225,7 @@ func _interruptions() -> void:
 	pad.touch_layout.move("fire", moved)
 	pad.sync_controls()
 	_check(pad.end_layout_edit(true) and pad.fire == moved, "fire placement")
+	_check(pad.touch_layout.fits("ping", pad.touch_layout.points.ping) and pad.touch_layout.fits("fire", pad.fire), "auto move free mark")
 	_touch(0, old)
 	_touch(0, old, false)
 	_idle("old button after relocation")

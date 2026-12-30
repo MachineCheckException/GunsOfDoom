@@ -101,7 +101,7 @@ func _over_box(key: String, center: Vector2, box: Rect2) -> bool:
 	var half := half_size(key)
 	return Rect2(center - half, half * 2.0).intersects(box)
 
-func fits(key: String, center: Vector2) -> bool:
+func fits(key: String, center: Vector2, editing := false) -> bool:
 	var extent := half_size(key)
 	if not safe.encloses(Rect2(center - extent, extent * 2.0)):
 		return false
@@ -109,6 +109,10 @@ func fits(key: String, center: Vector2) -> bool:
 		return false
 	for other: String in points:
 		if key == other or not enabled(other):
+			continue
+		# New optional defaults may yield to a primary control during an
+		# edit. An explicitly placed command button always keeps its spot.
+		if editing and key not in AUXILIARY and other in AUXILIARY and not _positions.has(other):
 			continue
 		var pos := points[other]
 		if not RADIUS.has(other):
@@ -158,10 +162,12 @@ func _reflow(use_changes := true) -> void:
 			points[key] = position
 
 func move(key: String, center: Vector2) -> void:
-	if key not in BUTTONS or not enabled(key) or not fits(key, center):
+	if key not in BUTTONS or not enabled(key) or not fits(key, center, true):
 		return
 	points[key] = center
 	_positions[key] = (center - safe.position) / safe.size
+	if not fits(key, center):
+		_reflow()
 
 func toggle(key: String) -> bool:
 	if key not in BUTTONS:

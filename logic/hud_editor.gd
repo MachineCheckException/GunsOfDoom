@@ -157,7 +157,7 @@ func _move(id: int, pos: Vector2) -> void:
 	var next := _layout.clamp_center(_drag, _from + pos - _start)
 	if next == _layout.points[_drag]:
 		return
-	_blocked = not _layout.fits(_drag, next)
+	_blocked = not _layout.fits(_drag, next, true)
 	_layout.points[_drag] = next
 	_pad.sync_controls()
 	queue_redraw()
@@ -175,6 +175,7 @@ func _release(id: int, pos: Vector2, canceled := false) -> void:
 			_hint = "Место занято" if _blocked else ""
 		elif _moved:
 			_layout.move(_drag, _layout.points[_drag])
+			_pad.sync_controls()
 			_hint = "Нажмите «Сохранить»"
 	elif not canceled and _pressed == _action_at(pos):
 		action = _pressed
