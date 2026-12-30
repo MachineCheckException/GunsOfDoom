@@ -47,6 +47,7 @@ run_check --headless --fixed-fps 70 --script res://tests/party_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/presets.gd
 run_check --headless --fixed-fps 70 --script res://tests/objective_path.gd
 run_check --headless --fixed-fps 70 --script res://tests/point.gd
+run_check --headless --fixed-fps 70 --script res://tests/objective_models.gd
 run_check --headless --fixed-fps 70 --script res://tests/flags.gd
 run_check --headless --fixed-fps 70 --script res://tests/payload.gd
 run_check --headless --fixed-fps 70 --script res://tests/custom_rules.gd
