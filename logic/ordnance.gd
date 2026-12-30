@@ -32,6 +32,16 @@ const SMOKE_FUSE := 112
 const SMOKE_RADIUS := 3.5
 const SMOKE_TICKS := HZ * 10
 const CASE_RADIUS := .055
+const FLASH_FUSE := 98
+const FLASH_RADIUS := 13.0
+const FLASH_TICKS := 147
+const FLASH_LIMIT := 182
+const FLASH_GRACE := 70
+const FIRE_FUSE := 175
+const FIRE_RADIUS := 2.7
+const FIRE_TICKS := HZ * 5
+const FIRE_STEP := 35
+const FIRE_DAMAGE := 10
 const NUDGE := .018
 
 signal damage(owner: int, victim: int, amount: int, zone: int, at: Vector3, kind: int, id: int)
@@ -57,6 +67,9 @@ class Round:
 var friendly_fire := false
 var _live: Dictionary[int, Round] = {}
 var _smoke: Dictionary[int, Vector3] = {}
+var _flashes: Dictionary[int, Vector2i] = {}
+var _burned: Dictionary[int, int] = {}
+var _clock := 0
 var _next := 0
 var _ray := PhysicsRayQueryParameters3D.new()
 
@@ -65,14 +78,14 @@ static func speed(kind: int) -> float:
 		BOLT: return BOLT_SPEED
 		HAMMER: return HAMMER_SPEED
 		KNIFE: return KNIFE_SPEED
-		FRAG, SMOKE: return THROW_SPEED
+		FRAG, SMOKE, FLASH, FIRE: return THROW_SPEED
 	return 0.0
 
 static func gravity(kind: int) -> float:
 	match kind:
 		HAMMER: return 13.5
 		KNIFE: return 9.8
-		FRAG, SMOKE: return 17.0
+		FRAG, SMOKE, FLASH, FIRE: return 17.0
 	return 0.0
 
 static func lifetime(kind: int) -> int:
@@ -81,6 +94,8 @@ static func lifetime(kind: int) -> int:
 		HAMMER, KNIFE: return HZ * 4
 		FRAG: return FRAG_FUSE
 		SMOKE: return SMOKE_FUSE
+		FLASH: return FLASH_FUSE
+		FIRE: return FIRE_FUSE
 	return 0
 
 static func bolt_reach() -> float:
@@ -97,7 +112,7 @@ static func direct_damage(kind: int, metres: float, zone: int) -> int:
 
 static func launch_velocity(kind: int, dir: Vector3) -> Vector3:
 	var velocity := dir.normalized() * speed(kind)
-	if kind in [FRAG, SMOKE]:
+	if kind in [FRAG, SMOKE, FLASH, FIRE]:
 		velocity.y += 1.6
 	return velocity
 
@@ -105,7 +120,7 @@ static func displacement(kind: int, velocity: Vector3, dt: float) -> Vector3:
 	return velocity * dt + Vector3.DOWN * (.5 * gravity(kind) * dt * dt)
 
 func active() -> bool:
-	return not _live.is_empty()
+	return not _live.is_empty() or not _flashes.is_empty() or not _burned.is_empty()
 
 func count() -> int:
 	return _live.size()
@@ -153,6 +168,9 @@ func snapshot() -> Array[Dictionary]:
 func reset() -> void:
 	_live.clear()
 	_smoke.clear()
+	_flashes.clear()
+	_burned.clear()
+	_clock = 0
 	friendly_fire = false
 
 func _clear(r: Round) -> void:
@@ -162,6 +180,8 @@ func _clear(r: Round) -> void:
 		event.emit(r.record(CLEAR))
 
 func forget(owner: int) -> void:
+	_flashes.erase(owner)
+	_burned.erase(owner)
 	for r: Round in _live.values():
 		if r.owner == owner:
 			_clear(r)
@@ -277,7 +297,75 @@ func obscured(a: Vector3, b: Vector3) -> bool:
 			return true
 	return false
 
-func _detonate(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:
+func flash_left(slot: int) -> int:
+	if not _flashes.has(slot):
+		return 0
+	return maxi(0, _flashes[slot].y - _clock)
+
+func _flash(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary,
+		teams: Dictionary, looks: Dictionary) -> void:
+	for slot: int in boxes:
+		if _ally(r, slot, teams):
+			continue
+		var b: Vector4 = boxes[slot]
+		var eye := Vector3(b.x, b.y + b.w * .89, b.z)
+		var d := r.pos.distance_to(eye)
+		if d >= FLASH_RADIUS or obscured(eye, r.pos) or not _clear_line(space, eye, r.pos):
+			continue
+		var to_flash := eye.direction_to(r.pos)
+		var looking: Vector3 = looks.get(slot, to_flash)
+		var facing := looking.normalized().dot(to_flash)
+		var angle := .12 + .88 * smoothstep(-.36, .86, facing)
+		var strength := angle * (1.0 - smoothstep(2.0, FLASH_RADIUS, d))
+		var window: Vector2i = _flashes.get(slot, Vector2i(_clock, _clock))
+		var until := mini(window.x + FLASH_LIMIT, _clock + roundi(FLASH_TICKS * strength))
+		# A second hit extends an existing veil at most to the original
+		# deadline. A short recovery then prevents indefinite chain flashes.
+		if until > maxi(window.y, _clock):
+			_flashes[slot] = Vector2i(window.x, until)
+			blinded.emit(slot, until - _clock)
+
+func _smothered(space: PhysicsDirectSpaceState3D, at: Vector3) -> bool:
+	var point := at + Vector3.UP * .25
+	for id: int in _smoke:
+		var cloud := _smoke[id]
+		if cloud.distance_squared_to(point) <= SMOKE_RADIUS * SMOKE_RADIUS and _clear_line(space, cloud, point):
+			return true
+	return false
+
+func _burn(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:
+	for slot: int in boxes:
+		if _burned.has(slot) or _ally(r, slot, teams):
+			continue
+		var b: Vector4 = boxes[slot]
+		var feet := Vector3(b.x, b.y, b.z)
+		var dist2 := Vector2(feet.x - r.pos.x, feet.z - r.pos.z).length_squared()
+		if absf(feet.y - r.pos.y) > 1.05 or dist2 > FIRE_RADIUS * FIRE_RADIUS:
+			continue
+		if not _clear_line(space, r.pos + Vector3.UP * .12, feet + Vector3.UP * .27):
+			continue
+		# Overlapping pools do not multiply damage per tick.
+		_burned[slot] = _clock + FIRE_STEP
+		damage.emit(r.owner, slot, FIRE_DAMAGE, Zones.BODY, r.pos, r.kind, r.id)
+
+func _ignite(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:
+	var floor_hit := _wall(space, r.pos, r.pos + Vector3.DOWN * 1.8)
+	if floor_hit.is_empty() or floor_hit.normal.y < .56:
+		_clear(r)
+		return
+	r.pos = floor_hit.position + Vector3.UP * NUDGE
+	if _smothered(space, r.pos):
+		_clear(r)
+		return
+	r.field = true
+	r.ticks = FIRE_TICKS
+	r.vel = Vector3.ZERO
+	event.emit(r.record(FIELD))
+	if _live.has(r.id):
+		_burn(space, r, boxes, teams)
+
+func _detonate(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary,
+		teams: Dictionary, looks: Dictionary) -> void:
 	if r.kind == SMOKE:
 		r.field = true
 		r.ticks = SMOKE_TICKS
@@ -288,11 +376,20 @@ func _detonate(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, te
 			r.pos += Vector3.UP
 		_smoke[r.id] = r.pos
 		event.emit(r.record(FIELD))
+		for other: Round in _live.values():
+			if other.kind == FIRE and other.field and _smothered(space, other.pos):
+				_clear(other)
+	elif r.kind == FIRE:
+		_ignite(space, r, boxes, teams)
 	elif _live.erase(r.id):
-		_blast(space, r, boxes, teams, FRAG_RADIUS, FRAG_DAMAGE, -1)
+		if r.kind == FLASH:
+			_flash(space, r, boxes, teams, looks)
+		else:
+			_blast(space, r, boxes, teams, FRAG_RADIUS, FRAG_DAMAGE, -1)
 		event.emit(r.record(END))
 
-func _thrown(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:
+func _thrown(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary,
+		teams: Dictionary, looks: Dictionary) -> void:
 	r.ticks -= 1
 	if not r.resting:
 		var motion := displacement(r.kind, r.vel, DT)
@@ -308,6 +405,9 @@ func _thrown(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, team
 			if n.dot(motion) > 0:
 				n = -n
 			r.pos = hit.position + n * CASE_RADIUS
+			if r.kind == FIRE and n.y > .56:
+				_ignite(space, r, boxes, teams)
+				return
 			var normal := n * r.vel.dot(n)
 			r.vel = (r.vel - normal) * .68 - normal * .42
 			if n.y > .56 and r.vel.length_squared() < 1.96:
@@ -316,10 +416,19 @@ func _thrown(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, team
 			if r.ticks > 0:
 				event.emit(r.record(BOUNCE))
 	if r.ticks <= 0:
-		_detonate(space, r, boxes, teams)
+		_detonate(space, r, boxes, teams, looks)
 
 func step(space: PhysicsDirectSpaceState3D, mask: int, boxes: Dictionary,
-		teams: Dictionary = {}, _looks: Dictionary = {}) -> void:
+		teams: Dictionary = {}, looks: Dictionary = {}) -> void:
+	_clock += 1
+	if not _flashes.is_empty():
+		for slot: int in _flashes.keys():
+			if _clock >= _flashes[slot].x + FLASH_LIMIT + FLASH_GRACE:
+				_flashes.erase(slot)
+	if not _burned.is_empty():
+		for slot: int in _burned.keys():
+			if _clock >= _burned[slot]:
+				_burned.erase(slot)
 	if _live.is_empty():
 		return
 	_ray.collision_mask = mask
@@ -332,7 +441,9 @@ func step(space: PhysicsDirectSpaceState3D, mask: int, boxes: Dictionary,
 			r.ticks -= 1
 			if r.ticks <= 0:
 				_clear(r)
-		elif r.kind in [FRAG, SMOKE]:
-			_thrown(space, r, boxes, teams)
+			elif r.kind == FIRE and r.ticks % FIRE_STEP == 0:
+				_burn(space, r, boxes, teams)
+		elif r.kind in [FRAG, SMOKE, FLASH, FIRE]:
+			_thrown(space, r, boxes, teams, looks)
 		else:
 			_flight(space, r, boxes, teams)
