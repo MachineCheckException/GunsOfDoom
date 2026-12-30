@@ -46,7 +46,7 @@ func for_side(side: int) -> Dictionary:
 	elif Plan.blocked(status.stage):
 		obj.detail = "Выбейте врага из круга"
 	else:
-		obj.detail = "Прикройте груз до вывоза"
+		obj.detail = "Держите круг до вывоза"
 	return obj
 
 func _clear_pad() -> void:
@@ -62,7 +62,7 @@ func _reset() -> void:
 	status.stage = Plan.DEPOT
 	status.until = 0
 	status.title = "ГРУЗ В ЦЕХУ"
-	status.detail = "Заберите кейс и выведите через A или B"
+	status.detail = "Доставьте кейс на A или B"
 	_ready_at = room.tick + HZ / 2
 
 func _present(f) -> bool:
@@ -105,7 +105,7 @@ func _transit() -> void:
 	_clear_pad()
 	status.stage = Plan.TRANSIT
 	status.title = "ПЕРЕХВАТ"
-	status.detail = "Последняя отметка груза · прикройте выходы"
+	status.detail = "Засечка · прикройте выходы"
 	status.until = 0
 
 func _drop(f) -> void:
@@ -124,8 +124,8 @@ func _drop(f) -> void:
 		cargo = floor_hit.position
 		status.marks[0] = cargo
 		status.stage = Plan.DROPPED
-		status.title = "ГРУЗ НА ЗЕМЛЕ"
-		status.detail = "Подберите кейс до возврата в цех"
+		status.title = "КЕЙС УПАЛ"
+		status.detail = "Подберите кейс до возврата"
 		status.until = room.tick + HOLD
 		_ready_at = room.tick + HZ / 3
 	publish()
@@ -194,7 +194,7 @@ func _deliver(runner, exit_id: int) -> void:
 		# The public signal is fixed at the door, never on a hidden runner.
 		status.marks[0] = point
 		status.title = ("СПОР  " if enemy else "ВЫВОЗ  ") + Plan.SITES[exit_id]
-		status.detail = "Удерживайте круг" if enemy else "Остановите вывоз · встаньте в круг"
+		status.detail = "Удерживайте круг" if enemy else "Войдите в круг для перехвата"
 	if not enemy:
 		status.progress += 1
 	if status.progress >= status.total:

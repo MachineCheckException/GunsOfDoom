@@ -16,6 +16,7 @@ const WOUND := 9
 const FLAG := 10
 const CHARGE := 12
 const SITE := 13
+const CASE := 15
 const AID := Color("78f3b8")
 var _run
 var _signals
@@ -118,7 +119,9 @@ func _sample() -> Dictionary:
 		for i in range(_signals.targets.rows.size() - 1, -1, -1):
 			var row: Dictionary = _signals.targets.rows[i]
 			var kind := GOAL if row.color == ORANGE else Marks.Kind.COVER
-			if row.get("charge", false):
+			if row.get("case_tag", false):
+				kind = CASE
+			elif row.get("charge", false):
 				kind = CHARGE
 			elif row.has("site"):
 				kind = SITE + row.site
@@ -126,7 +129,7 @@ func _sample() -> Dictionary:
 				kind = FLAG + row.side
 			_pin(pins, center, row.at, kind)
 		hint = "%s   %d м" % [primary.name, roundi(here.distance_to(primary.at))]
-		if _signals._scenario == Rules.MISSION and measure(hint, 9) > 72:
+		if _signals._scenario in [Rules.MISSION, Rules.ESCAPE] and measure(hint, 9) > 72:
 			hint = primary.name
 		ink = primary.color
 	elif not goals.is_empty():
@@ -172,6 +175,12 @@ func draw_wounds(hud) -> void:
 func _pin_shape(point: Vector2, kind: int) -> void:
 	if kind == WOUND:
 		cross_mark(self, point, 3)
+	elif kind == CASE:
+		draw_rect(Rect2(point - Vector2(5, 4), Vector2(10, 8)), COAL)
+		draw_rect(Rect2(point - Vector2(4, 2), Vector2(8, 5)), ORANGE)
+		draw_rect(Rect2(point - Vector2(2, 3), Vector2(4, 1)), ORANGE)
+		for x in [-2, 2]:
+			draw_rect(Rect2(point + Vector2(x, -2), Vector2(1, 5)), COAL)
 	elif kind >= SITE:
 		draw_rect(Rect2(point - Vector2(4, 4), Vector2(9, 9)), COAL)
 		caption(point.x, point.y, "A" if kind == SITE else "B", 9, ORANGE if kind == SITE else BLUE, MID, true)

@@ -4,11 +4,13 @@ extends RefCounted
 const Canvas = preload("res://logic/arena_canvas.gd")
 const Rules = preload("res://logic/party_rules.gd")
 const Layout = preload("res://logic/arena_layout.gd")
+const Escape = preload("res://logic/escape_plan.gd")
 const Path = preload("res://logic/objective_path.gd")
 const SIDES = preload("res://logic/duel_panel.gd").TEAM_COLORS
 const FRAME := Rect2(128, 26, 224, 220)
 var rows: Array[Dictionary] = []
 var route := Path.new()
+var _other_route: Path
 var title := ""
 var sites := false
 var _bases := PackedVector3Array()
@@ -28,7 +30,7 @@ func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> 
 	clear()
 	if not run.online or not run.friends:
 		return
-	sites = scenario in [Rules.CHARGE_ONE, Rules.CHARGE, Rules.CHARGE_FIVE]
+	sites = scenario in [Rules.CHARGE_ONE, Rules.CHARGE, Rules.CHARGE_FIVE, Rules.ESCAPE]
 	if marks.is_empty():
 		return
 	if scenario in [Rules.POINT, Rules.MOVING]:
@@ -38,6 +40,8 @@ func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> 
 			_add(marks[1], "Далее", "2", Canvas.BLUE)
 	elif scenario == Rules.FLAGS and marks.size() >= 4 and run.local_team in [0, 1]:
 		_flags(marks, status, run.local_team, run.local_slot)
+	elif scenario == Rules.ESCAPE:
+		_escape(marks, status, run)
 	elif scenario == Rules.PAYLOAD:
 		_cargo(marks, status, run.layout.arena)
 	elif scenario == Rules.MISSION:
@@ -113,6 +117,53 @@ func _progress(row: Dictionary, status: Dictionary) -> void:
 		var fraction := clampf(float(status.get("progress", 0)) / total, 0, 1)
 		row.detail = "%d%%" % roundi(fraction * 100)
 		row.progress = fraction
+
+func _escape(marks: PackedVector3Array, status: Dictionary, run) -> void:
+	var stage: int = status.get("stage", -1)
+	if marks.size() != 3 or stage < 0 or stage >= Escape.OUT or run.local_team not in [0, 1]:
+		return
+	var carrier: int = status.get("carrier", -1)
+	var ours: bool = carrier >= 0
+	var live := Escape.site(stage)
+	title = "Побег с грузом"
+	if live >= 0:
+		var paused := Escape.blocked(stage)
+		var action := "Удержать" if ours else "Отбить"
+		if paused:
+			action = "Зачистить" if ours else "Стоп"
+		var label: String = Escape.SITES[live]
+		var color := Canvas.DANGER if paused or not ours else Canvas.BLUE
+		_add(marks[live+1], action + " " + label, label, color)
+		rows.back().site = live
+		_progress(rows.back(), status)
+		if paused:
+			rows.back().detail = "Пауза"
+		elif status.get("total", 0) > 0:
+			var left: float = float(status.total - status.get("progress", 0)) / 70.0
+			rows.back().detail = "%.1f с" % maxf(0.0, left)
+		return
+	var carrying: bool = stage == Escape.TRANSIT and ours and run.local_slot == carrier
+	if stage != Escape.TRANSIT:
+		_add(marks[0], "Кейс", "", Canvas.ORANGE)
+		rows.back().detail = "В цеху" if stage == Escape.DEPOT else "На земле"
+		if stage == Escape.DROPPED and status.get("until", 0) > run.arena._server_tick:
+			var left: int = status.until - run.arena._server_tick
+			rows.back().name = "Кейс %d с" % ceili(left / 70.0)
+		rows.back().case_tag = true
+	elif not carrying:
+		_add(marks[0], "Прикрыть" if ours else "Перехват", "", Canvas.BLUE if ours else Canvas.DANGER)
+		rows.back().detail = "Наш груз" if ours else "Засечка"
+		rows.back().case_tag = true
+	var here: Vector3 = run.runner.position
+	var closer := int(here.distance_squared_to(marks[2]) < here.distance_squared_to(marks[1]))
+	for i in 2:
+		var index := closer if i == 0 else 1 - closer
+		var gate: String = Escape.SITES[index]
+		_add(marks[index+1], "%s · %d с" % [gate, Escape.SECONDS[index]], gate, Canvas.ORANGE if index == 0 else Canvas.BLUE)
+		rows.back().detail = Escape.NAMES[index]
+		rows.back().site = index
+	if carrying:
+		rows[1].alternate = true
 
 func _cargo(marks: PackedVector3Array, status: Dictionary, arena: int) -> void:
 	title = "Попытка %d" % clampi(status.get("stage", 1), 1, 2)
@@ -214,8 +265,11 @@ func draw_field(panel, area: Rect2) -> void:
 	for i in mini(2, rows.size()):
 		_world(panel, rows[i], area)
 
-func _walk(hud, run, end: Vector3, color: Color) -> float:
-	var path := route.find(run.world, run.layout.arena, run.runner.position, end)
+func _walk(hud, run, end: Vector3, color: Color, second := false) -> float:
+	if second and not _other_route:
+		_other_route = Path.new()
+	var cache := _other_route if second else route
+	var path := cache.find(run.world, run.layout.arena, run.runner.position, end)
 	if path.size() < 2:
 		return 0
 	var points := PackedVector2Array()
@@ -237,6 +291,12 @@ func _walk(hud, run, end: Vector3, color: Color) -> float:
 
 func _badge(hud, at: Vector2, row: Dictionary) -> void:
 	hud.draw_circle(at, 9.0, Canvas.COAL)
+	if row.get("case_tag", false):
+		hud.draw_rect(Rect2(at - Vector2(6, 3), Vector2(12, 8)), row.color)
+		hud.draw_rect(Rect2(at - Vector2(3, 5), Vector2(6, 2)), row.color)
+		for x in [-3, 3]:
+			hud.draw_line(at + Vector2(x, -3), at + Vector2(x, 5), Canvas.COAL, 1.6)
+		return
 	if row.get("charge", false):
 		hud.draw_rect(Rect2(at - Vector2(6, 3), Vector2(12, 8)), row.color)
 		hud.draw_rect(Rect2(at - Vector2(3, 5), Vector2(6, 2)), row.color)
@@ -276,6 +336,8 @@ func _cart_track(hud) -> void:
 func draw_map(hud, run) -> void:
 	if not track.is_empty():
 		_cart_track(hud)
+	var alternatives: bool = rows.size() == 2 and rows[1].get("alternate", false)
+	var second := _walk(hud, run, rows[1].at, rows[1].color, true) if alternatives else 0.0
 	var meters := _walk(hud, run, rows[0].at, rows[0].color)
 	hud.caption(367, 57, title, 13, Canvas.CHALK, Canvas.LEFT, true)
 	var frame := FRAME.grow(-4)
@@ -287,9 +349,14 @@ func draw_map(hud, run) -> void:
 		var row := rows[i]
 		var point: Vector2 = hud._project(row.at)
 		# A planted or dropped charge wins over a nearby site letter.
-		if i == 0 or not rows[0].get("charge", false) or point.distance_to(hud._project(rows[0].at)) >= 17:
+		if i == 0 or not (rows[0].get("charge", false) or rows[0].get("case_tag", false)) \
+				or point.distance_to(hud._project(rows[0].at)) >= 17:
 			_badge(hud, point.clamp(frame.position, frame.end).round(), row)
 		var distance := roundi(row.at.distance_to(run.runner.position))
+		if alternatives:
+			var length := meters if i == 0 else second
+			if length > 0.0:
+				distance = roundi(length)
 		var y := 82 + i * 27
 		_badge(hud, Vector2(375, y), row)
 		hud.caption(389, y - 5, row.name, 11, row.color, Canvas.LEFT, true)
@@ -297,5 +364,5 @@ func draw_map(hud, run) -> void:
 		if row.has("detail"):
 			description = row.detail + "   " + description
 		hud.caption(389, y + 6, description, 10 if Canvas.measure(description, 10) < 80 else 9, Canvas.CHALK)
-	if meters > 0.0:
+	if meters > 0.0 and not alternatives:
 		hud.caption(367, 77 + rows.size() * 27, "Путь   %d м" % roundi(meters), 10, rows[0].color)

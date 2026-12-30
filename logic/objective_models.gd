@@ -5,6 +5,7 @@ const Rules = preload("res://logic/party_rules.gd")
 const Layout = preload("res://logic/arena_layout.gd")
 const FLAGS := [preload("res://art/objectives/flag_red.glb"), preload("res://art/objectives/flag_gold.glb")]
 const CLOTH = preload("res://shaders/pennant.gdshader")
+const Escape = preload("res://logic/escape_visual.gd")
 const CARGO = preload("res://art/objectives/cargo.glb")
 const CAPSULE = preload("res://art/objectives/capsule.glb")
 const Zone = preload("res://logic/royale_zone.gd")
@@ -21,6 +22,7 @@ var _cloth := ShaderMaterial.new()
 var _docks: Array[MeshInstance3D] = []
 var _poles: Array[MeshInstance3D] = []
 var _flags: Array[MeshInstance3D] = []
+var _escape: Escape
 var _cargo: Node3D
 var _axles: Array[MeshInstance3D] = []
 var _track: Array[Vector3] = []
@@ -49,6 +51,7 @@ func clear() -> void:
 	_docks.clear()
 	_poles.clear()
 	_flags.clear()
+	_escape = null
 	_cargo = null
 	_axles.clear()
 	_track.clear()
@@ -73,6 +76,10 @@ func _prepare(scenario: int) -> void:
 	if _mode != -1:
 		clear()
 	_mode = scenario
+	if scenario == Rules.ESCAPE:
+		_escape = Escape.new()
+		add_child(_escape)
+		return
 	if scenario == Rules.ROYALE:
 		var cylinder := CylinderMesh.new()
 		cylinder.cap_top = false
@@ -228,14 +235,15 @@ func sync(run) -> void:
 	var rules: Dictionary = state.get("rules", {})
 	var scenario := Rules.scenario(rules)
 	var charge := Rules.charge(rules)
-	if state.get("phase") != Rules.LIVE or (not charge and scenario not in [Rules.FLAGS, Rules.PAYLOAD, Rules.ROYALE]):
+	if state.get("phase") != Rules.LIVE or (not charge and scenario not in [Rules.FLAGS, Rules.PAYLOAD, Rules.ROYALE, Rules.ESCAPE]):
 		if _mode != -1:
 			clear()
 		return
 	var objective: Dictionary = state.get("objective", {})
 	var marks: Array = objective.get("marks", [])
 	var stage: int = objective.get("stage", 0)
-	if (scenario == Rules.FLAGS and marks.size() != 4) \
+	if (scenario == Rules.ESCAPE and (marks.size() != 3 or not objective.has("stage") or stage < 0 or stage >= Escape.Plan.OUT)) \
+			or (scenario == Rules.FLAGS and marks.size() != 4) \
 			or (scenario == Rules.PAYLOAD and (marks.is_empty() or stage not in [1, 2])) \
 			or (charge and (marks.size() != 3 or not _placed(state, run.local_team, stage))):
 		hide()
@@ -260,7 +268,9 @@ func sync(run) -> void:
 	_prepare(scenario)
 	var arena := Rules.arena(rules)
 	_ray.collision_mask = Layout.mask(arena)
-	if scenario == Rules.FLAGS:
+	if scenario == Rules.ESCAPE:
+		_escape.sync(run, camera.global_position, objective, _sighted)
+	elif scenario == Rules.FLAGS:
 		_present_flags(run, camera.global_position, marks, stage)
 	elif charge:
 		_present_capsule(run, camera.global_position, marks[2], stage)
