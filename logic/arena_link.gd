@@ -10,6 +10,7 @@ const FloorGear = preload("res://logic/floor_gear.gd")
 const InputWindow = preload("res://logic/net_input.gd")
 const RoomWire = preload("res://logic/party_wire.gd")
 const DeviceWire = preload("res://logic/device_wire.gd")
+const Combat = preload("res://logic/net_combat.gd")
 const Rules = preload("res://logic/party_rules.gd")
 const JOIN_TIMEOUT := 4000
 const IDLE_TIMEOUT := 6000
@@ -51,6 +52,7 @@ var interrupted := PackedByteArray()
 var _member := 0
 var _room_assembly := Frame.Assembly.new()
 var _device_inbox := DeviceWire.new()
+var _combat := Combat.new()
 var _next_ping := 0
 var _sent_hello := false
 var _packed := false
@@ -162,6 +164,7 @@ func leave(deliberate := true) -> void:
 	room_state = {}
 	_room_assembly = Frame.Assembly.new()
 	_device_inbox = DeviceWire.new()
+	_combat = Combat.new()
 	_slot = -1
 	_meter = Meter.new()
 	_team = -1
@@ -258,7 +261,10 @@ func _physics_process(_delta: float) -> void:
 		var data := link.get_packet()
 		if sender == 1 and not data.is_empty():
 			_meter.incoming += data.size()
-			_receive(data)
+			# In-process practice still submits raw events synchronously.
+			# Network peers must always attach their combat generation.
+			if data[0] not in Combat.EVENTS and data[0] != Wire.Kind.EVENTS:
+				_receive(data)
 	var now := Time.get_ticks_msec()
 	if link != _peer:
 		return
@@ -316,6 +322,7 @@ func _room_packet(data: PackedByteArray) -> void:
 			room_state = state
 			if starting:
 				_device_inbox = DeviceWire.new()
+				_combat = Combat.new()
 				_slot = Rules.player(state, _member).slot
 				_team = -1 if state.rules.mode == Rules.FFA else Wire.side(_slot)
 				_server_tick = maxi(0, state.start_tick - 1)
@@ -341,8 +348,11 @@ func _receive(data: PackedByteArray) -> void:
 			_room_packet(data)
 			return
 		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.MARK, Wire.Kind.DEVICE, Wire.Kind.DEVICE_PART, Wire.Kind.SHOT,
-				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
+				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME, Wire.Kind.COMBAT]:
 			return
+	if data[0] == Wire.Kind.COMBAT:
+		_combat.receive(data, _slot, room_state.get("round_id", 0), room_state.get("start_tick", 0), _dispatch)
+		return
 	if data[0] in [Wire.Kind.DEVICE, Wire.Kind.DEVICE_PART]:
 		if _slot >= 0:
 			var device := _device_inbox.receive(data)
@@ -430,6 +440,7 @@ func _dispatch(data: PackedByteArray) -> void:
 					if state.life != _life:
 						_new_life(state.life)
 					snapshot.emit(roster)
+					_combat.observe(roster, _slot, _dispatch)
 					return
 		Wire.Kind.SHOT:
 			if _slot >= 0 and data.size() > 2 and data[1] < limit:
@@ -457,12 +468,12 @@ func _dispatch(data: PackedByteArray) -> void:
 			if _slot >= 0 and Wire.valid_frag(data, limit) and data.decode_u32(1) >= room_state.get("start_tick", 0):
 				elimination.emit(data.decode_u32(1), data[5], data[6] - 1, data[7], data[8])
 		Wire.Kind.HURT:
-			if _slot >= 0 and data.size() == 17 and data[1] < limit and data[2] < limit \
-					and Wire.valid_hurt(data[3], data[16]):
+			if _slot >= 0 and Wire.valid_hurt_packet(data, limit):
 				var p := Wire.vector(data, 4)
 				if p.is_finite() and p.length() < 250:
-					hurt.emit(data[1], data[2], data[3], p)
-					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4),
+					var amount := Wire.hurt_amount(data)
+					hurt.emit(data[1], data[2], amount, p)
+					impact.emit(data[1], data[2], amount, p, data[16] & 3, bool(data[16] & 4),
 							(data[16] >> 3) & 3, int(bool(data[16] & Wire.FRIENDLY_HIT)))
 
 func hold(pressed: bool) -> void:

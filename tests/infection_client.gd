@@ -37,8 +37,8 @@ func _run() -> void:
 	if failed:
 		return
 	await _capture("start")
-	room.start_tick = room.tick - 8 * 70
-	await _wait()
+	# Keep the actual unsigned clock on the wire through the head start.
+	await _wait(8 * 70)
 	var hunter = room.variant.by_slot(alpha.local_slot)
 	var first: Run = survivors.pop_front()
 	var foe = room.variant.by_slot(first.local_slot)

@@ -95,6 +95,7 @@ var score_on_kill := true
 var _sound := Sound.new()
 var _rng := RandomNumberGenerator.new()
 var _life_id := 0
+var slot_lives := PackedInt64Array()
 var _space: PhysicsDirectSpaceState3D
 var _window := InputWindow.new()
 var ground := FloorGear.new()
@@ -106,6 +107,7 @@ var _cover_damage: Dictionary[RID, int] = {}
 var _firing: Array[Fighter] = []
 
 func _ready() -> void:
+	slot_lives.resize(Wire.TEAM_SLOTS)
 	_rng.randomize()
 	_sound.muted = true
 	add_child(_sound)
@@ -178,6 +180,7 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 	f.body.update_camera()
 	_life_id += 1
 	f.life = _life_id
+	slot_lives[f.slot] = f.life
 	f.life_start = tick
 	f.ack = 0
 	f.received = 0

@@ -37,6 +37,9 @@ func _run() -> void:
 	_check(a.online and room.friendly_fire and room.fighters.size() == 3, "teams without bots")
 	var actor := room.fighters[a.arena._peer.get_unique_id()]
 	var report := a.review
+	# The two spawns are farther apart than a pistol round can travel.
+	var rival := room.fighters[b.arena._peer.get_unique_id()]
+	rival.body.position = actor.body.position + Vector3(3, 0, 0)
 	actor.body.armor = 25
 	_strike(a, b, 33, Zones.BODY)
 	_strike(b, a, 18, Zones.LEGS)

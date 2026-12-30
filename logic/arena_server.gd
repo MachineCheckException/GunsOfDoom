@@ -5,6 +5,8 @@ const Teams = preload("res://logic/team_match.gd")
 const Friends = preload("res://logic/party_server.gd")
 const Packet = preload("res://logic/party_wire.gd")
 const Frame = preload("res://logic/net_frame.gd")
+const Combat = preload("res://logic/net_combat.gd")
+var _sequence := 0
 const CONNECT_TIMEOUT := 4000
 const IDLE_TIMEOUT := 8000
 var teams := Teams.new()
@@ -29,20 +31,36 @@ func _ready() -> void:
 	add_child(teams)
 	party.name = "Friends"
 	add_child(party)
-	income.connect(_send_income)
-	teams.income.connect(_send_income)
-	party.income.connect(_send_income)
-	outgoing.connect(_broadcast_to.bind(fighters))
-	teams.outgoing.connect(_bundle.bind(_team_events, teams.fighters))
-	party.outgoing.connect(_bundle.bind(_party_events, party.members))
+	income.connect(_send_income.bind(self))
+	teams.income.connect(_send_income.bind(teams))
+	party.income.connect(_send_income.bind(party))
+	outgoing.connect(_duel_event)
+	teams.outgoing.connect(_bundle.bind(_team_events, teams.fighters, teams))
+	party.outgoing.connect(_bundle.bind(_party_events, party.members, party))
 	snapshot_ready.connect(_send_snapshot)
 	teams.ground.enabled = true
 	teams.snapshot_ready.connect(_send_snapshot.bind(_team_events, teams.fighters))
 	party.snapshot_ready.connect(_send_snapshot.bind(_party_events, party.members))
 
-func _send_income(id: int, reason: int, amount: int) -> void:
-	if _peer:
-		Wire.send(_peer, id, Wire.income(reason, amount))
+func _stamp(data: PackedByteArray) -> void:
+	_sequence = (_sequence % 0xffffffff) + 1
+	data.encode_u32(1, _sequence)
+
+func _send_income(id: int, reason: int, amount: int, source) -> void:
+	if _peer and source.fighters.has(id):
+		var batch := PackedByteArray()
+		Combat.append(batch, Wire.income(reason, amount), tick, party.round_id if source == party else 0,
+				source.slot_lives, source.fighters[id].slot)
+		_stamp(batch)
+		Wire.send(_peer, id, batch)
+
+func _duel_event(data: PackedByteArray, reliable: bool) -> void:
+	if data[0] in Combat.EVENTS:
+		var batch := PackedByteArray()
+		Combat.append(batch, data, tick, 0, slot_lives)
+		_flush(batch, fighters)
+	else:
+		_broadcast_to(data, reliable, fighters)
 
 func listen(address: String, port: int) -> Error:
 	if not address.is_valid_ip_address() or port < 1 or port > 65535:
@@ -245,21 +263,20 @@ func _broadcast_to(data: PackedByteArray, reliable: bool, room: Dictionary) -> v
 		if id > 0:
 			Wire.send(_peer, id, data, reliable)
 
-func _bundle(data: PackedByteArray, reliable: bool, batch: PackedByteArray, room: Dictionary) -> void:
+func _bundle(data: PackedByteArray, reliable: bool, batch: PackedByteArray, room: Dictionary, source) -> void:
 	# Flush each room independently so a volley never crosses matches.
 	if not reliable or data[0] not in [Wire.Kind.SHOT, Wire.Kind.HURT, Wire.Kind.FRAG]:
 		_flush(batch, room)
 		_broadcast_to(data, reliable, room)
 		return
-	if batch.size() + data.size() + 1 > Wire.PACKET_LIMIT:
+	var round_id := party.round_id if source == party else 0
+	if not Combat.append(batch, data, tick, round_id, source.slot_lives):
 		_flush(batch, room)
-	if batch.is_empty():
-		batch.append(Wire.Kind.EVENTS)
-	batch.append(data.size())
-	batch.append_array(data)
+		Combat.append(batch, data, tick, round_id, source.slot_lives)
 
 func _flush(batch: PackedByteArray, room: Dictionary) -> void:
 	if not batch.is_empty():
+		_stamp(batch)
 		_broadcast_to(batch, true, room)
 		batch.clear()
 

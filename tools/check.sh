@@ -197,6 +197,7 @@ run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --mute
 run_check --headless --fixed-fps 70 --script res://tests/hud_perf.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/shooting.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/protocol.gd
+run_check --headless --fixed-fps 70 --script res://tests/combat_events.gd
 run_check --headless --fixed-fps 70 --script res://tests/frame_repair.gd
 run_check --headless --fixed-fps 70 --script res://tests/command_timing.gd
 run_check --headless --fixed-fps 70 --script res://tests/interpolation.gd

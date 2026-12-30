@@ -6,11 +6,11 @@ const Runner = preload("res://logic/runner.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 
 enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
-	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME, REFRESH, REPAIR, GROUND, TAKE, EQUIPPED, FRAG, TRADE, MARK, DEVICE, DEVICE_PART }
+	OPTIONS, FRAME, BATCH, PART, EVENTS, BUY, AIM, RECEIPT, INCOME, REFRESH, REPAIR, GROUND, TAKE, EQUIPPED, FRAG, TRADE, MARK, DEVICE, DEVICE_PART, COMBAT }
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
-const REVISION := 23
+const REVISION := 24
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
@@ -78,7 +78,7 @@ static func events(data: PackedByteArray) -> Array[PackedByteArray]:
 			if length != 9 or not valid_frag(data.slice(index, index + length), TEAM_SLOTS):
 				return []
 		elif data[index] == Kind.HURT:
-			if length != 17 or not valid_hurt(data[index + 3], data[index + 16]):
+			if not valid_hurt_packet(data.slice(index, index + length)):
 				return []
 		elif data[index] == Kind.SHOT:
 			var weapon := data[index + 2]
@@ -202,16 +202,29 @@ static func endpoints(data: PackedByteArray) -> PackedVector3Array:
 	return ends
 
 static func hurt(victim: int, attacker: int, amount: int, origin: Vector3, zone := 0, lethal := false, shield := 0, ally := false) -> PackedByteArray:
-	var data := packet(Kind.HURT, 17)
+	# A juggernaut can absorb more than 255 in one shotgun volley.
+	var large := amount > 100 + Ballistics.MAX_SHIELD
+	var data := packet(Kind.HURT, 18 if large else 17)
 	data[1] = victim
 	data[2] = attacker
-	data[3] = amount
+	data[3] = amount & 255
+	if large:
+		data[17] = amount >> 8
 	_put_vector(data, 4, origin)
 	data[16] = zone | (int(lethal) << 2) | (shield << 3) | (FRIENDLY_HIT if ally else 0)
 	return data
 
+static func hurt_amount(data: PackedByteArray) -> int:
+	return data[3] | ((data[17] << 8) if data.size() == 18 else 0)
+
+static func valid_hurt_packet(data: PackedByteArray, limit := TEAM_SLOTS) -> bool:
+	if data.size() not in [17, 18] or data[0] != Kind.HURT or data[1] >= limit or data[2] >= limit:
+		return false
+	var amount := hurt_amount(data)
+	return (data.size() == 18) == (amount > 100 + Ballistics.MAX_SHIELD) and valid_hurt(amount, data[16])
+
 static func valid_hurt(amount: int, flags: int) -> bool:
-	return amount > 0 and amount <= 100 + Ballistics.MAX_SHIELD and (flags & 3) < 3 and ((flags & ~FRIENDLY_HIT) >> 3) <= SHIELD_BROKEN
+	return amount > 0 and amount <= MAX_HP + Ballistics.MAX_SHIELD and (flags & 3) < 3 and ((flags & ~FRIENDLY_HIT) >> 3) <= SHIELD_BROKEN
 
 # Only the recipient gets this optional notification. The balance is always
 # read from snapshots, so older revision 9 clients can ignore this message.
