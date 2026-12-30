@@ -22,7 +22,7 @@ func _initialize() -> void:
 
 func _check(ok: bool, message: String) -> void:
 	if not ok:
-		printerr("FAIL fire stick: ", message)
+		printerr("FAIL fire swipe: ", message)
 		failures += 1
 
 func _touch(id: int, pos: Vector2, down := true, canceled := false) -> void:
@@ -41,7 +41,8 @@ func _drag(id: int, pos: Vector2) -> void:
 
 func _capture(label: String) -> void:
 	await process_frame
-	await RenderingServer.frame_post_draw
+	await process_frame
+	RenderingServer.force_draw(false)
 	var frame := root.get_texture().get_image()
 	_check(frame.save_png(photos.path_join("fire_" + label + ".png")) == OK, "capture " + label)
 
@@ -71,53 +72,51 @@ func _angles() -> void:
 	_drag(0, at + Vector2.LEFT * 30)
 	_touch(0, at, false, true)
 	_idle("canceled tap fired")
-	var full := deg_to_rad(108.0) / HZ
 	for dir: Vector2 in [Vector2.ZERO, Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
 		var origin := at + dir * 31
-		_touch(0, origin)
-		var held := game.take_command()
-		_check(held.shoot and held.look == Vector2.ZERO, "rim press turned " + str(dir))
-		_drag(0, origin + Vector2(1.5, -1.5))
-		_check(game.take_command().look == Vector2.ZERO, "diagonal jitter")
-		_drag(0, origin + Vector2.RIGHT * 26)
-		var angle := 0.0
-		var steady := true
-		# A single drag followed by a full second with no further events.
-		for tick in HZ:
-			var cmd := game.take_command()
-			angle += cmd.look.x
-			steady = steady and cmd.shoot and cmd.move == Vector2.ZERO and cmd.look.is_equal_approx(Vector2.RIGHT * full)
-		_check(steady and absf(rad_to_deg(angle) - 108.0) < 0.001, "held yaw from " + str(dir))
-		_drag(0, origin + Vector2.UP * 200)
-		_check(game.take_command().look.is_equal_approx(Vector2.DOWN * full * 0.77), "vertical cap")
-		_drag(0, origin + Vector2(-60, 80))
-		_check(game.take_command().look.is_equal_approx(Vector2(-0.6, -0.8 * 0.77) * full), "diagonal cap")
-		_drag(0, origin)
-		held = game.take_command()
-		_check(held.look == Vector2.ZERO and held.shoot, "return to neutral")
-		_drag(0, origin + Vector2.LEFT * 40)
-		_touch(0, origin, false)
-		_idle("release retained steering")
+		for speed in Pad.AIM_SPEEDS.size():
+			pad.set_look_index(speed)
+			var offset := Vector2(-14, -8)
+			_touch(1, pad.center)
+			_drag(1, pad.center + offset)
+			var normal := game.take_command().look
+			_touch(1, pad.center + offset, false)
+			_touch(0, origin)
+			var held := game.take_command()
+			_check(held.shoot and held.look == Vector2.ZERO, "rim press turned " + str(dir))
+			_drag(0, origin + offset)
+			var moved := game.take_command()
+			_check(normal.length() > 0 and moved.look.is_equal_approx(normal) and moved.shoot, "match ordinary look")
+			var last := origin + offset
+			for point: Vector2 in [pad.jump, pad.aim_button, pad.pause, pad.stick_home, pad.fire + Vector2(70, 0)]:
+				_drag(0, point)
+				var delta := point - last
+				var expected := Vector2(delta.x, -delta.y * Pad.PITCH_SCALE) * (270.0 / pad.size.y * 0.0105 * float(Pad.AIM_SPEEDS[speed]))
+				var cmd := game.take_command()
+				_check(cmd.shoot and cmd.look.is_equal_approx(expected) and not cmd.aim and not cmd.jump \
+						and cmd.move == Vector2.ZERO and game.mode == Run.Mode.PLAY, "cross control " + str(point))
+				last = point
+			for tick in HZ:
+				var still := game.take_command()
+				_check(still.shoot and still.look == Vector2.ZERO, "stationary finger drift")
+			_drag(0, last + offset * 0.25)
+			_drag(0, last + offset)
+			_touch(0, last + offset, false)
+			var up := game.take_command()
+			_check(not up.shoot and up.look.is_equal_approx(normal), "preserve motion before release")
+			_drag(0, origin)
+			_idle("release retained steering")
+	pad.set_look_index(1)
 
 func _sensitivity() -> void:
-	_touch(0, pad.fire)
-	var previous := 0.0
-	for d in range(3, 27):
-		_drag(0, pad.fire + Vector2.RIGHT * d)
-		var speed := rad_to_deg(game.take_command().look.x) * HZ
-		_check(speed > previous and speed <= 108.001, "response at " + str(d))
-		if d == 5:
-			_check(speed < 5.0, "fine aim too fast")
-		if d == 14:
-			_check(speed > 20.0 and speed < 45.0, "mid travel")
-		previous = speed
-	for factor in [0.2, 0.6, 1.0, 1.5]:
+	for factor: float in [0.2, 0.6, 1.0, 1.5]:
 		pad.fire_sensitivity = factor
-		var speed := rad_to_deg(game.take_command().look.x) * HZ
-		_check(absf(speed - 180.0 * factor) < 0.001, "fire sensitivity " + str(factor))
-	pad.fire_sensitivity = 0.6
-	_touch(0, pad.fire, false)
-	previous = 0.0
+		_touch(0, pad.fire)
+		_drag(0, pad.fire + Vector2.RIGHT * 0.5)
+		_check(is_equal_approx(game.take_command().look.x, 0.00525 * factor), "fine aim " + str(factor))
+		_touch(0, pad.fire, false)
+	pad.fire_sensitivity = 1.0
+	var previous := 0.0
 	for factor in [0.5, 1.0, 1.5]:
 		pad.move_sensitivity = factor
 		var at := pad.stick_home
@@ -141,17 +140,17 @@ func _sensitivity() -> void:
 func _inversion() -> void:
 	var prefs := game.options
 	var offset := Vector2(32, -24)
-	var normal := Vector2(0.8, 0.6 * 0.77) * deg_to_rad(108.0) / HZ
+	var normal := Vector2(32, 24 * 0.77) * 0.0105 * 270.0 / pad.size.y
 	for mask in 4:
-		prefs.change(game, "fire_invert_x", mask & 1)
-		prefs.change(game, "fire_invert_y", (mask >> 1) & 1)
+		prefs.change(game, "swipe_invert_x", mask & 1)
+		prefs.change(game, "swipe_invert_y", (mask >> 1) & 1)
 		var axes := Vector2(-1 if mask & 1 else 1, -1 if mask & 2 else 1)
 		_touch(1, pad.stick_home + Vector2.UP * 32)
 		_touch(2, pad.fire)
 		_drag(2, pad.fire + offset)
 		var cmd := game.take_command()
 		_check(cmd.look.is_equal_approx(normal * axes) and cmd.shoot and cmd.move == Vector2.RIGHT, "fire direction %d" % mask)
-		_check(pad._fire_axis.is_equal_approx(offset.normalized()), "inversion flipped the thumb")
+		_drag(2, pad.fire + offset * 2)
 		_touch(3, pad.center)
 		_drag(3, pad.center + Vector2(10, -5))
 		var swipe := Vector2(10, 5 * 0.77) * 0.0105 * 270.0 / pad.size.y
@@ -160,6 +159,7 @@ func _inversion() -> void:
 		_touch(4, pad.aim_button)
 		game.runner.aim_blend = 1.0
 		game.invert_y = true
+		_drag(2, pad.fire + offset * 3)
 		var ads := game.take_command()
 		var scoped := normal * axes * Vector2(1, -1) / game.runner.magnification()
 		_check(ads.shoot and ads.aim and ads.look.is_equal_approx(scoped), "global inversion and ADS %d" % mask)
@@ -167,7 +167,7 @@ func _inversion() -> void:
 		game.runner.clear_aim()
 		_drag(2, pad.fire)
 		cmd = game.take_command()
-		_check(cmd.look == Vector2.ZERO and cmd.shoot, "inverted stick center")
+		_check(cmd.look.is_equal_approx(-normal * axes * 3) and cmd.shoot, "return drag")
 		pad.release_all()
 		_idle("inverted stick retained input")
 	prefs.reset_page(game, Run.Options.STICKS_TAB)
@@ -182,19 +182,21 @@ func _fingers() -> void:
 	_touch(3, pad.fire)
 	_drag(3, pad.jump)
 	_touch(3, pad.jump, false)
-	_check(game.take_command().look == held.look, "second fire finger took over view")
+	_check(game.take_command().look == Vector2.ZERO, "second fire finger took over view")
 	_touch(3, pad.center)
 	_drag(3, pad.center + Vector2(-10, 0))
+	_drag(2, pad.fire + Vector2(32, -24))
 	var both := game.take_command()
-	_check(both.look.is_equal_approx(held.look + Vector2(-0.105, 0)), "swipe and stick did not add")
+	_check(both.look.is_equal_approx(held.look + Vector2(-0.105, 0)), "simultaneous swipes did not add")
 	pad.set_look_index(3)
-	_check(game.take_command().look == held.look, "swipe persisted or changed fire sensitivity")
+	_check(game.take_command().look == Vector2.ZERO, "swipe persisted or changed fire sensitivity")
 	_touch(3, pad.center, false)
 	pad.set_look_index(1)
 	_touch(4, pad.aim_button)
 	game.invert_y = true
 	game.ads_sensitivity = 0.65
 	game.runner.aim_blend = 1.0
+	_drag(2, pad.fire + Vector2(48, -36))
 	var ads := game.take_command()
 	var expected := held.look * Vector2(1, -1) * 0.65 / game.runner.magnification()
 	_check(ads.aim and ads.shoot and ads.look.is_equal_approx(expected), "ADS gain or inversion")
@@ -256,7 +258,7 @@ func _cache() -> void:
 	_drag(1, pad.fire + Vector2.RIGHT * 40)
 	await process_frame
 	await process_frame
-	_check(draws == 1, "changed direction not drawn")
+	_check(draws == 0, "fixed button moved")
 	draws = 0
 	for tick in 8:
 		_drag(1, pad.fire + Vector2.RIGHT * (40 + tick))
@@ -275,7 +277,7 @@ func _test() -> void:
 	game.reset()
 	pad = game.touch
 	_check(Engine.physics_ticks_per_second == HZ, "simulation frequency")
-	_check(pad.move_sensitivity == 1.0 and pad.fire_sensitivity == 0.6, "stick defaults")
+	_check(pad.move_sensitivity == 1.0 and pad.fire_sensitivity == 1.0, "stick defaults")
 	if not photos.is_empty():
 		await _pictures()
 	pad.set_anchors_preset(Control.PRESET_TOP_LEFT, true)
@@ -288,5 +290,5 @@ func _test() -> void:
 	_fingers()
 	await _cache()
 	_interruptions()
-	print("PASS" if failures == 0 else "FAIL", " fire stick, 108 deg/s, three layouts, both inversion axes, edge starts, ADS, movement, editing and cache")
+	print("PASS" if failures == 0 else "FAIL", " fire button with free drag, three layouts, both inversion axes, edge starts, ADS, movement, editing and cache")
 	quit(1 if failures else 0)

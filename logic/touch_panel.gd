@@ -9,8 +9,6 @@ const Armory = preload("res://logic/armory_panel.gd")
 const Gyro = preload("res://logic/gyro_aim.gd")
 const Mode = Session.Mode
 const STICK_RANGE := 28.0
-const FIRE_RANGE := 26.0
-const FIRE_DEAD_ZONE := 2.5
 const PITCH_SCALE := 0.77
 const AIM_SPEEDS := [0.72, 1.0, 1.35, 1.7]
 const AIM_NAMES := ["медленный", "обычный", "быстрый", "макс."]
@@ -21,7 +19,7 @@ const TAP_MSEC := 320
 @onready var game: Session = $"../.."
 @onready var dust := game as Run
 var move_sensitivity := 1.0
-var fire_sensitivity := 0.6
+var fire_sensitivity := 1.0
 var fire_direction := Vector2.ONE
 var gyro := Gyro.new()
 var _display: Object
@@ -47,8 +45,7 @@ var _stick := Vector2.ZERO
 var _look_delta := Vector2.ZERO
 var _look_id := -1
 var _fire_id := -1
-var _fire_origin := Vector2.ZERO
-var _fire_axis := Vector2.ZERO
+var _fire_delta := Vector2.ZERO
 var _scope_id := -1
 var _scope_latched := false
 var _scope_drag := false
@@ -178,7 +175,7 @@ func release_all() -> void:
 	_last.clear()
 	_stick_id = -1
 	_fire_id = -1
-	_fire_axis = Vector2.ZERO
+	_fire_delta = Vector2.ZERO
 	_look_id = -1
 	_scope_id = -1
 	_scope_latched = false
@@ -272,9 +269,7 @@ func _begin(id: int, pos: Vector2) -> void:
 		if _fire_id >= 0:
 			return
 		_fire_id = id
-		# A tap anywhere on the button starts neutral, including its rim.
-		_fire_origin = pos
-		_fire_axis = Vector2.ZERO
+		# Capture this finger until up or cancellation, even across other controls.
 		_trigger = true
 	elif touch_layout.hit("jump", pos):
 		_jump = true
@@ -326,12 +321,7 @@ func _drag(id: int, pos: Vector2) -> void:
 		_move_stick(pos)
 		if before != _stick:
 			queue_redraw()
-	elif id == _fire_id:
-		var axis := _axis(pos - _fire_origin, FIRE_DEAD_ZONE, FIRE_RANGE)
-		if not axis.is_equal_approx(_fire_axis):
-			_fire_axis = axis
-			queue_redraw()
-	elif id == _look_id or id == _scope_id:
+	elif id == _look_id or id == _scope_id or id == _fire_id:
 		if id == _scope_id and not _scope_drag:
 			# Reject jitter on a tap, then allow even subpixel adjustments once
 			# held. Remember the last position to avoid a jump at the cutoff.
@@ -345,7 +335,13 @@ func _drag(id: int, pos: Vector2) -> void:
 		# Positions are in logical viewport units, so a swipe over the same
 		# fraction of the display turns equally on different screen densities.
 		var delta := (pos - _last[id]) * 270.0 / size.y
-		_look_delta += Vector2(delta.x, -delta.y * PITCH_SCALE) * 0.0105 * AIM_SPEEDS[_aim_index]
+		var turn: Vector2 = Vector2(delta.x, -delta.y * PITCH_SCALE) * 0.0105 * AIM_SPEEDS[_aim_index]
+		if id == _fire_id:
+			# Keep its unconsumed motion separate so an OS cancel only
+			# discards the canceled finger, never a simultaneous free swipe.
+			_fire_delta += turn * fire_direction * fire_sensitivity
+		else:
+			_look_delta += turn
 	_last[id] = pos
 
 func _finish(id: int, pos: Vector2, canceled: bool) -> void:
@@ -379,8 +375,8 @@ func _finish(id: int, pos: Vector2, canceled: bool) -> void:
 		_look_id = -1
 	if id == _fire_id:
 		_fire_id = -1
-		_fire_axis = Vector2.ZERO
 		if canceled:
+			_fire_delta = Vector2.ZERO
 			_trigger = false
 		queue_redraw()
 
@@ -402,15 +398,8 @@ func sample(cmd: Command) -> void:
 	if _stick_id >= 0:
 		cmd.move = Vector2(-_stick.y, _stick.x)
 		cmd.sprint = _stick.length() >= 0.84
-	cmd.look += _look_delta
-	if _fire_id >= 0 and not _fire_axis.is_zero_approx():
-		# Displacement controls angular velocity. Integrate exactly once per
-		# simulation tick, independent of OS drag frequency and swipe speed.
-		var gain := lerpf(0.25, 1.0, _fire_axis.length())
-		var turn := PI * fire_sensitivity * gain / Engine.physics_ticks_per_second
-		# Only the stick's contribution changes. The thumb follows the finger
-		# and a simultaneous swipe retains its own direction.
-		cmd.look += Vector2(_fire_axis.x, -_fire_axis.y * PITCH_SCALE) * fire_direction * turn
+	cmd.look += _look_delta + _fire_delta
+	_fire_delta = Vector2.ZERO
 	if dust:
 		cmd.aim = aim_requested() and dust.runner.reload_ticks <= 0
 	cmd.shoot = cmd.shoot or _trigger or _fire_id >= 0
@@ -665,25 +654,16 @@ func _disc(at: Vector2, radius: float, down := false, primary := false) -> Color
 	return COAL if down else (ORANGE if primary else CHALK)
 
 func _trigger_icon() -> void:
-	# Keep the entire indicator in the editor's reserved 32-unit radius,
-	# even when the finger travels across other controls.
-	var engaged := _fire_id >= 0 or _trigger
-	var thumb := fire + _fire_axis * 13.0
-	var color := COAL if engaged else ORANGE
-	_disc(fire, FIRE_RANGE, false, true)
-	if not _fire_axis.is_zero_approx():
-		var angle := _fire_axis.angle()
-		draw_arc(fire, FIRE_RANGE, angle - 0.43, angle + 0.43, 16, ORANGE, 2.7, true)
-	draw_circle(thumb, 14.5, ORANGE if engaged else Color(ORANGE, 0.12), true, -1.0, true)
+	var color := _disc(fire, 26.0, _fire_id >= 0 or _trigger, true)
 	# A tilted round, visually different from the sight's four fine ticks.
 	var path := PackedVector2Array([Vector2(-4, 7), Vector2(-4, -3), Vector2(-3, -5),
 		Vector2(-3, -8), Vector2(-1.6, -11), Vector2(0, -13), Vector2(1.6,-11),
 		Vector2(3, -8), Vector2(3, -5), Vector2(4, -3), Vector2(4, 7)])
 	for i in path.size():
-		path[i] = thumb + path[i].rotated(PI / 4.0) * 0.88
+		path[i] = fire + path[i].rotated(PI / 4.0) * 0.88
 	draw_colored_polygon(path, color)
 	for i in 2:
-		var base := thumb + Vector2(-1, 1) * (5.8 + i * 1.9)
+		var base := fire + Vector2(-1, 1) * (5.8 + i * 1.9)
 		draw_line(base - Vector2(2.6, 2.6), base + Vector2(2.6, 2.6), color, 1.45, true)
 
 func _scope_icon() -> void:

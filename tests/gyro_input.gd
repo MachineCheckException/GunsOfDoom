@@ -49,12 +49,14 @@ func _fire() -> void:
 	drag.position = pad.fire + Vector2(26, 0)
 	game._input(drag)
 	var command := game.take_command()
-	var stick := PI * 0.6 / 70
+	var stick: float = 26.0 * 0.0105 * 270.0 / pad.size.y
 	_check(command.shoot and command.look.x > stick and command.look.y > 0, "sensor replaced stick or inherited touch inversion")
 	var ammo := game.runner.ammo()
 	game.step(command, DT)
 	_check(game.runner.ammo() == ammo - 1, "gyro blocked live shot")
-	game.options.change(game, "fire_invert_x", 1)
+	game.options.change(game, "swipe_invert_x", 1)
+	drag.position.x += 26
+	game._input(drag)
 	command = game.take_command()
 	_check(command.shoot and command.look.x < 0 and command.look.x > -stick, "fire inversion reversed gyro")
 	_touch(pad.fire, false)

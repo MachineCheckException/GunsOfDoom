@@ -6,7 +6,7 @@ signal edit_hud
 const Options = preload("res://logic/arena_options.gd")
 const Gyro = preload("res://logic/gyro_aim.gd")
 const TABS := ["Управление", "Интерфейс", "Графика", "Звук"]
-const MOBILE_TABS := TABS + ["Стики", "Гироскоп"]
+const MOBILE_TABS := TABS + ["Касания", "Гироскоп"]
 const MOBILE_EDGES := [11, 94, 172, 240, 294, 358, 439]
 const LABELS := {
 	"assist": "Автоогонь при удержании цели",
@@ -15,8 +15,8 @@ const LABELS := {
 	"restore": "Вернуть прицел после перезарядки",
 	"touch": "Чувствительность касаний", "mouse": "Чувствительность мыши",
 	"ads": "Чувствительность в прицеле", "invert": "Инверсия по вертикали",
-	"move_stick": "Стик движения", "fire_stick": "Стик огня",
-	"fire_invert_x": "По горизонтали", "fire_invert_y": "По вертикали",
+	"move_stick": "Стик движения", "fire_swipe": "Обзор при огне",
+	"swipe_invert_x": "По горизонтали", "swipe_invert_y": "По вертикали",
 	"gyro_invert_x": "По горизонтали", "gyro_invert_y": "По вертикали",
 	"damage": "Показывать урон и место попадания", "threat": "Направление входящего урона",
 	"dot": "Цвет прицела", "stats": "Частота кадров и сеть",
@@ -359,7 +359,7 @@ func _stick_slider(index: int) -> void:
 	var last: int = Options.CHOICES[key].size() - 1
 	var percent := roundi(Options.CHOICES[key][value] * 100.0)
 	var y := track.get_center().y
-	var hint := "Переход от ходьбы к бегу" if index == 0 else "Поворот камеры при стрельбе"
+	var hint := "Переход от ходьбы к бегу" if index == 0 else "100% — обычный обзор"
 	caption(18, y - 25, LABELS[key], 14, CHALK, LEFT, true)
 	caption(139, y - 25, hint, 12, LIGHT)
 	caption(430, y - 25, "%d%%" % percent, 15, ORANGE, RIGHT, true)
@@ -385,7 +385,7 @@ func _axis_toggle(index: int) -> void:
 	var box := rect(ROW + index)
 	var y := box.get_center().y
 	if index == 2:
-		caption(18, y, "Инверсия" if page == Options.GYRO_TAB else "Инверсия стика огня", 13, CHALK, LEFT, true)
+		caption(18, y, "Инверсия" if page == Options.GYRO_TAB else "Инверсия огня", 13, CHALK, LEFT, true)
 	draw_rect(box, PRESSED if _pressed == ROW + index else PLATE)
 	caption(box.position.x + 8, y, LABELS[key], 12, CHALK)
 	toggle_switch(Vector2(box.end.x - 22, y), bool(_prefs.values[key]))
@@ -395,7 +395,7 @@ func _gyro_page() -> void:
 	if not gyro.available:
 		caption(224, 110, "Гироскоп недоступен", 18, CHALK, MID, true)
 		caption(224, 137, "На устройстве не обнаружен датчик вращения", 13, LIGHT, MID)
-		caption(224, 159, "Для прицеливания используйте касание или стик огня", 12, LIGHT, MID)
+		caption(224, 159, "Для прицеливания ведите пальцем по экрану", 12, LIGHT, MID)
 		return
 	caption(18, 85, "Режим", 13, CHALK, LEFT, true)
 	for i in Options.GYRO_MODE.size():

@@ -26,7 +26,7 @@ const CHOICES := {
 	"assist": ["Выкл.", "В прицеле", "Всегда"],
 	"shake": TOGGLE, "flash": TOGGLE, "awards": TOGGLE, "replay": TOGGLE,
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
-	"move_stick": MOVE_SPEED, "fire_stick": FIRE_SPEED, "fire_invert_x": TOGGLE, "fire_invert_y": TOGGLE,
+	"move_stick": MOVE_SPEED, "fire_swipe": FIRE_SPEED, "swipe_invert_x": TOGGLE, "swipe_invert_y": TOGGLE,
 	"gyro_mode": GYRO_MODE, "gyro_speed": GYRO_SPEED, "gyro_invert_x": TOGGLE, "gyro_invert_y": TOGGLE,
 	"fps": FRAME_LIMIT, "quality": QUALITY, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
 	"sound": TOGGLE, "gun": LEVEL, "step": LEVEL, "effects": LEVEL,
@@ -36,7 +36,7 @@ const DEFAULTS := {
 	"assist": 0,
 	"shake": 1, "flash": 1, "awards": 1, "replay": 1,
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
-	"move_stick": 5, "fire_stick": 4, "fire_invert_x": 0, "fire_invert_y": 0,
+	"move_stick": 5, "fire_swipe": 8, "swipe_invert_x": 0, "swipe_invert_y": 0,
 	"gyro_mode": 0, "gyro_speed": 5, "gyro_invert_x": 0, "gyro_invert_y": 0,
 	"fps": 2, "quality": Quality.MEDIUM, "scale": PRESET_SCALE[Quality.MEDIUM], "palette": 0, "fullscreen": 0, "opacity": 4,
 	"sound": 1, "gun": 5, "step": 5, "effects": 5,
@@ -123,7 +123,7 @@ func rows(tab: int) -> Array:
 		3: return ["sound", "gun", "step", "effects"]
 		HELP_TAB: return ["assist"]
 		COMFORT_TAB: return ["shake", "flash", "awards", "replay"]
-		STICKS_TAB: return ["move_stick", "fire_stick", "fire_invert_x", "fire_invert_y"] if mobile else []
+		STICKS_TAB: return ["move_stick", "fire_swipe", "swipe_invert_x", "swipe_invert_y"] if mobile else []
 		GYRO_TAB: return ["gyro_mode", "gyro_speed", "gyro_invert_x", "gyro_invert_y"] if mobile else []
 		_: return []
 
@@ -175,9 +175,9 @@ func apply(game, key: String) -> void:
 		"restore": game.restore_aim = enabled
 		"touch": game.touch.set_look_index(value)
 		"move_stick": game.touch.move_sensitivity = MOVE_SPEED[value]
-		"fire_stick": game.touch.fire_sensitivity = FIRE_SPEED[value]
-		"fire_invert_x": game.touch.fire_direction.x = -1.0 if enabled else 1.0
-		"fire_invert_y": game.touch.fire_direction.y = -1.0 if enabled else 1.0
+		"fire_swipe": game.touch.fire_sensitivity = FIRE_SPEED[value]
+		"swipe_invert_x": game.touch.fire_direction.x = -1.0 if enabled else 1.0
+		"swipe_invert_y": game.touch.fire_direction.y = -1.0 if enabled else 1.0
 		"gyro_mode":
 			game.touch.gyro.mode = value
 			game.touch.gyro.reset_motion()
