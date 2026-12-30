@@ -1,6 +1,7 @@
 extends RefCounted
 ## One instrumented target. Firearms consume a round in Runner, then the
 ## range tracks one shot and the exact number of pellet contacts separately.
+const Gear = preload("res://logic/ordnance.gd")
 const Data = preload("res://logic/arena_range.gd")
 const Runner = preload("res://logic/runner.gd")
 const Rules = preload("res://logic/ballistics.gd")
@@ -41,6 +42,10 @@ var hp := 100
 var armor := 0
 var burst := 0
 var elapsed := 0.0
+var ordnance := Gear.new()
+var _pending: Dictionary[int, bool] = {}
+var _flight_space: PhysicsDirectSpaceState3D
+var _next_step := 0.0
 var _reports: Dictionary[Vector4i, Report] = {}
 var _ray := PhysicsRayQueryParameters3D.new()
 var _started := 0.0
@@ -51,6 +56,8 @@ var _rounds := 0
 var _misses := 0
 
 func _init() -> void:
+	ordnance.damage.connect(_flight_hit)
+	ordnance.event.connect(_flight_event)
 	_ray.collision_mask = Data.MASK
 	_reports[_key()] = report
 
@@ -78,6 +85,7 @@ func configure(gun: int, distance: int, protection: int, slide: bool) -> bool:
 		return false
 	if gun == weapon and distance == metres and protection == shield and slide == moving:
 		return true
+	_cancel_flights()
 	report.current_streak = 0
 	weapon = gun
 	metres = distance
@@ -91,16 +99,78 @@ func configure(gun: int, distance: int, protection: int, slide: bool) -> bool:
 	return true
 
 func reset(all := false) -> void:
+	_cancel_flights()
 	if all:
 		_reports.clear()
 	report = Report.new()
 	_reports[_key()] = report
 	_begin()
 
-func tick(delta: float) -> void:
-	elapsed += delta
+func _advance(time: float) -> void:
+	elapsed = time
 	if moving:
 		target = Data.position(metres, elapsed - _started, true)
+
+func tick(delta: float) -> void:
+	var end := elapsed + delta
+	# Match the 70 Hz simulation exactly, even if a test advances the drill
+	# several frames at a time. The moving board is sampled on every step.
+	while ordnance.active() and _next_step <= end + .0000001:
+		_advance(_next_step)
+		_next_step += Gear.DT
+		var board := Vector4(target.x,target.y,target.z,Runner.STANDING)
+		ordnance.step(_flight_space,Data.MASK,{1:board})
+	_advance(end)
+
+func _cancel_flights() -> void:
+	# A replacement board belongs to a different exercise. Discard its
+	# predecessor's unfinished shots without reporting invented misses.
+	for id: int in _pending:
+		report.shots -= 1
+		report.pellets -= 1
+		report.opening_shots -= int(_pending[id])
+	_pending.clear()
+	ordnance.reset()
+	_flight_space = null
+
+func _flight_hit(_source: int, victim: int, amount: int, zone: int, at: Vector3, kind: int, id: int) -> void:
+	if victim != 1 or not _pending.has(id):
+		return
+	var opening := _pending[id]
+	_pending.erase(id)
+	# A splash can damage the board from metres away. Don't put a floating
+	# hole at its detonation point. Bolts always produce real entry marks.
+	var local := at - target
+	var radius := Vector2(local.x,local.z).length()
+	if kind == Rules.BOLT:
+		_mark(at,zone,opening)
+	elif local.y >= Runner.STANDING - Zones.HELMET_HEIGHT:
+		var head := Vector3.UP * (Runner.STANDING - Zones.HEAD_RADIUS)
+		if absf(local.distance_to(head) - Zones.HEAD_RADIUS) < .001:
+			_mark(at,Zones.HEAD,opening)
+	elif local.y >= .78 and absf(radius - Zones.BODY_RADIUS) < .001:
+		_mark(at,Zones.BODY,opening)
+	elif local.y >= 0 and local.y < .78 and absf(radius - .26) < .001:
+		_mark(at,Zones.LEGS,opening)
+	report.contacts += 1
+	report.zones[zone] += 1
+	var totals := Vector3i.ZERO
+	totals[zone] = amount
+	_resolve(totals,opening)
+
+func _flight_event(record: Dictionary) -> void:
+	if record.op in [Gear.END,Gear.CLEAR] and _pending.has(record.id):
+		var opening := _pending[record.id]
+		_pending.erase(record.id)
+		_resolve(Vector3i.ZERO,opening)
+
+func _launch(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3) -> void:
+	if not ordnance.active():
+		_next_step = elapsed + Gear.DT
+	var id := ordnance.launch(weapon,0,origin,dir)
+	if id:
+		_flight_space = space
+		_pending[id] = _fired(1)
 
 func _fired(count: int) -> bool:
 	var delay := Rules.PIKE_SETTLE_TIME if weapon == Rules.PIKE else Rules.RESET_TIME
@@ -165,6 +235,9 @@ func _mark(point: Vector3, zone: int, opening: bool) -> void:
 func fire(space: PhysicsDirectSpaceState3D, origin: Vector3, directions: PackedVector3Array) -> PackedVector3Array:
 	var ends := PackedVector3Array()
 	if directions.is_empty():
+		return ends
+	if weapon in [Rules.BOLT,Rules.HAMMER]:
+		_launch(space,origin,directions[0])
 		return ends
 	var opening := _fired(directions.size())
 	var reach := Rules.shot_range(weapon)

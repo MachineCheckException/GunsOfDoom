@@ -19,6 +19,8 @@ var playing := false
 var drill: Drill
 var target: Target
 var panel: RangePanel
+var projectiles
+var _draw_effects := false
 var _host: FirstPerson
 var _runner: Runner
 var _structure: StaticBody3D
@@ -33,6 +35,7 @@ func start(runner: Runner, interface: CanvasLayer, draw := true) -> void:
 		stop()
 	_host = get_parent() as FirstPerson
 	_runner = runner
+	_draw_effects = draw
 	_saved_mask = runner.collision_mask
 	_world = get_world_3d()
 	_previous_distance = Data.DEFAULT_DISTANCE
@@ -63,6 +66,8 @@ func start(runner: Runner, interface: CanvasLayer, draw := true) -> void:
 
 func _impact(amount: int, zone: int, shield: int, lethal: bool) -> void:
 	impact.emit(amount, zone, shield, lethal)
+	if panel:
+		_readout()
 
 func restart() -> void:
 	if not active:
@@ -92,6 +97,8 @@ func _release_world() -> void:
 	_lighting = null
 	_world = null
 	_host = null
+	projectiles = null
+	_draw_effects = false
 	if is_instance_valid(panel):
 		panel.hide()
 		panel.queue_free()
@@ -183,6 +190,8 @@ func tick(delta: float) -> void:
 	_weapon()
 	drill.tick(delta)
 	target.sync()
+	if projectiles:
+		projectiles.tick(delta)
 	if panel.measured != _measured():
 		_readout()
 
@@ -193,10 +202,22 @@ func distance(origin: Vector3, dir: Vector3, reach: float) -> float:
 	var hit := Zones.intersect(origin, dir, Vector4(p.x, p.y, p.z, Runner.STANDING))
 	return minf(reach, hit.x) if hit.x >= 0 else reach
 
+func _bind_flight() -> void:
+	if projectiles or not _draw_effects:
+		return
+	projectiles = load("res://logic/ordnance_view.gd").new()
+	_structure.add_child(projectiles)
+	projectiles.mask = MASK
+	projectiles.bind(_host.sound if _host else null, _runner.camera, panel.get_parent())
+	drill.ordnance.event.connect(projectiles.show_event)
+	drill.changed.connect(projectiles.clear)
+
 func fire(origin: Vector3, rays: PackedVector3Array) -> PackedVector3Array:
 	if not active or not playing:
 		return PackedVector3Array()
 	_weapon()
+	if _runner.weapon in [Rules.BOLT,Rules.HAMMER]:
+		_bind_flight()
 	var ends := drill.fire(_world.direct_space_state, origin, rays)
 	target.sync()
 	_readout()
