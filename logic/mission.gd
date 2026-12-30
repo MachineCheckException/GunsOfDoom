@@ -13,10 +13,17 @@ var warden: Actor
 var auxiliary := false
 var aux_panel: Marker3D
 var secret := false
+enum Hint { NONE, LOCKED, SWITCH, DOOR, GRATE }
+var hint := Hint.NONE
 var prompt := ""
+
 var key_at: Vector3
 var terminal: Vector3
 var pad: Vector3
+
+func _hint(kind := Hint.NONE, text := "") -> void:
+	hint = kind
+	prompt = text
 
 func reset(station: Station, task := "ВКЛЮЧИ РЕЛЕ") -> void:
 	action = task
@@ -26,7 +33,7 @@ func reset(station: Station, task := "ВКЛЮЧИ РЕЛЕ") -> void:
 	aux_panel = station.get_node_or_null("AuxTerminal")
 	warden = station.get_node_or_null("Actors/Warden")
 	secret = false
-	prompt = ""
+	_hint()
 	key_at = station.get_node("Actors/Fuse").position
 	terminal = station.get_node("Terminal").position
 	pad = station.get_node("Pad").position
@@ -114,30 +121,30 @@ func _panel(game, at: Vector3) -> bool:
 	return _within_reach(game, Rect2(Vector2(at.x, at.z) - Vector2.ONE * 0.5, Vector2.ONE))
 
 func interact(game, use: bool) -> void:
-	prompt = ""
+	_hint()
 	var station: Station = game.station
 	if online and Combat.flat_distance(game.player.position, pad) < 1.02:
 		if defended():
-			prompt = "ВЫХОД ЗАКРЫТ  /  УНИЧТОЖЬ СТРАЖА"
+			_hint(Hint.LOCKED, "ВЫХОД ЗАКРЫТ  /  УНИЧТОЖЬ СТРАЖА")
 		else:
 			game.victory()
 		return
 	if needs_auxiliary() and _panel(game, aux_panel.position):
-		prompt = "[E]  ПОДАТЬ ПИТАНИЕ"
+		_hint(Hint.SWITCH, "[E]  ПОДАТЬ ПИТАНИЕ")
 		if use:
 			auxiliary = true
-			prompt = ""
+			_hint()
 			game.toast("ЕСТЬ ПИТАНИЕ  /  ЗАПУСТИ ПЕЧЬ", 155)
 			game.sound.play("switch")
 		return
 	if fuse and not online and _panel(game, terminal):
 		if needs_auxiliary():
-			prompt = "НУЖНО ПИТАНИЕ ОТ ВТОРОГО ПУЛЬТА"
+			_hint(Hint.LOCKED, "НУЖНО ПИТАНИЕ ОТ ВТОРОГО ПУЛЬТА")
 			return
-		prompt = "[E]  " + action
+		_hint(Hint.SWITCH, "[E]  " + action)
 		if use:
 			online = true
-			prompt = ""
+			_hint()
 			station.paints["core"].set_shader_parameter("online", true)
 			game.toast("ГОТОВО  /  " + objective(), 180)
 			game.sound.play("switch")
@@ -146,14 +153,17 @@ func interact(game, use: bool) -> void:
 		if door.raised or not _within_reach(game, door.box):
 			continue
 		if door.tag == 2 and not fuse:
-			prompt = "ЗАКРЫТО  /  НАЙДИ ГОЛУБОЙ ПРЕДОХРАНИТЕЛЬ"
+			_hint(Hint.LOCKED, "ЗАКРЫТО  /  НАЙДИ ГОЛУБОЙ ПРЕДОХРАНИТЕЛЬ")
 		elif door.tag == 3 and not online:
-			prompt = "ЗАКРЫТО  /  " + objective()
+			_hint(Hint.LOCKED, "ЗАКРЫТО  /  " + objective())
 		else:
-			prompt = "[E]  СНЯТЬ РЕШЁТКУ" if door.tag == 4 else "[E]  ОТКРЫТЬ ДВЕРЬ"
+			if door.tag == 4:
+				_hint(Hint.GRATE, "[E]  СНЯТЬ РЕШЁТКУ")
+			else:
+				_hint(Hint.DOOR, "[E]  ОТКРЫТЬ ДВЕРЬ")
 			if use:
 				door.raised = true
-				prompt = ""
+				_hint()
 				game.sound.play_at("hatch", door.position)
 				if door.tag == 4:
 					secret = true

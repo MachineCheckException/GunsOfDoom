@@ -67,14 +67,24 @@ func _setup() -> void:
 	if _reachable([1, 2, 3, 4]).size() != station.rooms.size():
 		fail("unreachable floor")
 
-func _arrive(delta: float) -> void:
+func _arrive(delta: float, index: int) -> void:
 	var state := game.mission
-	if target in [LOCK, MAIN_FIRST, EXIT_LOCK, AUXILIARY, MAIN]:
+	if index in [LOCK, MAIN_FIRST, EXIT_LOCK, AUXILIARY, MAIN]:
 		var cmd := Command.new()
-		cmd.interact = true
-		cmd.look.x = (PI / 2.0 if target == EXIT_LOCK else 0.0) - game.player.yaw
+		cmd.look.x = (PI / 2.0 if index == EXIT_LOCK else 0.0) - game.player.yaw
 		game.step(cmd, delta)
-	match target:
+		var enabled := index in [AUXILIARY, MAIN]
+		if state.hint != (state.Hint.SWITCH if enabled else state.Hint.LOCKED):
+			fail("incorrect action hint at %d got %s" % [index, state.prompt])
+			return
+		if index == AUXILIARY:
+			await snap("power")
+		cmd.look = Vector2.ZERO
+		cmd.interact = true
+		game.step(cmd, delta)
+		if enabled and (state.hint != state.Hint.NONE or not state.prompt.is_empty()):
+			fail("completed switch still advertised")
+	match index:
 		4:
 			if not game.player.shotgun:
 				fail("missed scattergun")
@@ -99,8 +109,8 @@ func _arrive(delta: float) -> void:
 		MAIN:
 			if not state.online or state.goal() != state.pad:
 				fail("main switch")
-	if VIEWS.has(target):
-		snap(VIEWS[target])
+	if VIEWS.has(index):
+		snap(VIEWS[index])
 
 func _physics_process(delta: float) -> bool:
 	if waiting or stopped:
@@ -140,7 +150,7 @@ func _physics_process(delta: float) -> bool:
 	var p := game.player.position
 	var goal: Vector2 = PATH[target]
 	if Vector2(p.x, p.z).distance_to(goal) < 0.19 or game.mode == Game.Mode.WON:
-		_arrive(delta)
+		_arrive(delta, target)
 		target += 1
 		budget = 0
 		return false

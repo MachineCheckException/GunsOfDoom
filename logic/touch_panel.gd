@@ -8,6 +8,7 @@ const WeaponSelector = preload("res://logic/weapon_selector.gd")
 const Armory = preload("res://logic/armory_panel.gd")
 const Gyro = preload("res://logic/gyro_aim.gd")
 const Mode = Session.Mode
+const Hint = preload("res://logic/mission.gd").Hint
 const STICK_RANGE := 28.0
 const PITCH_SCALE := 0.77
 const AIM_SPEEDS := [0.72, 1.0, 1.35, 1.7]
@@ -697,11 +698,38 @@ func _scope_icon() -> void:
 		var dir := Vector2.RIGHT.rotated(i * PI / 2)
 		draw_line(aim_button + dir * 4.0, aim_button + dir * 11.6, color, 1.7, true)
 
+func _interact_button(hint: int) -> void:
+	# Campaign items are collected automatically. Only doors, grilles and
+	# consoles need a press. Light the control when the action is in reach.
+	var ink := _disc(jump, 18, _jump, hint in [Hint.DOOR, Hint.GRATE, Hint.SWITCH])
+	match hint:
+		Hint.LOCKED:
+			draw_arc(jump - Vector2(0, 3), 5, PI, TAU, 20, ink, 1.8, true)
+			draw_rect(Rect2(jump - Vector2(7, 3), Vector2(14, 11)), ink, false, 1.7, true)
+			draw_line(jump + Vector2(0, 1), jump + Vector2(0, 5), ink, 2, true)
+		Hint.SWITCH:
+			draw_arc(jump + Vector2(0, 1), 8, -PI * 0.32, PI * 1.32, 26, ink, 2.1, true)
+			draw_line(jump - Vector2(0, 10), jump, ink, 2.1, true)
+		Hint.DOOR:
+			stroke(jump, [Vector2(-7, 9), Vector2(-7, -9), Vector2(7, -9), Vector2(7, 9)], ink)
+			stroke(jump, [Vector2(-7, -9), Vector2(2, -5), Vector2(2, 10), Vector2(-7, 9)], ink)
+			draw_circle(jump + Vector2(-1, 2), 1.3, ink, true, -1, true)
+		Hint.GRATE:
+			draw_rect(Rect2(jump - Vector2(8, 8), Vector2(16, 16)), ink, false, 1.6, true)
+			for x in [-4, 0, 4]:
+				draw_line(jump + Vector2(x, -7), jump + Vector2(x, 7), ink, 1.5, true)
+		_:
+			# Pointing hand, muted until the player faces a nearby control.
+			ink.a *= 0.72
+			stroke(jump, [Vector2(-5, 9), Vector2(-10, 1), Vector2(-8, -1), Vector2(-4, 2),
+					Vector2(-4, -9), Vector2(-2, -11), Vector2(0, -9), Vector2(0, -3),
+					Vector2(7, -1), Vector2(9, 2), Vector2(7, 9), Vector2(-5, 9)], ink, 1.6)
+
 func _jump_button() -> void:
-	var ink := _disc(jump, 18, _jump)
 	if not game.combat.practice:
-		caption(jump.x, jump.y, "Взять", 11, ink, MID, true)
+		_interact_button(game.get("mission").hint)
 		return
+	var ink := _disc(jump, 18, _jump)
 	stroke(jump, [Vector2(-7, -1), Vector2(0, -8), Vector2(7, -1)], ink, 2.4)
 	draw_line(jump + Vector2(0, -7), jump + Vector2(0, 5), ink, 2.6, true)
 	draw_line(jump + Vector2(-7, 8), jump + Vector2(7, 8), ink, 1.65, true)
