@@ -7,12 +7,15 @@ const LONG := 1
 const MID := 2
 const TUNNELS := 3
 const SITE_B := 4
+const TERMINAL := 5
+const FACTORY := 6
 const BARRIER := 8
 const DATA := {
 	LONG: preload("res://logic/arena_long.gd"),
 	MID: preload("res://logic/arena_mid.gd"),
 	TUNNELS: preload("res://logic/arena_tunnels.gd"),
 	SITE_B: preload("res://logic/arena_site_b.gd"),
+	TERMINAL: preload("res://logic/arena_terminal.gd"),
 }
 const UNITS := 40.0
 const RECENT := 12 * 70
@@ -27,10 +30,33 @@ var _rails: Array[Transform3D] = []
 var _body: StaticBody3D
 var last_fallback := ""
 
+var overview: Texture2D
+var _world: World3D
+var _previous_environment: Environment
+var _map_environment: Environment
+
+static func original(id: int) -> bool:
+	return id >= TERMINAL
+
 static func mask(id: int) -> int:
-	return 1 if id == FULL else 1 | (BARRIER << (id - 1))
+	if id == FULL:
+		return 1
+	var layer := BARRIER << (id - 1)
+	return layer if original(id) else 1 | layer
+
+func _exit_tree() -> void:
+	_restore_environment()
+
+func _restore_environment() -> void:
+	if _world and _world.environment == _map_environment:
+		_world.environment = _previous_environment
+	_previous_environment = null
+	_map_environment = null
+	_world = null
 
 func configure(id: int, draw: bool) -> void:
+	_restore_environment()
+	overview = null
 	if _body:
 		remove_child(_body)
 		_body.queue_free()
@@ -51,6 +77,24 @@ func configure(id: int, draw: bool) -> void:
 	_clearance.shape = hull
 	_clearance.collision_mask = mask(id)
 	_ray.collision_mask = mask(id)
+	if original(id):
+		# The server only loads a scene of primitive physics shapes. Keep
+		# render resources out of startup and release them on return to Full.
+		var folder: String = data.FOLDER
+		var physics: PackedScene = load("res://art/%s/structure.tscn" % folder)
+		_body = physics.instantiate()
+		_body.collision_layer = mask(id)
+		if draw:
+			var visual: PackedScene = load("res://scenes/%s.tscn" % folder)
+			var model := visual.instantiate()
+			_body.add_child(model)
+			overview = load("res://art/%s/overview.res" % folder)
+			_world = get_world_3d()
+			_previous_environment = _world.environment
+			_map_environment = model.get_meta("environment")
+			_world.environment = _map_environment
+		add_child(_body)
+		return
 	_body = StaticBody3D.new()
 	_body.name = "Barriers"
 	_body.collision_layer = mask(id) & ~1
@@ -112,6 +156,26 @@ func _batch(instances: Array[Transform3D], texture: String, tint: Color) -> void
 	node.multimesh = batch
 	_body.add_child(node)
 	instances.clear()
+
+func title() -> String:
+	return DATA[arena].TITLE if original(arena) else "Dust II"
+
+func zone(point: Vector3) -> String:
+	return DATA[arena].zone(point) if original(arena) else ""
+
+func sites() -> Dictionary[String, Vector3]:
+	var points: Dictionary[String, Vector3] = {}
+	if original(arena):
+		points.assign(DATA[arena].SITES)
+	return points
+
+func map_uv(point: Vector3) -> Vector2:
+	# models/arenas/paint.py centres the plan inside a 24 px border.
+	if not original(arena):
+		return (Vector2(128, 169) + Vector2(point.x, point.z) * 1.8) / Vector2(224, 220)
+	var dimensions: Vector2 = DATA[arena].BOUNDS.size / UNITS
+	var scale_px := minf(624.0 / dimensions.x, 612.0 / dimensions.y)
+	return Vector2(0.5, 0.5) + Vector2(point.x, point.z) * scale_px / Vector2(672, 660)
 
 func contains(point: Vector3) -> bool:
 	return arena == FULL or DATA[arena].BOUNDS.has_point(Vector2(point.x, -point.z) * UNITS)

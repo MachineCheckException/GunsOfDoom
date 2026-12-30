@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://art/terminal/geometry.res" id="1_yard"]
+[ext_resource type="Environment" path="res://art/terminal/sky.tres" id="2_sky"]
+
+[node name="Terminal" type="Node3D"]
+metadata/environment = ExtResource("2_sky")
+
+[node name="Breakwater" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_yard")
+cast_shadow = 0
+
+[node name="Afternoon" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.818, -0.594, 0)
+light_color = Color(1, 0.839, 0.668, 1)
+light_energy = 0.74

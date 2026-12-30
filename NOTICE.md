@@ -10,4 +10,6 @@ The Dust II training, bot, duel and team modes use map geometry and 34 textures 
 
 The Tide and Ember models, Pulse, Scatter, Viper, Pike and DART equipment, first-person arms and the accompanying Blender construction scripts were made for Dusk Relay. The gunshot, footstep and landing samples in `art/effects/` are original generated sound effects edited for this game.
 
+The original [Overload container terminal](docs/arenas/terminal.md), its simplified collision shapes, mini-map, handmade industrial materials and Blender source were created for this project. The terminal does not use any of the supplied Dust II geometry or textures.
+
 [Godot Engine](https://godotengine.org/license/) is distributed separately. The local macOS development bundle includes a copy of the user's Godot executable. Its credits and third-party notices are generated from the local engine into `Contents/Resources/Licenses`.

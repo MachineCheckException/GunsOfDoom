@@ -1,0 +1,47 @@
+extends SceneTree
+## Optional rendered references. Use a graphical Godot instance with
+## --script res://tests/arena_camera.gd -- terminal /absolute/output/path
+const Layout = preload("res://logic/arena_layout.gd")
+const VIEWS := {
+	"terminal": [
+		["quay", Vector3(-16.9, 1.6, 9.7), Vector3(3.5, 2.65, 10.7)],
+		["platform", Vector3(-8.1, 1.6, 5.2), Vector3(1.0, 2.26, -0.5)],
+		["gantry", Vector3(-3.34, 2.4, -0.4), Vector3(1.9, 6.87, 12)],
+		["tunnel", Vector3(17, 1.6, -10.35), Vector3(-6, 1.55, -10.35)],
+		["gate", Vector3(-22.4, 1.6, 1.4), Vector3(-16, 1.5, 4.2)],
+		["yard", Vector3(16, 15, 14), Vector3(-3, 0, -2)]
+	]
+}
+var map := Layout.new()
+var camera := Camera3D.new()
+
+func _initialize() -> void:
+	root.add_child(map)
+	root.add_child(camera)
+	camera.current = true
+	camera.fov = 65
+	camera.near = 0.028
+	camera.far = 198
+	_capture.call_deferred()
+
+func _capture() -> void:
+	var args := OS.get_cmdline_user_args()
+	var label := args[0]
+	var path := args[1]
+	DirAccess.make_dir_recursive_absolute(path)
+	map.configure(Layout.TERMINAL if label == "terminal" else Layout.FACTORY, true)
+	for view: Array in VIEWS[label]:
+		camera.look_at_from_position(view[1], view[2], Vector3.UP)
+		for frame in 4:
+			await process_frame
+		RenderingServer.force_draw(false)
+		var image := root.get_texture().get_image()
+		if not image or image.save_png(path.path_join(label + "-" + view[0] + ".png")) != OK:
+			quit(1)
+			return
+		print("Captured ", view[0], " ", image.get_size(), " draw calls ",
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " primitives ",
+			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	map.configure(Layout.FULL, false)
+	print("PASS arena screenshots")
+	quit()
