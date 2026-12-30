@@ -1,6 +1,7 @@
 extends RefCounted
 ## One instrumented target. Firearms consume a round in Runner, then the
 ## range tracks one shot and the exact number of pellet contacts separately.
+const Wood = preload("res://logic/wood_panel.gd")
 const Gear = preload("res://logic/ordnance.gd")
 const Data = preload("res://logic/arena_range.gd")
 const Runner = preload("res://logic/runner.gd")
@@ -45,6 +46,7 @@ var weapon := 1
 var metres := Data.DEFAULT_DISTANCE
 var shield := 0
 var moving := false
+var wood := false
 var target := Vector3(0, 0, -Data.DEFAULT_DISTANCE)
 var report := Report.new()
 var hp := 100
@@ -74,7 +76,7 @@ func _init() -> void:
 	_reports[_key()] = report
 
 func _key() -> Vector4i:
-	return Vector4i(weapon, metres, shield, int(moving))
+	return Vector4i(weapon, metres, shield, int(moving) + int(wood)*2)
 
 func _replace_target() -> void:
 	hp = 100
@@ -103,12 +105,23 @@ func configure(gun: int, distance: int, protection: int, slide: bool) -> bool:
 	metres = distance
 	shield = protection
 	moving = slide
+	_switch_report()
+	return true
+
+func set_wood(enabled: bool) -> void:
+	if wood == enabled:
+		return
+	_cancel_flights()
+	report.current_streak = 0
+	wood = enabled
+	_switch_report()
+
+func _switch_report() -> void:
 	var key := _key()
 	if not _reports.has(key):
 		_reports[key] = Report.new()
 	report = _reports[key]
 	_begin()
-	return true
 
 func reset(all := false) -> void:
 	_cancel_flights()
@@ -300,12 +313,12 @@ func fire(space: PhysicsDirectSpaceState3D, origin: Vector3, directions: PackedV
 	_ray.from = origin
 	for dir in directions:
 		_ray.to = origin + dir * reach
-		var wall := space.intersect_ray(_ray)
+		var wall := Wood.trace(space, _ray, weapon) if wood else space.intersect_ray(_ray)
 		var stop: Vector3 = wall.position if not wall.is_empty() else _ray.to
 		var result := Zones.intersect(origin, dir, volume)
 		if result.x >= 0 and result.x < origin.distance_to(stop):
 			var zone := int(result.y)
-			var power := Rules.damage(weapon, result.x, zone)
+			var power := Wood.damage(wall, result.x, Rules.damage(weapon, result.x, zone))
 			if weapon == Rules.BLADE:
 				# This target faces the firing line (+Z).
 				power = 110 if Vector2(dir.x, dir.z).normalized().y > .65 else 45

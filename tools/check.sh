@@ -62,6 +62,7 @@ run_check --headless --fixed-fps 70 --script res://tests/range_target.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_session.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_flight.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_gear.gd
+run_check --headless --fixed-fps 70 --script res://tests/range_wood.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_balance.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_objectives.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_gray.gd

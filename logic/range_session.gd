@@ -10,6 +10,7 @@ const Drill = preload("res://logic/range_drill.gd")
 const Target = preload("res://logic/range_target.gd")
 const RangePanel = preload("res://logic/range_panel.gd")
 const MASK := Data.MASK
+const Wood = Drill.Wood
 
 signal armory_requested
 signal impact(amount: int, zone: int, shield: int, lethal: bool)
@@ -18,6 +19,7 @@ var active := false
 var playing := false
 var drill: Drill
 var target: Target
+var wood: Wood
 var panel: RangePanel
 var projectiles
 var _draw_effects := false
@@ -97,6 +99,7 @@ func _release_world() -> void:
 	_lighting = null
 	_world = null
 	_host = null
+	wood = null
 	projectiles = null
 	_draw_effects = false
 	if is_instance_valid(panel):
@@ -149,6 +152,8 @@ func _action(code: int) -> void:
 			_sheet(false)
 		RangePanel.Action.SLIDE:
 			drill.configure(drill.weapon, drill.metres, drill.shield, not drill.moving)
+		RangePanel.Action.WOOD:
+			set_wood(not drill.wood)
 		RangePanel.Action.CLEAR:
 			drill.reset()
 		RangePanel.Action.RETURN:
@@ -159,6 +164,27 @@ func _action(code: int) -> void:
 				drill.configure(drill.weapon, code, drill.shield, drill.moving)
 			elif code - RangePanel.SHIELD in Data.SHIELDS:
 				drill.configure(drill.weapon, drill.metres, code - RangePanel.SHIELD, drill.moving)
+	_readout()
+
+func set_wood(enabled: bool) -> void:
+	if not active or drill.wood == enabled:
+		return
+	if enabled:
+		# Do not create a solid panel around a player who walked off the line.
+		var gap := (_runner.position - Wood.RANGE).abs()
+		if gap.x <= Wood.HALF.x + Wood.POST.x + Runner.RADIUS and gap.z <= Wood.POST.z*.5 + Runner.RADIUS:
+			_return_to_line()
+		wood = Wood.mount(_structure, Wood.RANGE, 0, MASK, _draw_effects)
+		if wood.visual:
+			wood.sound = _host.sound if _host else null
+			drill.changed.connect(wood.visual.clear)
+	else:
+		if wood.visual:
+			drill.changed.disconnect(wood.visual.clear)
+		_structure.remove_child(wood)
+		wood.queue_free()
+		wood = null
+	drill.set_wood(enabled)
 	_readout()
 
 func handle(event: InputEvent) -> bool:
@@ -245,6 +271,8 @@ func fire(origin: Vector3, rays: PackedVector3Array) -> PackedVector3Array:
 	if _runner.weapon in [Rules.BOLT,Rules.HAMMER]:
 		_bind_flight()
 	var ends := drill.fire(_world.direct_space_state, origin, rays)
+	if wood:
+		wood.volley(origin, ends, drill.weapon)
 	target.sync()
 	_readout()
 	return ends

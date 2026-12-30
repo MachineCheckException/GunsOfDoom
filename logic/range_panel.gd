@@ -10,13 +10,14 @@ const Runner = preload("res://logic/runner.gd")
 const Zones = preload("res://logic/hit_zones.gd")
 const BASE := Vector2(480, 270)
 const SHIELD := 100
-enum Action { NONE = 200, OPEN, ARMORY, CLOSE, SLIDE, CLEAR, RETURN }
+enum Action { NONE = 200, OPEN, ARMORY, CLOSE, SLIDE, CLEAR, RETURN, WOOD }
 const CLOSE := Rect2(431, 6, 34, 30)
 const ARMORY := Rect2(317, 6, 107, 30)
 const SLIDE := Rect2(358, 177, 107, 31)
-const CLEAR := Rect2(15, 223, 115, 34)
-const RETURN := Rect2(136, 223, 115, 34)
-const RESUME := Rect2(261, 223, 204, 34)
+const CLEAR := Rect2(15, 223, 105, 34)
+const RETURN := Rect2(126, 223, 84, 34)
+const WOOD := Rect2(216, 223, 111, 34)
+const RESUME := Rect2(333, 223, 132, 34)
 const NOTE := Color("9ba9ae")
 const SURFACE := Color("182126")
 signal requested(action: int)
@@ -86,6 +87,8 @@ func _hit(pos: Vector2) -> int:
 		return Action.SLIDE
 	if CLEAR.has_point(at):
 		return Action.CLEAR
+	if WOOD.has_point(at):
+		return Action.WOOD
 	if RETURN.has_point(at):
 		return Action.RETURN
 	for i in Data.DISTANCES.size():
@@ -266,6 +269,9 @@ func _sheet() -> void:
 	draw_rect(SLIDE, PRESSED if _held(Action.SLIDE) else PLATE)
 	caption(368, 192, "Движется" if drill.moving else "Стоит", 11, CHALK, LEFT, true)
 	toggle_switch(Vector2(442, 192), drill.moving)
-	panel_button(CLEAR, "Сбросить счёт", false, _held(Action.CLEAR), 12)
+	panel_button(CLEAR, "Сбросить счёт", false, _held(Action.CLEAR), 11)
 	panel_button(RETURN, "На рубеж", false, _held(Action.RETURN), 12)
-	panel_button(RESUME, "Продолжить", true, _held(Action.CLOSE), 14)
+	draw_rect(WOOD, PRESSED if _held(Action.WOOD) else PLATE)
+	caption(224, 240, "Доска 1/2", 11, CHALK, LEFT, true)
+	toggle_switch(Vector2(305, 240), drill.wood)
+	panel_button(RESUME, "Продолжить", true, _held(Action.CLOSE), 13)
