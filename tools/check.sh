@@ -132,6 +132,7 @@ run_check --headless --fixed-fps 70 --script res://tests/team_objectives.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_infection.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_wave.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_rescue.gd
+run_check --headless --fixed-fps 70 --script res://tests/team_extract.gd
 run_check --headless --fixed-fps 70 --script res://tests/teams.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_client.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/team_routes.gd -- --all

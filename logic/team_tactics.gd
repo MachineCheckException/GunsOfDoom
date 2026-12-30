@@ -256,3 +256,21 @@ func rescue(team: int, wounded: Vector3, downed_slot := -1) -> int:
 			orders[f.slot] = _assigned[f.slot]
 			count += 1
 	return count
+
+func extract(team: int, exit: Vector3) -> int:
+	if not exit.is_finite():
+		return 0
+	var medic := rescuer(team)
+	var count := 0
+	for f in _squad(team):
+		if f.slot == medic:
+			continue
+		# A short line along the final approach keeps the doorway passable.
+		# A live rescue takes precedence until the mode clears its target.
+		var post := _post(f, exit, count % 5, 0.30)
+		if post.distance_squared_to(exit) > 1.44:
+			post = exit
+		if _tell(f, post, &"move", DIRECT, _goals.center):
+			_watch_progress(f)
+			count += 1
+	return count
