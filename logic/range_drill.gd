@@ -9,8 +9,17 @@ const Zones = preload("res://logic/hit_zones.gd")
 signal impact(amount: int, zone: int, shield: int, lethal: bool)
 signal puncture(local: Vector3, normal: Vector3, opening: bool)
 signal changed
+const THROWABLE := [Gear.FRAG,Gear.SMOKE,Gear.FLASH,Gear.FIRE,Gear.KNIFE]
+
+class GearReport:
+	var throws := 0
+	var last := 0
+	var damage := 0
+	var kills := 0
+	var flash_ticks := 0
 
 class Report:
+	var gear := GearReport.new()
 	var shots := 0
 	var hits := 0
 	var pellets := 0
@@ -43,6 +52,8 @@ var armor := 0
 var burst := 0
 var elapsed := 0.0
 var ordnance := Gear.new()
+var observer := Vector4.ZERO
+var looking := Vector3.FORWARD
 var _pending: Dictionary[int, bool] = {}
 var _flight_space: PhysicsDirectSpaceState3D
 var _next_step := 0.0
@@ -57,6 +68,7 @@ var _misses := 0
 
 func _init() -> void:
 	ordnance.damage.connect(_flight_hit)
+	ordnance.blinded.connect(_flash_hit)
 	ordnance.event.connect(_flight_event)
 	_ray.collision_mask = Data.MASK
 	_reports[_key()] = report
@@ -119,7 +131,10 @@ func tick(delta: float) -> void:
 		_advance(_next_step)
 		_next_step += Gear.DT
 		var board := Vector4(target.x,target.y,target.z,Runner.STANDING)
-		ordnance.step(_flight_space,Data.MASK,{1:board})
+		var boxes := {1:board}
+		if observer.w > 0:
+			boxes[0] = observer
+		ordnance.step(_flight_space,Data.MASK,boxes,{}, {0:looking,1:Vector3.BACK})
 	_advance(end)
 
 func _cancel_flights() -> void:
@@ -133,8 +148,50 @@ func _cancel_flights() -> void:
 	ordnance.reset()
 	_flight_space = null
 
+func throw_item(kind: int, space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3) -> bool:
+	if kind not in THROWABLE or not ordnance.can_launch(kind,0):
+		return false
+	if not ordnance.active():
+		_next_step = elapsed + Gear.DT
+	if not ordnance.launch(kind,0,origin,dir):
+		return false
+	_flight_space = space
+	report.gear.throws += 1
+	report.gear.last = kind
+	if kind == Gear.FLASH:
+		report.gear.flash_ticks = 0
+	return true
+
+func _flash_hit(victim: int, ticks: int) -> void:
+	if victim == 1:
+		report.gear.flash_ticks = ticks
+
+func _absorb(amount: int) -> int:
+	var blocked := mini(armor, amount)
+	armor -= blocked
+	hp -= amount - blocked
+	return 0 if not blocked else 1 if armor > 0 else 2
+
+func _gear_hit(amount: int, zone: int) -> void:
+	# The board has one health bar. The weapon's accuracy, spent rounds and
+	# kill timer never include an equipment hit or a tick of burning damage.
+	var actual := mini(hp+armor,amount)
+	var state := _absorb(actual)
+	var lethal := hp <= 0
+	report.gear.damage += actual
+	if lethal:
+		report.gear.kills += 1
+		_replace_target()
+	impact.emit(actual,zone,state,lethal)
+
 func _flight_hit(_source: int, victim: int, amount: int, zone: int, at: Vector3, kind: int, id: int) -> void:
-	if victim != 1 or not _pending.has(id):
+	# Exposure is visible to the shooter but practice cannot kill them.
+	if victim != 1:
+		return
+	if kind in THROWABLE:
+		_gear_hit(amount,zone)
+		return
+	if not _pending.has(id):
 		return
 	var opening := _pending[id]
 	_pending.erase(id)
@@ -197,10 +254,7 @@ func _resolve(totals: Vector3i, opening: bool) -> void:
 		return
 	if _first_hit < 0:
 		_first_hit = elapsed
-	var blocked := mini(armor, amount)
-	armor -= blocked
-	hp -= amount - blocked
-	var state := 0 if not blocked else 1 if armor > 0 else 2
+	var state := _absorb(amount)
 	report.damage += amount
 	report.hits += 1
 	report.last_zone = totals.max_axis_index()

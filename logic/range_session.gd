@@ -188,6 +188,10 @@ func tick(delta: float) -> void:
 	if not active or not playing:
 		return
 	_weapon()
+	if drill.ordnance.active():
+		var p := _runner.position
+		drill.observer = Vector4(p.x,p.y,p.z,Runner.CROUCHED if _runner.crouched else Runner.STANDING)
+		drill.looking = -_runner.camera.global_basis.z
 	drill.tick(delta)
 	target.sync()
 	if projectiles:
@@ -210,7 +214,29 @@ func _bind_flight() -> void:
 	projectiles.mask = MASK
 	projectiles.bind(_host.sound if _host else null, _runner.camera, panel.get_parent())
 	drill.ordnance.event.connect(projectiles.show_event)
+	drill.ordnance.blinded.connect(_flash)
 	drill.changed.connect(projectiles.clear)
+
+func _flash(slot: int, ticks: int) -> void:
+	if slot == 0 and projectiles:
+		projectiles.flash(ticks)
+
+func flight_view() -> Node3D:
+	if not active:
+		return null
+	_bind_flight()
+	return projectiles
+
+func use_gear(kind: int) -> bool:
+	if not active or not playing or kind not in Drill.THROWABLE or _runner.hp <= 0:
+		return false
+	_weapon()
+	_bind_flight()
+	var eye := _runner.camera
+	var ok := drill.throw_item(kind,_world.direct_space_state,eye.global_position,-eye.global_basis.z)
+	if ok:
+		_readout()
+	return ok
 
 func fire(origin: Vector3, rays: PackedVector3Array) -> PackedVector3Array:
 	if not active or not playing:

@@ -1,6 +1,7 @@
 extends "res://logic/arena_canvas.gd"
 ## The short readout fits inside the toolbar reserved by the HUD editor.
 ## The detailed sheet uses the game's map pause, including on touch devices.
+const GearIcons = preload("res://logic/gear_icons.gd")
 const Data = preload("res://logic/arena_range.gd")
 const Drill = preload("res://logic/range_drill.gd")
 const Target = preload("res://logic/range_target.gd")
@@ -223,6 +224,13 @@ func _sheet() -> void:
 	caption(15, 21, "Тир", 20, CHALK, LEFT, true)
 	draw_rect(Rect2(52, 11, 1, 20), DIVIDER)
 	caption(64, 21, Rules.weapon_name(drill.weapon), 17, ORANGE, LEFT, true)
+	if r.gear.throws > 0:
+		GearIcons.icon(self,r.gear.last,Vector2(167,20),ORANGE,.85)
+		caption(181,14,"Броски  %d     Урон  %d" % [r.gear.throws,r.gear.damage],10,CHALK,LEFT,true)
+		var detail := "Поражено мишеней   %d" % r.gear.kills
+		if r.gear.last == GearIcons.Gear.FLASH:
+			detail = ("Ослепление   %.1f с" % (r.gear.flash_ticks*GearIcons.Gear.DT)).replace(".",",")
+		caption(181,27,detail,10,LIGHT)
 	panel_button(ARMORY, "Оружие" if _mobile else "B   Оружие", false, _held(Action.ARMORY), 12)
 	var c := CLOSE.get_center()
 	draw_rect(CLOSE, PRESSED if _held(Action.CLOSE) else PLATE)
