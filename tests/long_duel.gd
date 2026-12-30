@@ -30,6 +30,16 @@ func _run() -> void:
 		client.open_armory()
 		client.select_weapon(Run.Ballistics.HEAVY_SHIELD)
 		_check(client.mode == Run.Mode.PLAY and not client.armory.visible and not client._awaiting_weapon, "shop cannot open")
+		var f = room.fighters[client.arena._peer.get_unique_id()]
+		_check(client.layout.arena == Run.Layout.LONG and client.layout.contains(client.runner.position), "compact client")
+		_check(f.body.collision_mask == 9 and client.runner.collision_mask == 9 and room._shot_ray.collision_mask == 9, "compact physics and rays")
+		_check(client.runner.position.distance_to(f.body.position) < 0.12, "server and prediction agree")
+	# The east boundary cuts through an otherwise open lane in all three worlds.
+	var point := Vector3(37.0, 1.005, -22.6)
+	var end := point + Vector3.RIGHT * 1.8
+	_check(not a.trace(point, end).is_empty() and not b.trace(point, end).is_empty(), "both clients see wall")
+	_check(not room._space.intersect_ray(PhysicsRayQueryParameters3D.create(point, end, room._shot_ray.collision_mask)).is_empty(), "server sees wall")
+	_check(room._space.intersect_ray(PhysicsRayQueryParameters3D.create(point, end, server._shot_ray.collision_mask)).is_empty(), "Full ignores wall")
 	_check(a.local_team != b.local_team and "Long" in a.note, "duel announcement")
 	await _capture("long")
 	_score(a)
@@ -52,6 +62,7 @@ func _run() -> void:
 	await _lobby(b, "primary")
 	await _wait(225)
 	_check(b.online and b.shop_enabled() and b.peers.size() == 6, "back on Full with bots")
+	_check(b.layout.arena == Run.Layout.FULL and b.runner.collision_mask == 1 and b.trace(point, end).is_empty(), "barriers removed")
 	b.open_armory()
 	_check(b.mode == Run.Mode.ARMORY, "shop restored")
 	b.leave_match()

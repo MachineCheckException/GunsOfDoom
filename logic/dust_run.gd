@@ -16,6 +16,7 @@ const ArmoryPanel = preload("res://logic/armory_panel.gd")
 const DuelPanel = preload("res://logic/duel_panel.gd")
 const PartyScreen = preload("res://logic/party_screen.gd")
 const PartyRules = preload("res://logic/party_rules.gd")
+const Layout = preload("res://logic/arena_layout.gd")
 const FRIEND_SEARCH := -3
 const FrontMenu = preload("res://logic/front_menu.gd")
 const LanRoom = preload("res://logic/lan_room.gd")
@@ -30,6 +31,7 @@ const TEAM_LABELS := ["КРАСНЫЕ", "ЖЁЛТЫЕ"]
 @onready var spawn: Marker3D = $Start
 @onready var duel: DuelPanel = $Interface/Deathmatch
 var arena := ArenaLink.new()
+var layout := Layout.new()
 var front := FrontMenu.new()
 var party := PartyScreen.new()
 var friends := false
@@ -110,6 +112,7 @@ func _ready() -> void:
 	_scale_mode = get_window().content_scale_mode
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	get_viewport().audio_listener_enable_3d = true
+	add_child(layout)
 	arena.name = "Arena"
 	add_child(arena)
 	arena.joined.connect(_joined)
@@ -633,6 +636,10 @@ func _room_updated(state: Dictionary) -> void:
 				party.show_room(state, true)
 			hud.queue_redraw()
 			return
+		var region := PartyRules.arena(state.rules)
+		if layout.arena != region:
+			layout.configure(region, true)
+			runner.world_mask(Layout.mask(region))
 		local_team = arena._team
 		connecting = true
 	elif online:
@@ -822,7 +829,13 @@ func _clear_match() -> void:
 	if was_online and not in_party:
 		reset(mode if mode in [Mode.PLAY, Mode.NETWORK] else Mode.PAUSE)
 
+func trace(a: Vector3, b: Vector3) -> Dictionary:
+	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, Layout.mask(layout.arena)))
+
 func _clear_round() -> void:
+	if layout.arena != Layout.FULL:
+		layout.configure(Layout.FULL, false)
+		runner.world_mask(Layout.mask(Layout.FULL))
 	if mode == Mode.HUD_EDIT:
 		editor.cancel()
 	if bot_match:

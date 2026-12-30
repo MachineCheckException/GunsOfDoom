@@ -3,6 +3,7 @@ extends "res://logic/team_match.gd"
 ## seat changes, and only the seat number appears in combat snapshots.
 signal changed
 const Rules = preload("res://logic/party_rules.gd")
+const Layout = preload("res://logic/arena_layout.gd")
 const COUNTDOWN_TICKS := 3 * int(Wire.HZ)
 
 var members: Dictionary[int, Dictionary] = {}
@@ -15,6 +16,12 @@ var _seconds := 0
 var _winner := -1
 var _reason := Rules.NONE
 var _results: Array[Dictionary] = []
+
+var layout := Layout.new()
+
+func _ready() -> void:
+	super._ready()
+	add_child(layout)
 
 func admit(peer: int, nickname: String) -> int:
 	if phase != Rules.LOBBY or peer <= 0 or members.has(peer) or members.size() >= Rules.capacity(rules):
@@ -194,6 +201,9 @@ func _depart_live(peer: int, member: Dictionary) -> void:
 		_invalidate_contacts()
 
 func _clear_fighters() -> void:
+	if layout.arena != Layout.FULL:
+		layout.configure(Layout.FULL, false)
+		_shot_ray.collision_mask = Layout.mask(Layout.FULL)
 	for f: Fighter in fighters.values():
 		f.body.queue_free()
 	fighters.clear()
@@ -229,6 +239,8 @@ func _begin() -> void:
 	_seconds = ceili(COUNTDOWN_TICKS / Wire.HZ)
 
 func _launch() -> void:
+	layout.configure(Rules.arena(rules), false)
+	_shot_ray.collision_mask = Layout.mask(layout.arena)
 	phase = Rules.LIVE
 	var occupied := 0
 	for peer in members:
@@ -317,6 +329,21 @@ func buy(f: Fighter, data: PackedByteArray) -> bool:
 	return Rules.shop_enabled(rules) and super.buy(f, data)
 
 func _spawn(f: Fighter) -> void:
+	if layout.arena != Layout.FULL:
+		if rules.mode == Rules.FFA:
+			f.team = -1
+		f.body.world_mask(Layout.mask(layout.arena))
+		var spot := layout.pick(_space, f, fighters, _rng, tick)
+		if spot < 0:
+			# Wait for a clear landing instead of overlapping an occupant.
+			f.body.hp = 0
+			f.respawn = 0.2
+			return
+		_start_life(f, spot, layout.feet(spot), layout.yaw(spot))
+		if f.bot:
+			_brains[f.slot].reset(f.slot, f.deaths)
+		_invalidate_contacts()
+		return
 	if rules.mode == Rules.TEAMS:
 		super._spawn(f)
 		return

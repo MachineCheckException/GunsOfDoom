@@ -71,6 +71,10 @@ func _ready() -> void:
 	camera.far = 198
 	light.omni_range = 6.3
 
+func world_mask(mask: int) -> void:
+	collision_mask = mask
+	_standing_test.collision_mask = mask
+
 func reset(spawn: Vector3) -> void:
 	var equipped := weapon if has_weapon(weapon) else Ballistics.PISTOL
 	ballistics.reset()
