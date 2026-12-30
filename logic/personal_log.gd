@@ -3,6 +3,7 @@ extends RefCounted
 ## identifiers or addresses are stored. Match statistics never flow back in.
 signal changed
 const Honors = preload("res://logic/match_honors.gd")
+const Patches = preload("res://logic/personal_patches.gd")
 const Rules = Honors.Rules
 const Wire = preload("res://logic/net_wire.gd")
 const FILE := "user://personal_log.json"
@@ -13,6 +14,8 @@ const MAX_TOTAL := 999999999
 const SUMS := ["kills", "deaths", "assists", "damage", "revives"]
 const COUNTS := ["matches", "wins", "ties", "bots", "best"]
 var history: Array[Dictionary] = []
+var unlocked := Patches.START
+var patch := 0
 var error := ""
 var _path := ""
 var _protected := false
@@ -63,13 +66,27 @@ func _load() -> bool:
 			return false
 		seen[row.day] = true
 		rows.append(row)
+	# Journals predating badges can recover unlocks from retained evenings.
+	if not _integer(data.get("unlocked", Patches.START), Patches.ALL) \
+			or not _integer(data.get("patch", 0), Patches.TITLES.size()):
+		return false
+	var allowed := int(data.get("unlocked", Patches.START)) | Patches.START
+	for row in rows:
+		allowed |= Patches.earned(row)
+	var choice := int(data.get("patch", 0))
+	if not Patches.available(allowed, choice):
+		return false
 	history = rows
+	unlocked = allowed
+	patch = choice
 	return true
 
 func open(path := FILE) -> void:
 	leave()
 	_path = path
 	history.clear()
+	unlocked = Patches.START
+	patch = 0
 	_protected = not path.is_empty() and FileAccess.file_exists(path) and not _load()
 	error = "Ошибка чтения. Файл не изменён." if _protected else ""
 	changed.emit()
@@ -81,7 +98,7 @@ func _store() -> bool:
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
 	if not file:
 		return false
-	var payload := {"version": VERSION, "history": history}
+	var payload := {"version": VERSION, "history": history, "unlocked": unlocked, "patch": patch}
 	var ok := file.store_string(JSON.stringify(payload))
 	file.flush()
 	ok = ok and file.get_error() == OK
@@ -97,11 +114,25 @@ func _save() -> void:
 		error = "" if _store() else "Не удалось сохранить изменения."
 	changed.emit()
 
+func select_patch(id: int) -> bool:
+	if not Patches.available(unlocked, id):
+		return false
+	if patch != id:
+		patch = id
+		_save()
+	return true
+
 func clear() -> bool:
 	var previous := history
+	var old_unlocked := unlocked
+	var old_patch := patch
 	history = []
+	unlocked = Patches.START
+	patch = 0
 	if not _store():
 		history = previous
+		unlocked = old_unlocked
+		patch = old_patch
 		error = "Не удалось очистить журнал."
 		changed.emit()
 		return false
@@ -165,6 +196,7 @@ func _record(state: Dictionary, me: Dictionary, day: int) -> void:
 	row.ties = row.get("ties", 0) + int(state.winner < 0)
 	row.bots = row.get("bots", 0) + int(bots)
 	row.best = row.get("best", 0) + int(me in Honors.evaluate(state).players)
+	unlocked |= Patches.earned(row)
 	history.push_front(row)
 	if history.size() > EVENINGS:
 		history.pop_back()

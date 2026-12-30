@@ -2,12 +2,14 @@ extends "res://logic/arena_canvas.gd"
 ## Shared by settings and post-match details. All actions stay in the local
 ## profile, including when play continues behind the settings panel.
 const Book = preload("res://logic/personal_log.gd")
+const Patches = Book.Patches
 const Front = preload("res://logic/front_menu.gd")
 const PANEL := Vector2(464, 252)
 const PREV := Rect2(304, 47, 42, 37)
 const NEXT := Rect2(408, 47, 42, 37)
 var book: Book
 var index := 0
+var tab := "journal"
 var _confirm := false
 var _live := false
 var _buttons := Front.Buttons.new()
@@ -32,6 +34,7 @@ func open(live := false) -> void:
 		return
 	_live = live
 	_confirm = false
+	tab = "journal"
 	index = 0
 	show()
 	_layout()
@@ -63,10 +66,16 @@ func _layout() -> void:
 		_boxes.erase_all = Rect2(238, 153, 182, 38)
 	else:
 		_boxes.back = Rect2(14,206,100,37)
-		if book.history.size() > 1:
+		_boxes.journal = Rect2(119,1,69,37)
+		_boxes.patches = Rect2(192,1,76,37)
+		if tab == "patches":
+			for id in range(1, Patches.TITLES.size()+1):
+				if Patches.available(book.unlocked, id):
+					_boxes["patch_%d" % id] = _card(id-1)
+		elif book.history.size() > 1:
 			_boxes.prev = PREV
 			_boxes.next = NEXT
-		if not book.history.is_empty() or not book.error.is_empty():
+		if not book.history.is_empty() or book.patch or not book.error.is_empty():
 			_boxes.clear_log = Rect2(338,206,112,37)
 	_keys.assign(_boxes.keys())
 	_buttons.reset(0 if _confirm else Front.Buttons.NONE)
@@ -84,10 +93,16 @@ func _target(pos: Vector2) -> int:
 			return i
 	return Front.Buttons.NONE
 
+static func _card(i: int) -> Rect2:
+	return Rect2(14 + i%3*147, 46 + int(i/3)*78, 142, 73)
+
 func _select(key: String) -> void:
 	match key:
 		"back", "cancel":
 			back()
+		"journal", "patches":
+			tab = key
+			_layout()
 		"prev", "next":
 			index = posmod(index + (1 if key == "next" else -1), book.history.size())
 			queue_redraw()
@@ -97,6 +112,13 @@ func _select(key: String) -> void:
 		"erase_all":
 			_confirm = false
 			book.clear()
+		_:
+			if key.begins_with("patch_"):
+				var id := key.trim_prefix("patch_").to_int()
+				var focus := _buttons.focus
+				book.select_patch(0 if book.patch == id else id)
+				if focus >= 0:
+					_buttons.focus = _keys.find(key)
 
 func handle(event: InputEvent) -> void:
 	if not visible:
@@ -107,6 +129,9 @@ func handle(event: InputEvent) -> void:
 			back()
 			return
 		if _buttons._pointer != Front.Buttons.NONE:
+			return
+		if not _confirm and code in [KEY_1, KEY_2]:
+			_select("journal" if code == KEY_1 else "patches")
 			return
 		if not _confirm and code in [KEY_PAGEUP, KEY_PAGEDOWN, KEY_LEFT, KEY_RIGHT] and _boxes.has("next"):
 			_select("next" if code in [KEY_RIGHT,KEY_PAGEDOWN] else "prev")
@@ -142,20 +167,48 @@ func _draw() -> void:
 	if _confirm:
 		_warning()
 		return
-	_journal()
+	_button("journal","Вечера",tab == "journal")
+	_button("patches","Нашивки",tab == "patches")
+	if tab == "journal":
+		_journal()
+	else:
+		_patches()
 	_button("back","Назад")
 	if _boxes.has("clear_log"):
 		_button("clear_log","Очистить")
 	if not book.error.is_empty():
 		caption(224,224,book.error,10,DANGER,MID)
+	elif tab == "patches":
+		caption(224,224,"Нажмите ещё раз, чтобы снять" if book.patch else "Выберите нашивку для итогов матча",11,LIGHT,MID)
 	else:
 		caption(224,224,"14 вечеров  ·  новый день с 04:00",11,LIGHT,MID)
 
 func _warning() -> void:
-	caption(232,85,"Очистить личный журнал?",20,CHALK,MID,true)
-	caption(232,115,"Итоги всех вечеров на этом устройстве будут удалены.",13,LIGHT,MID)
+	caption(232,85,"Очистить коллекцию?",20,CHALK,MID,true)
+	caption(232,115,"Все итоги и заработанные нашивки будут удалены с устройства.",13,LIGHT,MID)
 	_button("cancel","Отмена",true)
-	_button("erase_all","Удалить итоги")
+	_button("erase_all","Удалить всё")
+
+func _patches() -> void:
+	for i in Patches.TITLES.size():
+		var id := i + 1
+		var key := "patch_%d" % id
+		var item := _keys.find(key)
+		var locked := item < 0
+		var active := book.patch == id
+		var box := _card(i)
+		var x := box.position.x + 50
+		var y := box.get_center().y
+		draw_rect(box, Color(CHALK,.045) if locked else (PRESSED if _buttons.held == item else PLATE))
+		if active:
+			draw_rect(box.grow(-1),ORANGE,false,1.5)
+		if not locked and _buttons.focus == item:
+			draw_rect(box.grow(-3),CHALK,false,1)
+		Patches.draw(self,Vector2(box.position.x + 25,y),19,id,locked)
+		caption(x,y-15,Patches.TITLES[i],14,LIGHT if locked else CHALK,LEFT,true)
+		caption(x,y+1,Patches.GOALS[i],10,LIGHT)
+		var label := "Закрыта" if locked else ("Выбрана" if active else "Надеть")
+		caption(x,y+17,label,11,LIGHT if locked else (ORANGE if active else BLUE),LEFT,true)
 
 func _journal() -> void:
 	if book.history.is_empty():

@@ -194,6 +194,8 @@ func _summary() -> void:
 	_line(18, 108, _result.reason, 12, 432, LIGHT)
 	if not _result.me.is_empty():
 		caption(18, 133, "Ваш вклад", 12, BLUE, LEFT, true)
+		if collection.book and collection.book.patch:
+			collection.Patches.draw(self, Vector2(102, 133), 11, collection.book.patch)
 		_line(124, 133, Honors.detail(_result.me, _result.keys), 12, 322, CHALK)
 	if not _result.bots.is_empty():
 		draw_line(Vector2(12, 151), Vector2(452, 151), DIVIDER)
