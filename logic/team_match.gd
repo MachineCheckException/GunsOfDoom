@@ -2,6 +2,8 @@ extends "res://logic/arena_match.gd"
 ## Positive keys are ENet clients. Each bot has a unique negative key derived
 ## from its slot. Replacing the controller never adds another actor.
 const Brain = preload("res://logic/team_brain.gd")
+const Routes = Brain.Routes
+const Board = Routes.Board
 const Bases = preload("res://logic/team_spawns.gd")
 const Hearing = preload("res://logic/weapon_acoustics.gd")
 
@@ -18,6 +20,8 @@ var humans := 0
 var _brains: Array[Brain] = []
 var _bot_skill := 1
 var _bot_arena := 0
+var _board: Board
+var _routes: Routes
 
 func _ready() -> void:
 	super._ready()
@@ -26,9 +30,25 @@ func _ready() -> void:
 		_brains.append(Brain.new())
 		_commands.append(Command.new())
 
-func configure_bots(skill := 1, arena_id := 0) -> bool:
+func configure_bots(skill := 1, arena_id := 0, board: Board = null) -> bool:
 	if not fighters.is_empty() or skill < Brain.Skill.PRACTICE or skill > Brain.Skill.EXPERT:
 		return false
+	if arena_id != Board.FULL:
+		if not board:
+			for child in get_children():
+				if child is Board and child.arena == arena_id:
+					board = child
+					break
+		if not board or board.arena != arena_id or not Board.DATA.has(arena_id):
+			return false
+	# A smaller room may not reuse all the previous slots. Drop their
+	# references to the old graph too, even when only humans are joining.
+	if _routes:
+		for brain in _brains:
+			brain._pilot.routes = null
+			brain._pilot._lanes = brain._full_map
+	_board = board
+	_routes = null
 	_bot_skill = skill
 	_bot_arena = arena_id
 	return true
@@ -127,25 +147,51 @@ func _spawn(f: Fighter) -> void:
 			occupied.append(other.body.position)
 	var index := Bases.pick(f.team, occupied, _rng, f.last_spawn)
 	_start_life(f, index, Bases.feet(f.team, index), Bases.yaw(f.team, index))
-	_invalidate_contacts()
 
 func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
 	# Replacing a controller reuses the body. Force observers to reacquire
 	# the new life even when replacement happens between two server ticks.
 	if f.life:
-		for brain in _brains:
-			brain.forget(f.body)
+		_drop_contacts(f.body)
+	else:
+		_invalidate_contacts()
 	super._start_life(f, index, position_at, yaw)
+	_setup_brain(f, false)
+
+func _detach_fighter(f: Fighter) -> void:
+	_drop_contacts(f.body)
+	super._detach_fighter(f)
+
+func _drop_contacts(body: Runner) -> void:
+	_invalidate_contacts()
+	for observer in _brains:
+		observer.drop_contact(body)
+
+func bot_team_changed(f: Fighter) -> void:
+	# Team changes can happen without a respawn. Remove stale allies as
+	# well as old targets before the next bot receives its command.
+	_drop_contacts(f.body)
+	_setup_brain(f, true)
+
+func _setup_brain(f: Fighter, joining: bool) -> void:
 	f.body.steps.report = _footfall.bind(f.team) if f.team >= 0 else Callable()
 	var brain := _brains[f.slot]
-	brain.reset(f.slot, f.deaths, _bot_skill, _bot_arena)
+	var member := f.slot % Wire.TEAM_SIZE
+	brain.reset(member + maxi(f.team, 0) * Wire.TEAM_SIZE, f.deaths, _bot_skill, _bot_arena)
 	brain._pilot._ray.collision_mask = _shot_ray.collision_mask
+	if _bot_arena != Board.FULL and f.bot:
+		if not _routes:
+			_routes = Routes.new()
+			_routes.build(_board, _space)
+		var start := f.last_spawn
+		if joining:
+			var half := _board.team_spawn_count() >> 1
+			start = maxi(0, f.team) * half + member % half
+		brain.set_routes(_routes, start, member, f.deaths, joining)
 
 func _die(victim: Fighter, attacker: Fighter) -> void:
 	super._die(victim, attacker)
-	for brain in _brains:
-		brain.forget(victim.body)
-	_invalidate_contacts()
+	_drop_contacts(victim.body)
 
 func _invalidate_contacts() -> void:
 	if _contacts_dirty:

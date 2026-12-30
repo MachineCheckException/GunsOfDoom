@@ -2,6 +2,7 @@ extends RefCounted
 ## Squads enter a lane in waves, then patrol a circuit between objectives.
 ## The duel pilot supplies navigation, aim error and live line-of-sight checks.
 const Pilot = preload("res://logic/arena_bot.gd")
+const Routes = preload("res://logic/team_routes.gd")
 const Runner = preload("res://logic/runner.gd")
 const Command = preload("res://logic/controls.gd")
 const Landmarks = preload("res://logic/net_spawns.gd")
@@ -27,6 +28,8 @@ const MEMORY := [1.45, 2.2, 2.8]
 
 class SquadPilot extends Pilot:
 	var departing := true
+	var routes: Routes
+	var fixed_goal := false
 	var skill := Skill.STANDARD
 	var smoke_test := Callable()
 	var _eye := Vector3.ZERO
@@ -92,6 +95,14 @@ class SquadPilot extends Pilot:
 
 	func _route(space: PhysicsDirectSpaceState3D, actor: Runner, destination: Vector3,
 			delta: float) -> Vector3:
+		if routes:
+			# Crossing a surveyed corner must not inherit the 650 ms
+			# pursuit cooldown for a moving enemy. Never cut the first door.
+			if fixed_goal and _destination != destination:
+				_path.clear()
+				_replan = 0.0
+				_destination = Vector3.INF
+			return super._route(space, actor, destination, delta)
 		var point := super._route(space, actor, destination, delta)
 		if not departing:
 			return point
@@ -140,6 +151,7 @@ class SquadPilot extends Pilot:
 			_pause = _rng.randf_range(0.52, 0.76)
 
 var _pilot := SquadPilot.new()
+var _full_map := _pilot._lanes
 var _lane := PackedVector3Array()
 var _patrol := PackedVector3Array()
 var _waypoint := 0
@@ -161,6 +173,9 @@ var _nearby: Array[Runner] = []
 
 func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> void:
 	_pilot.reset()
+	_pilot.routes = null
+	_pilot.fixed_goal = false
+	_pilot._lanes = _full_map
 	_pilot.scanned = null
 	_pilot.departing = true
 	_pilot.skill = clampi(skill, Skill.PRACTICE, Skill.EXPERT)
@@ -192,6 +207,23 @@ func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> vo
 	# Front pairs close the gap, the next pair supplies covering fire.
 	_pilot.hold_range = HOLD_RANGES[wave % HOLD_RANGES.size()]
 	_stagger = [0.55, 0.0, 1.05, 0.0, 1.05][role] + 0.42 * wave
+
+func set_routes(routes: Routes, start: int, member: int, deaths: int, joining := false) -> void:
+	_pilot.routes = routes
+	_pilot._lanes = routes.graph
+	_pilot._ray.collision_mask = Routes.Board.mask(routes.arena)
+	var options := routes.approaches[clampi(start, 0, routes.approaches.size() - 1)]
+	var role := posmod(member + deaths, options.size())
+	_lane = options[role].duplicate() # reset() clears the pilot's private copy.
+	_patrol = routes.patrol(_lane, role)
+	if joining:
+		# A live transfer must not send a runner back to its former spawn.
+		_lane = PackedVector3Array([routes.goals.center, _lane[-1]])
+	_stagger = 0.18 * (member / options.size())
+
+func drop_contact(actor: Runner) -> void:
+	forget(actor)
+	_nearby.erase(actor)
 
 func forget(target: Runner) -> void:
 	if _pilot.scanned == target:
@@ -314,21 +346,29 @@ func _scan_enemies(actor: Runner, enemies: Array[Runner], allies: Array[Runner])
 		_remember(choice)
 
 func _destination(actor: Runner, enemies: Array[Runner]) -> Vector3:
+	_pilot.fixed_goal = false
 	if _pursuit > 0 and not _glance:
 		var point := _last_seen if _last_seen.is_finite() else _heard
 		if actor.position.distance_squared_to(point) > 0.65:
 			return point
 		_expire()
+	_pilot.fixed_goal = true
 	while _leg < _lane.size():
 		var marker := _lane[_leg]
-		if actor.position.distance_squared_to(marker) > 1.5:
+		if not _reached(actor.position, marker):
 			return marker
 		_leg += 1
 	if enemies.is_empty():
 		return Vector3.INF
-	if actor.position.distance_squared_to(_patrol[_waypoint]) < 1.5:
+	if _reached(actor.position, _patrol[_waypoint]):
 		_waypoint = (_waypoint + 1) % _patrol.size()
 	return _patrol[_waypoint]
+
+func _reached(feet: Vector3, marker: Vector3) -> bool:
+	var diff := feet - marker
+	if not _pilot.routes:
+		return diff.length_squared() <= 1.5
+	return absf(diff.y) < 0.9 and Vector2(diff.x, diff.z).length_squared() <= 0.04
 
 func _find_angle(actor: Runner) -> void:
 	# During the gap between bursts, favour a step behind cover. Check the
@@ -346,7 +386,7 @@ func _space_out(actor: Runner, cmd: Command) -> void:
 	var direction := face * cmd.move.x - face.orthogonal() * cmd.move.y
 	var pace := 0.69 if _stagger > 0 else 1.0
 	for ally in _nearby:
-		if ally.hp <= 0:
+		if not is_instance_valid(ally) or ally.hp <= 0:
 			continue
 		var offset := ally.position - actor.position
 		if offset.length_squared() > 5.76 or absf(offset.y) > 1:
