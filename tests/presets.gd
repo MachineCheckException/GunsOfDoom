@@ -26,7 +26,7 @@ func _run() -> void:
 			for field in ["mode", "minutes", "limit", "cash", "size", "bots"]:
 				var bad := card.duplicate()
 				bad[field] = not card[field] if field == "bots" else card[field] + 1
-				check(not Rules.valid(bad), "immutable " + field)
+				check(Rules.valid(bad) == (field == "size" and bad.size in Rules.squad_sizes(id)), "permitted fields " + field)
 	for key in [-1, 0, true, "1", 1.0, 255]:
 		var broken := duel.duplicate()
 		broken.scenario = key

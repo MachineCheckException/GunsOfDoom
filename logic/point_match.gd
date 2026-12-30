@@ -35,6 +35,10 @@ func joined() -> void:
 	for f in room.fighters.values():
 		status.points[f.slot] = 0
 
+func leave(f, _member: Dictionary) -> void:
+	participation.erase(f.slot)
+	status.points[f.slot] = 0
+
 func before() -> void:
 	if movement and not overtime:
 		if room.tick >= rotate_at and room.tick < stop_at:

@@ -150,6 +150,30 @@ func _cards() -> void:
 		_tap("back")
 	_check(events.is_empty(), "browsing sent server command")
 
+func _squad_sizes() -> void:
+	for id in [Rules.POINT, Rules.MOVING, Rules.FLAGS]:
+		var options := Rules.squad_sizes(id)
+		for count in range(1, 7):
+			var r := Rules.preset(id)
+			r.size = count
+			_check(Rules.valid(r) == options.has(count), "squad bounds")
+			if not options.has(count):
+				continue
+			_check(Rules.capacity(r) <= Rules.arena_capacity(Rules.arena(r)), "plan capacity")
+			menu.update_state(_fixture(r))
+			_tap("size")
+			var larger := r.duplicate()
+			larger.size = options[(options.find(count) + 1) % options.size()]
+			_check(events == [["config", larger]], "host cycles one legal size %s" % str(events))
+			events.clear()
+			var guest := _fixture(r)
+			guest.you = 2
+			menu.update_state(guest)
+			_check(not menu.button("size").has_area(), "read-only guest")
+	for id in [Rules.LONG_DUEL, Rules.PAYLOAD]:
+		menu.update_state(_fixture(Rules.preset(id)))
+		_check(not menu.button("size").has_area(), "fixed card read-only")
+
 func _run() -> void:
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	root.content_scale_size = Vector2i(480, 270)
@@ -159,6 +183,7 @@ func _run() -> void:
 	menu.action.connect(func(what: String, args: Dictionary): events.append([what, args]))
 	await _maps()
 	await _cards()
+	_squad_sizes()
 	if failures == 0:
 		print("PASS ", checks, " catalogue checks, ", Rules.presets().size(), " published cards")
 	quit(1 if failures else 0)

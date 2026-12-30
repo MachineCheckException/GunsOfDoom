@@ -101,11 +101,11 @@ const CARDS := {
 		"mode": FFA, "size": 8, "min": 3, "minutes": 5, "limit": 12, "weapon": 1},
 	HEAVY_BOTS: {"title": "Джаггернаут с ИИ", "summary": "1–4 · тренировка", "arena": 6,
 		"mode": FFA, "size": 4, "minutes": 5, "limit": 12, "weapon": 1, "bots": true},
-	POINT: {"title": "Одна точка", "summary": "3×3 · держите центр до 90", "arena": 6,
+	POINT: {"title": "Одна точка", "summary": "2–5 в команде · до 90", "arena": 6,
 		"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 90, "cash": 400, "single_primary": true},
-	MOVING: {"title": "Смена точки", "summary": "3×3 · новый участок каждые 45 с", "arena": 8,
+	MOVING: {"title": "Смена точки", "summary": "2–5 в команде · смена через 45 с", "arena": 8,
 		"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 90, "cash": 400, "single_primary": true},
-	FLAGS: {"title": "Захват флага", "summary": "4×4 · три доставки за 8 мин", "arena": 5,
+	FLAGS: {"title": "Захват флага", "summary": "3–5 в команде · три доставки", "arena": 9,
 		"mode": TEAMS, "size": 4, "bots": true, "minutes": 8, "limit": 3, "cash": 400, "single_primary": true},
 	PAYLOAD: {"title": "Сопровождение", "summary": "3×3 · три рубежа, две попытки", "arena": 5,
 		"mode": TEAMS, "size": 3, "bots": true, "minutes": 3, "limit": 0, "weapon": 1}
@@ -225,6 +225,12 @@ static func preset(id: int) -> Dictionary:
 static func defaults() -> Dictionary:
 	return {"mode": TEAMS, "size": 3, "bots": true, "minutes": 5, "limit": 25, "cash": 0}
 
+static func squad_sizes(id: int) -> Array:
+	match id:
+		POINT, MOVING: return [2, 3, 4, 5]
+		FLAGS: return [3, 4, 5]
+	return []
+
 static func sizes(mode: int) -> Array:
 	return TEAM_SIZES if mode == TEAMS else FFA_SIZES
 
@@ -235,7 +241,12 @@ static func valid(r: Dictionary) -> bool:
 		for key: String in ["mode", "size", "minutes", "limit", "cash"]:
 			if not (r.get(key) is int):
 				return false
-		return r.get("bots") is bool and r == preset(r.scenario)
+		var expected := preset(r.scenario)
+		if r.size in squad_sizes(r.scenario):
+			expected.size = r.size
+			if capacity(expected) > arena_capacity(arena(expected)):
+				return false
+		return r.get("bots") is bool and r == expected
 	if r.size() < 6 or not (r.get("bots") is bool):
 		return false
 	for key in ["mode", "size", "minutes", "limit", "cash"]:

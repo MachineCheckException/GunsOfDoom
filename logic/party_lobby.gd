@@ -301,6 +301,8 @@ func _rect(key: String) -> Rect2:
 				var i := GUESTS.find(key)
 				if _page * _per_page() + i < _others.size():
 					return _guest_rect(i)
+			if not _state.is_empty() and key == "size" and _host() and not Rules.squad_sizes(Rules.scenario(_state.rules)).is_empty():
+				return Rect2(RIGHT_EDGE - COLUMN, 59, COLUMN, 32)
 			if _state.is_empty() or Rules.scenario(_state.rules) != Rules.CLASSIC:
 				return Rect2()
 			if key == "cash" and _state.rules.get("arsenal") in [Options.FIXED, Options.FREE]:
@@ -357,7 +359,7 @@ func _cycle(key: String, step: int) -> void:
 	else:
 		var choices: Array
 		match key:
-			"size": choices = Rules.sizes(rules.mode)
+			"size": choices = Rules.squad_sizes(Rules.scenario(rules)) if Rules.scenario(rules) else Rules.sizes(rules.mode)
 			"minutes": choices = Rules.MINUTES
 			"limit": choices = Rules.LIMITS
 			"cash": choices = Rules.CASH
@@ -423,8 +425,8 @@ func _preset_rules(id: int) -> Dictionary:
 		return _state.rules
 	var rules := Rules.preset(id)
 	# A return to Full must also work from rooms larger than the default 3v3.
-	if id == Rules.CLASSIC and Rules.capacity(rules) <= _others.size():
-		for option in Rules.sizes(rules.mode):
+	if Rules.capacity(rules) <= _others.size():
+		for option in (Rules.sizes(rules.mode) if id == Rules.CLASSIC else Rules.squad_sizes(id)):
 			rules.size = option
 			if Rules.capacity(rules) > _others.size():
 				break
@@ -737,8 +739,16 @@ func _card(id: int) -> void:
 	for key: String in ["size", "minutes", "limit", "bots"]:
 		draw_line(Vector2(x + 10, y - 13), Vector2(RIGHT_EDGE - 10, y - 13), DIVIDER, 0.5)
 		var title: String = "Мест" if key == "size" and not _teams() else LABELS[key]
-		caption(x + 10, y, title, 12, LIGHT)
-		caption(RIGHT_EDGE - 10, y, _value(key), 13, CHALK, RIGHT, true)
+		if key == "size" and _host() and not Rules.squad_sizes(id).is_empty():
+			if _held(key) or _focused(key):
+				draw_rect(_rect(key), PRESSED if _held(key) else PLATE)
+			caption(x + 10, y, title, 12, LIGHT)
+			_arrow(Vector2(RIGHT_EDGE - 128, y), -1, LIGHT)
+			_arrow(Vector2(RIGHT_EDGE - 16, y), 1, LIGHT)
+			caption(RIGHT_EDGE - 72, y, _value(key), 13, CHALK, MID, true)
+		else:
+			caption(x + 10, y, title, 12, LIGHT)
+			caption(RIGHT_EDGE - 10, y, _value(key), 13, CHALK, RIGHT, true)
 		y += 26
 	var note := "Без покупок и щитов" if id == Rules.LONG_DUEL else "Правила заданы режимом"
 	var auto: bool = _state.rules.get("auto_fire", false)
