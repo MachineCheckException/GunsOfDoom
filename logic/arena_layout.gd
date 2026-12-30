@@ -24,6 +24,19 @@ const DATA := {
 	MALL: preload("res://logic/arena_mall.gd"),
 	LAB: preload("res://logic/arena_lab.gd"),
 }
+const Goals = preload("res://logic/arena_objectives.gd")
+const OBJECTIVES := {
+	FULL: Goals.FULL,
+	LONG: Goals.LONG,
+	MID: Goals.MID,
+	TUNNELS: Goals.TUNNELS,
+	SITE_B: Goals.SITE_B,
+	TERMINAL: Goals.TERMINAL,
+	FACTORY: Goals.FACTORY,
+	ROOFS: Goals.ROOFS,
+	MALL: Goals.MALL,
+	LAB: Goals.LAB,
+}
 const UNITS := 40.0
 const RECENT := 12 * 70
 var arena := FULL
@@ -41,6 +54,9 @@ var overview: Texture2D
 var _world: World3D
 var _previous_environment: Environment
 var _map_environment: Environment
+
+static func objectives(id: int) -> Dictionary:
+	return Goals.read(OBJECTIVES.get(id, {}))
 
 static func original(id: int) -> bool:
 	return id >= TERMINAL
