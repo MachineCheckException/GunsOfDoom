@@ -2,6 +2,7 @@ extends "res://logic/arena_canvas.gd"
 ## These readouts are also the touch targets. Desktop uses the same drawings
 ## with key hints. No camera, combat or input state is changed by the HUD.
 const GunsHUD = preload("res://logic/ballistics.gd")
+enum WeaponHint { NONE, HIP, WINDING, READY, BURST_0, BURST_1, BURST_2, BURST_3 }
 const LOCATIONS := {
 	"T SPAWN": "База красных", "CT SPAWN": "База жёлтых",
 	"A SITE": "Точка A", "B SITE": "Точка B", "B DOORS": "Ворота B",
@@ -72,7 +73,39 @@ func credits_readout(at: Vector2, credits: int, online: bool, touch: bool) -> vo
 		caption(at.x + 26, y, "Магазин", 11)
 		caption(at.x + 97, y, str(credits), 13, ORANGE, RIGHT, true)
 
-func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool, touch: bool, chamber := false) -> void:
+static func weapon_hint(p, rounds: int) -> int:
+	if p.hp <= 0:
+		return WeaponHint.NONE
+	match p.weapon:
+		GunsHUD.PIKE:
+			if not p.reload_ticks and p.aim_blend < GunsHUD.SCOPE_IN:
+				return WeaponHint.HIP
+		GunsHUD.TRIDENT:
+			# The server and local prediction both track the remaining salvo.
+			# Once it ends, show the next burst only after the trigger resets.
+			var count: int = p.salvo
+			if not p.salvo and not p.cooldown and not p.trigger_locked and not p.reload_ticks:
+				count = 3
+			return WeaponHint.BURST_0 + clampi(count, 0, mini(rounds, 3))
+		GunsHUD.BOLT:
+			return WeaponHint.WINDING if p.reload_ticks or p.cooldown or not rounds else WeaponHint.READY
+	return WeaponHint.NONE
+
+func _ammo_hint(at: Vector2, hint: int) -> void:
+	if hint >= WeaponHint.BURST_0:
+		var count := hint - WeaponHint.BURST_0
+		caption(at.x - 10, at.y, str(count), 9, CHALK if count else LIGHT, MID, true)
+		for i in 3:
+			var ink := ORANGE if i < count else DIVIDER
+			var p := at + Vector2(-1 + 5 * i, 0)
+			draw_rect(Rect2(p - Vector2(1.5, 2), Vector2(3, 5)), ink)
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-1.5, -2), p + Vector2(0, -4), p + Vector2(1.5, -2)]), ink)
+	else:
+		var text := "Разброс" if hint == WeaponHint.HIP else ("Взвод" if hint == WeaponHint.WINDING else "Готов")
+		caption(at.x, at.y, text, 8, BLUE if hint == WeaponHint.READY else ORANGE, MID, true)
+
+func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool, touch: bool, chamber := false,
+		hint := WeaponHint.NONE) -> void:
 	cut(Rect2(at, Vector2(94, 25)))
 	var capacity := 1 if chamber else GunsHUD.capacity(weapon_id)
 	var color := DANGER if rounds <= capacity / 6 and not active_reload else CHALK
@@ -90,7 +123,12 @@ func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool,
 	# The panel and its draggable touch target keep their existing dimensions.
 	var wide := capacity >= 100
 	var name_px := 9 if wide else (8 if weapon_id == 2 else 10)
-	caption(at.x + (32 if wide else 36.5), y, GunsHUD.weapon_name(weapon_id), name_px, CHALK, MID, true)
+	var name_x := at.x + (32.0 if wide else 36.5)
+	if hint != WeaponHint.NONE:
+		caption(name_x, y - 5, GunsHUD.weapon_name(weapon_id), 9, CHALK, MID, true)
+		_ammo_hint(Vector2(name_x, y + 5), hint)
+	else:
+		caption(name_x, y, GunsHUD.weapon_name(weapon_id), name_px, CHALK, MID, true)
 	var divider := at.x + (70 if wide else 75)
 	caption(divider - 1, y, str(rounds), 15 if wide else 19, color, RIGHT, true)
 	caption(divider, y + 2.0, "/%d" % capacity, 9 if wide else 10, LIGHT)

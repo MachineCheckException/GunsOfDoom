@@ -584,7 +584,9 @@ func _controls() -> void:
 		credits_readout(armory.position + Vector2(0, 3), dust.runner.credits, dust.online, true)
 	if touch_layout.enabled("weapon") and _selector.cells.is_empty():
 		if dust:
-			ammo_readout(weapon.position + Vector2(0, 3), dust.runner.weapon, dust.runner.ammo(), dust.runner.reload_ticks > 0, true, dust.runner.one_round)
+			var p := dust.runner
+			var rounds := p.ammo()
+			ammo_readout(weapon.position + Vector2(0, 3), p.weapon, rounds, p.reload_ticks > 0, true, p.one_round, weapon_hint(p, rounds))
 		else:
 			var c := weapon.get_center()
 			cut(weapon.grow(-2))

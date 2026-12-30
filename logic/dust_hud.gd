@@ -21,6 +21,7 @@ var bot_button: Rect2:
 var settings_button := Rect2(107, 195, 266, 24)
 var _dot_color := GOLD
 var _hit_shield := 0
+var _ammo_hint_id := WeaponHint.NONE
 var _reload_aim := false
 var teams_button := Rect2(107, 166, 266, 24)
 
@@ -120,7 +121,9 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 	var place := _location(p.position)
 	var vitals := Vector4i(p.hp, p.weapon, p.armor, p.ammo())
 	var inventory := Vector2i(p.credits if session.online else 0, int(p.reload_ticks > 0))
-	if dirty or _vitals != vitals or _inventory != inventory or _place != place:
+	var hint := weapon_hint(p, vitals.w)
+	if dirty or _vitals != vitals or _inventory != inventory or _place != place or _ammo_hint_id != hint:
+		_ammo_hint_id = hint
 		if session.mobile and request_draw:
 			session.touch.queue_redraw()
 		else:
@@ -368,7 +371,8 @@ func _spin_gauge() -> void:
 func _reload_bar() -> void:
 	var y := 164.0
 	cut(Rect2(200, y - 2, 80, 18))
-	caption(234 if _reload_aim else 240, y + 4.5, "Перезарядка", 9, CHALK, MID, true)
+	var label := "Взвод болта" if _ammo_hint_id == WeaponHint.WINDING else "Перезарядка"
+	caption(234 if _reload_aim else 240, y + 4.5, label, 9, CHALK, MID, true)
 	if _reload_aim:
 		# Same crosshair as the aim button. It vanishes when the player
 		# cancels the queued aim during reload.
@@ -411,7 +415,7 @@ func _hit_feedback(p: RunnerType) -> void:
 
 func _dust_gauges(p: RunnerType) -> void:
 	health_readout(Vector2(11, 233), p.hp, p.armor)
-	ammo_readout(Vector2(375, 235), p.weapon, p.ammo(), p.reload_ticks > 0, false, p.one_round)
+	ammo_readout(Vector2(375, 235), p.weapon, p.ammo(), p.reload_ticks > 0, false, p.one_round, _ammo_hint_id)
 	if session.shop_enabled():
 		credits_readout(Vector2(363, 10), p.credits, session.online, false)
 
