@@ -3,6 +3,7 @@ extends "res://logic/team_match.gd"
 ## seat changes, and only the seat number appears in combat snapshots.
 signal changed
 const Rules = preload("res://logic/party_rules.gd")
+const Race = preload("res://logic/gun_race.gd")
 const Layout = preload("res://logic/arena_layout.gd")
 const COUNTDOWN_TICKS := 3 * int(Wire.HZ)
 
@@ -17,6 +18,7 @@ var _winner := -1
 var _reason := Rules.NONE
 var _results: Array[Dictionary] = []
 
+var race := Race.new()
 var layout := Layout.new()
 
 func _ready() -> void:
@@ -186,6 +188,8 @@ func depart(peer: int) -> void:
 
 func _depart_live(peer: int, member: Dictionary) -> void:
 	var f := fighters[peer]
+	if race.needed:
+		race.leave(f.slot, tick)
 	if not _has_opponents():
 		var survivor: Dictionary = members.values()[0]
 		var victor: int = survivor.slot if rules.mode == Rules.FFA else Wire.side(survivor.slot)
@@ -211,6 +215,7 @@ func _clear_fighters() -> void:
 
 func _reset_round() -> void:
 	_clear_fighters()
+	race.reset({})
 	_results.clear()
 	scores.fill(0)
 	_winner = -1
@@ -239,6 +244,7 @@ func _begin() -> void:
 	_seconds = ceili(COUNTDOWN_TICKS / Wire.HZ)
 
 func _launch() -> void:
+	race.reset(rules)
 	layout.configure(Rules.arena(rules), false)
 	_shot_ray.collision_mask = Layout.mask(layout.arena)
 	phase = Rules.LIVE
@@ -258,6 +264,8 @@ func _launch() -> void:
 	_seconds = rules.minutes * 60
 
 func _finish(reason: int, winner: int) -> void:
+	if race.needed:
+		race.finish(tick)
 	_results = _rows()
 	_reset_votes()
 	_clear_fighters()
@@ -293,6 +301,8 @@ func step(delta: float) -> void:
 		changed.emit()
 
 func _at_limit() -> bool:
+	if race.needed:
+		return race.winner >= 0
 	if rules.mode == Rules.TEAMS:
 		return scores[0] >= rules.limit or scores[1] >= rules.limit
 	for f: Fighter in fighters.values():
@@ -305,21 +315,49 @@ func _leader() -> int:
 		if scores[0] == scores[1]:
 			return -1
 		return 0 if scores[0] > scores[1] else 1
+	if race.winner >= 0:
+		return race.winner
 	var best := -1
 	var leader := -1
 	for f: Fighter in fighters.values():
-		if f.kills > best:
-			best = f.kills
+		var value: int = race.points.get(f.slot, 0) if race.needed else f.kills
+		if value > best:
+			best = value
 			leader = f.slot
-		elif f.kills == best:
+		elif value == best:
 			leader = -1
 	return leader
 
 func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> void:
 	super._start_life(f, index, position_at, yaw)
 	var issued := Rules.fixed_weapon(rules)
+	if race.needed:
+		race.spawn(f.slot, tick)
+		issued = race.weapon(f.slot)
 	if issued:
 		f.body.equip_fixed(issued, not Rules.single_weapon(rules))
+
+func _fire(f: Fighter, active: Array) -> void:
+	if race.winner < 0:
+		super._fire(f, active)
+
+func _die(victim: Fighter, attacker: Fighter) -> void:
+	var before := victim.deaths
+	super._die(victim, attacker)
+	if not race.needed or before == victim.deaths:
+		return
+	race.died(victim.slot)
+	if attacker and race.credit(attacker.slot, attacker.body.weapon, tick):
+		attacker.body.equip_fixed(race.weapon(attacker.slot), false)
+		attacker.held_aim = false
+	changed.emit()
+
+func _next_command(f: Fighter, delta: float) -> Command:
+	var received := not f.queue.is_empty()
+	var cmd := super._next_command(f, delta)
+	if cmd and race.needed:
+		race.filter_trigger(f.slot, cmd, received)
+	return cmd
 
 func _reward(f: Fighter, reason: int) -> void:
 	if Rules.shop_enabled(rules):
@@ -386,9 +424,12 @@ func _ffa_spawn(f: Fighter) -> int:
 	return choice
 
 func _row(member: Dictionary, f: Fighter) -> Dictionary:
-	return {"id": member.id, "name": member.name, "slot": member.slot, "ready": member.ready,
+	var row := {"id": member.id, "name": member.name, "slot": member.slot, "ready": member.ready,
 			"left": false, "kills": f.kills if f else 0, "deaths": f.deaths if f else 0,
 			"damage": f.damage if f else 0, "assists": f.assists if f else 0}
+	if race.needed:
+		row.progress = race.points.get(member.slot, 0)
+	return row
 
 func _rows() -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []

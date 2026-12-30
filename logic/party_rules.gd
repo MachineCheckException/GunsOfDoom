@@ -19,13 +19,19 @@ const MAX_NAME := 12
 const CLASSIC := 0
 const LONG_DUEL := 1
 const SNIPERS := 2
+const GUN_GAME := 3
+const QUICK_RACE := 4
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
 	LONG_DUEL: {"title": "Дуэль на Long", "summary": "Long · PULSE + DART", "arena": 1,
 		"weapon": 1, "mode": TEAMS, "size": 1, "minutes": 5, "limit": 10},
 	SNIPERS: {"title": "Только снайперы", "summary": "Long · только PIKE", "arena": 1,
-		"weapon": 4, "mode": TEAMS, "size": 1, "minutes": 5, "limit": 10, "single": true}
+		"weapon": 4, "mode": TEAMS, "size": 1, "minutes": 5, "limit": 10, "single": true},
+	GUN_GAME: {"title": "Оружейная гонка", "summary": "Mid · 2 убийства на ствол", "arena": 2,
+		"weapon": 1, "mode": FFA, "size": 6, "minutes": 5, "limit": 12, "single": true, "race": 2},
+	QUICK_RACE: {"title": "Быстрая гонка", "summary": "Mid · 1 убийство на ствол", "arena": 2,
+		"weapon": 1, "mode": FFA, "size": 6, "minutes": 5, "limit": 6, "single": true, "race": 1}
 }
 
 static func presets() -> Array[int]:
@@ -42,6 +48,9 @@ static func arena(r: Dictionary) -> int:
 
 static func fixed_weapon(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("weapon", 0)
+
+static func race_step(r: Dictionary) -> int:
+	return CARDS.get(scenario(r), {}).get("race", 0)
 
 static func single_weapon(r: Dictionary) -> bool:
 	return CARDS.get(scenario(r), {}).get("single", false)

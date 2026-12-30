@@ -120,6 +120,7 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 	data[35] = hint.size()
 	data[36] = state.players.size()
 	data.append_array(hint)
+	var race := Rules.race_step(state.rules) > 0
 	for p: Dictionary in state.players:
 		var at := data.size()
 		var nick: PackedByteArray = p.name.to_utf8_buffer()
@@ -131,6 +132,8 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 		data.encode_u16(at + 5, mini(p.deaths, 65535))
 		data.encode_u16(at + 7, mini(p.assists, 65535))
 		data.encode_u32(at + 9, p.damage)
+		if race:
+			data.append(p.get("progress", 0))
 		data.append_array(nick)
 	return Frame.packets(data, Kind.PIECE)
 
@@ -144,6 +147,8 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 	var at := HEADER + data[35]
 	if r.is_empty() or count < 1 or count > Rules.capacity(r) or at + count * (ROW + 1) > data.size():
 		return {}
+	var race := Rules.race_step(r) > 0
+	var width := ROW + int(race)
 	var phase := data[13]
 	var winner := data[25] - 1
 	var ffa: bool = r.mode == Rules.FFA
@@ -154,7 +159,7 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 	var ids := 0
 	var connected := 0
 	for i in count:
-		if at + ROW >= data.size():
+		if at + width >= data.size():
 			return {}
 		var slot := data[at]
 		var id := data[at + 1]
@@ -163,9 +168,9 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 		if slot >= Wire.TEAM_SLOTS or (slots & (1 << slot)) or id > Wire.TEAM_SLOTS \
 				or (id and (ids & (1 << id))) or (not id and not r.bots) \
 				or (left and phase != Rules.RESULTS) or (ffa and slot >= r.size) \
-				or size == 0 or size > MAX_NICK_BYTES or at + ROW + size > data.size():
+				or size == 0 or size > MAX_NICK_BYTES or at + width + size > data.size():
 			return {}
-		var nick := _name(data.slice(at + ROW, at + ROW + size))
+		var nick := _name(data.slice(at + width, at + width + size))
 		if nick.is_empty():
 			return {}
 		slots |= 1 << slot
@@ -175,7 +180,12 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 		entries.append({"id": id, "slot": slot, "name": nick, "ready": bool(data[at + 2] & READY),
 				"left": left, "kills": data.decode_u16(at + 3), "deaths": data.decode_u16(at + 5),
 				"assists": data.decode_u16(at + 7), "damage": data.decode_u32(at + 9)})
-		at += ROW + size
+		if race:
+			var progress := data[at + ROW]
+			if progress > r.limit or progress > entries[-1].kills:
+				return {}
+			entries[-1].progress = progress
+		at += width + size
 	if at != data.size() or not (connected & (1 << you)) or not (connected & (1 << data[14])):
 		return {}
 	return {"you": you, "tick": data.decode_u32(1), "round_id": data.decode_u32(5), "start_tick": data.decode_u32(9),

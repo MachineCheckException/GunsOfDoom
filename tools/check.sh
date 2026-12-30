@@ -40,6 +40,7 @@ run_check --headless --fixed-fps 70 --script res://tests/hud_editor.gd -- --touc
 run_check --headless --fixed-fps 70 --script res://tests/lan_room.gd -- --touch --mute
 run_check --headless --fixed-fps 70 --script res://tests/party_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/presets.gd
+run_check --headless --fixed-fps 70 --script res://tests/gun_race.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_layout.gd
 run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/long_routes.gd -- --sprint
