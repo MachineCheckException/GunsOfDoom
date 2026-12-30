@@ -238,7 +238,7 @@ func wave(team: int, at: Vector3) -> int:
 		if not _tell(f, post, &"attack", DUTY, _view(f, post, at)):
 			continue
 		var pilot := _room._brains[f.slot]._pilot
-		pilot.hold_range = 21.0 if support else (7.5 if shield else 13.0)
+		pilot.form_up(21.0 if support else (7.5 if shield else 13.0))
 		_watch_progress(f)
 		count += 1
 	return count

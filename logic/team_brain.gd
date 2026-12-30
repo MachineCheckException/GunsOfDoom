@@ -5,6 +5,7 @@ const Pilot = preload("res://logic/arena_bot.gd")
 const Routes = preload("res://logic/team_routes.gd")
 const Order = preload("res://logic/team_order.gd")
 const Runner = preload("res://logic/runner.gd")
+const Guns = Runner.Ballistics
 const Command = preload("res://logic/controls.gd")
 const Landmarks = preload("res://logic/net_spawns.gd")
 const Wire = preload("res://logic/net_wire.gd")
@@ -36,6 +37,8 @@ class SquadPilot extends Pilot:
 	var shortcut := false
 	var shortcut_time := 0.0
 	var steering_point := Vector3.INF
+	var formation_range := 13.0
+	var loadout := 0
 	var skill := Skill.STANDARD
 	var smoke_test := Callable()
 	var _eye := Vector3.ZERO
@@ -167,12 +170,42 @@ class SquadPilot extends Pilot:
 					return exit
 		return point
 
+	func form_up(distance: float) -> void:
+		formation_range = distance
+		hold_range = distance
+		loadout = 0
+
+	func select_range(weapon: int) -> void:
+		# Compare the useful engagement range to the reach in Ballistics.
+		# A fixed shotgun kit should close rather than spend every round
+		# outside the damage falloff. A scoped rifle should keep its lane.
+		loadout = weapon
+		match weapon:
+			2: hold_range = 7.5
+			3: hold_range = 13.0
+			Guns.PIKE: hold_range = 34.0
+			Guns.BLADE: hold_range = Guns.shot_range(weapon)
+			Guns.JUDGE: hold_range = 21.0
+			Guns.TRIDENT: hold_range = 26.0
+			Guns.DOUBLE: hold_range = 6.0
+			Guns.FANG: hold_range = 24.0
+			Guns.WHISPER: hold_range = 16.0
+			Guns.TWIN: hold_range = 10.0
+			Guns.BOLT: hold_range = 29.0
+			Guns.HAMMER: hold_range = 19.0
+			_: hold_range = formation_range
+		hold_range = minf(hold_range, Guns.shot_range(weapon))
+
 	func _attack(actor: Runner, cmd: Command, distance: float, aim_error: float) -> void:
 		if actor.weapon == Runner.Ballistics.BLADE:
 			cmd.shoot = distance <= Runner.Ballistics.shot_range(actor.weapon) and aim_error <= 0.11 \
 					and actor.cooldown <= 1 and _reaction <= 0 and _pause <= 0
 			return
-		if actor.weapon == Runner.Ballistics.RIVET:
+		if actor.weapon == Guns.PIKE:
+			cmd.aim = distance >= 4.0 and distance <= hold_range
+			if cmd.aim and (actor.aim_blend < 1.0 or actor.ballistics.deviation() > deg_to_rad(0.35)):
+				return
+		elif actor.weapon in [Guns.RIVET, Guns.JUDGE, Guns.TRIDENT, Guns.FANG, Guns.BOLT]:
 			cmd.aim = distance >= 6 and distance <= hold_range
 		if distance < 4.4 and actor.has_weapon(2) and actor.weapon == 1:
 			cmd.switch_to = 2
@@ -196,6 +229,8 @@ class SquadPilot extends Pilot:
 		if _rounds == 0:
 			if actor.weapon == Runner.Ballistics.RIVET:
 				_rounds = _rng.randi_range(8, 12)
+			elif actor.weapon in [3, Guns.WHISPER, Guns.TWIN]:
+				_rounds = _rng.randi_range(3, 5)
 			else:
 				_rounds = _rng.randi_range(2, 3) if actor.weapon in [1, Runner.Ballistics.PISTOL] else 1
 		_rounds -= 1
@@ -265,7 +300,7 @@ func reset(slot: int, deaths := 0, skill := Skill.STANDARD, arena_id := 0) -> vo
 	_side = 1.0 if member % 2 == 0 else -1.0
 	var wave := floori(float(member) / LANES.size())
 	# Front pairs close the gap, the next pair supplies covering fire.
-	_pilot.hold_range = HOLD_RANGES[wave % HOLD_RANGES.size()]
+	_pilot.form_up(HOLD_RANGES[wave % HOLD_RANGES.size()])
 	_stagger = [0.55, 0.0, 1.05, 0.0, 1.05][role] + 0.42 * wave
 
 func set_routes(routes: Routes, start: int, member: int, deaths: int, joining := false) -> void:
@@ -685,6 +720,8 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 			_pilot._aim = Vector3.INF
 			cmd.look.x = clampf(turn, -Pilot.TURN_RATE * delta, Pilot.TURN_RATE * delta)
 			return cmd
+	if _pilot.loadout != actor.weapon:
+		_pilot.select_range(actor.weapon)
 	_pilot.pursue(actor, _focus, goal, delta, cmd)
 	_pilot.scanned = null
 	if _glance and not _focus and not _pilot.directed:
@@ -702,6 +739,8 @@ func decide(actor: Runner, enemies: Array[Runner], allies: Array[Runner], delta:
 		var cone := tan(actor.ballistics.deviation())
 		if actor.weapon == 2:
 			cone += Runner.Ballistics.PELLET_CONE
+		elif actor.weapon == Guns.DOUBLE:
+			cone += Guns.DOUBLE_CONE
 		var eye := actor.eye()
 		var end := eye + direction * maxf(0.1, range_m - Runner.RADIUS)
 		if _blocked(eye, direction * range_m, allies, cone * range_m) \
