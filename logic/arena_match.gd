@@ -412,6 +412,9 @@ func _fire(f: Fighter, active: Array) -> void:
 		# No rewind or immediate ray damage. The moving target can
 		# dodge or take cover until the projectile actually reaches it.
 		if not devices.flight.can_launch(body.weapon, f.slot):
+			# A full flight queue rejects this press. Do not launch later
+			# into a different sight line while the same button is held.
+			body.trigger_locked = Ballistics.needs_release(body.weapon)
 			return
 		var direction := body.shot_directions()[0]
 		if devices.flight.launch(body.weapon, f.slot, start, direction, f.team):

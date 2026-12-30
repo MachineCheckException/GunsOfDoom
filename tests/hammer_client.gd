@@ -10,6 +10,14 @@ class Observer extends "res://logic/team_brain.gd":
 			_cmd: Command = null) -> Command:
 		return Command.new()
 
+func _hold(ticks: int) -> void:
+	for i in ticks:
+		# Desktop polls the physical mouse on every tick. Supply the intent
+		# to this client only. A screen touch stays down until its release.
+		if not a.mobile:
+			_firing(true)
+		await physics_frame
+
 func _run() -> void:
 	var space := _space()
 	space.add_child(server)
@@ -41,6 +49,36 @@ func _run() -> void:
 	_check(a.runner.weapon == Guns.HAMMER and a.runner.ammo() == 1 and not a.shop_enabled(), "fixed launcher")
 	_check(b.avatars[f.slot].weapon == Guns.HAMMER and a.hands._shown == Guns.HAMMER, "models")
 	await _capture("ready")
+	# Hold the button beyond a server refusal. With four live rounds the
+	# shooter must keep the round, then release and press to try again.
+	if not room.devices:
+		room.devices = room.MatchDevices.new(room, false)
+	var flight := room.devices.flight
+	for i in Gear.PER_OWNER:
+		_check(flight.launch(Guns.HAMMER, f.slot, Vector3(0, 90, i), Vector3.RIGHT) > 0, "occupied flight slot")
+	await _wait(4)
+	_check(not flight.can_launch(Guns.HAMMER, f.slot), "full flight queue")
+	var confirmed: Array[int] = []
+	var verify := func(roster: Array):
+		for state: Dictionary in roster:
+			if state.slot == f.slot and state.extra & Run.Runner.TRIGGER_BIT and state.ammo == 1:
+				# Runs just after DustRun applies this exact snapshot.
+				confirmed.append(a.runner.ammo())
+				_check(a.runner.trigger_locked and not a.runner.reload_ticks and a.runner.ammo() == 1, "first correction")
+	a.arena.snapshot.connect(verify)
+	_firing(true)
+	await _hold(22)
+	a.arena.snapshot.disconnect(verify)
+	_check(not confirmed.is_empty(), "received rejection with trigger lock")
+	_check(f.body.ammo() == 1 and f.body.trigger_locked and not f.body.reload_ticks, "rejected trigger")
+	_check(a.hud._vitals.w == 1 and not a.hud._inventory.y, "ammo and reload readout")
+	flight.forget(f.slot)
+	await _hold(12)
+	_check(heard.is_empty() and f.body.ammo() == 1 and a.runner.ammo() == 1, "no delayed shot after a refusal")
+	_firing(false)
+	await _wait(5)
+	_check(not f.body.trigger_locked and not a.runner.trigger_locked, "trigger released")
+	motions.clear()
 	_firing(true)
 	await _wait(2)
 	_firing(false)
