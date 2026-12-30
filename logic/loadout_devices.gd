@@ -7,6 +7,7 @@ const Gear = Catalog.Gear
 const PLACEMENT_DENIED := "Здесь нельзя установить"
 var field := preload("res://logic/room_field.gd").new()
 var view := preload("res://logic/ordnance_view.gd").new()
+var roam := Gear.new()
 var slot := preload("res://logic/gear_slot.gd").new()
 var owner
 var kind := 0
@@ -25,9 +26,11 @@ func bind(run, layer: CanvasLayer) -> void:
 	slot.used.connect(use)
 	run.armory.device_selected.connect(buy)
 	run.arena.device_received.connect(receive)
+	roam.event.connect(view.show_event)
 	run.assist.obscured = obscured
 
 func clear() -> void:
+	roam.reset()
 	kind = 0
 	serial = 0
 	life = 0
@@ -104,6 +107,8 @@ func receive(data: Dictionary) -> void:
 				view.show_event(data.records[0])
 
 func tick(delta: float) -> void:
+	if roam.active():
+		roam.step(owner.get_world_3d().direct_space_state, owner.runner.collision_mask, {})
 	if view.active():
 		view.tick(delta)
 	if pending and owner.ticks > deadline:

@@ -48,6 +48,7 @@ const FIRE_DAMAGE := 10
 const NUDGE := .018
 
 signal damage(owner: int, victim: int, amount: int, zone: int, at: Vector3, kind: int, id: int)
+signal cover(contact: Dictionary, power: int)
 signal blinded(victim: int, ticks: int)
 signal event(record: Dictionary)
 
@@ -319,7 +320,11 @@ func _flight(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, team
 		if normal.dot(motion) > 0:
 			normal = -normal
 		r.pos = wall.position + normal * NUDGE
+		# The shot ends on the near side even if it destroys the cover.
+		# Resolve splash occlusion before removing a broken panel.
 		_end(space, r, boxes, teams, -1, zone)
+		if r.kind in [BOLT, HAMMER]:
+			cover.emit(wall, HAMMER_DAMAGE if r.kind == HAMMER else direct_damage(BOLT, r.travelled, Zones.BODY))
 	else:
 		r.pos += motion
 		if r.pos.y < -32:

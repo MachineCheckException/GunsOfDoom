@@ -32,8 +32,6 @@ const VariantRules = preload("res://logic/match_variant.gd")
 const Tournament = preload("res://logic/tournament_match.gd")
 var variant: VariantRules
 signal device_packet(peer: int, data: PackedByteArray)
-const MatchDevices = preload("res://logic/match_devices.gd")
-var devices: MatchDevices
 var role_starts := {}
 var race := Race.new()
 var series := Series.new()
@@ -633,6 +631,12 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 
 func _fire(f: Fighter, active: Array) -> void:
 	if race.winner < 0:
+		# Most rooms never need projectiles. Prepare the shared live flight
+		# stream on the first such shot so a returning client can resync.
+		if not devices and Ballistics.in_flight(f.body.weapon) and f.body.can_fire():
+			devices = MatchDevices.new(self)
+			for player: Fighter in active:
+				devices.start(player)
 		_missed_head = false
 		_struck_head = false
 		super._fire(f, active)

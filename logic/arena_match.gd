@@ -3,6 +3,8 @@ extends Node3D
 ## input validation, ballistics, hit volumes and respawn timers.
 signal outgoing(data: PackedByteArray, reliable: bool)
 signal snapshot_ready(server_tick: int, fighters: Array, team_scores: Array[int])
+const MatchDevices = preload("res://logic/match_devices.gd")
+var devices: MatchDevices
 signal income(peer_id: int, reason: int, amount: int)
 const FloorGear = preload("res://logic/floor_gear.gd")
 const HitZones = preload("res://logic/hit_zones.gd")
@@ -140,6 +142,8 @@ func _mantle_blocked(point: Vector3, self_body: Runner) -> bool:
 	return false
 
 func _detach_fighter(f: Fighter) -> void:
+	if devices and not devices.party:
+		devices.flight.forget(f.slot)
 	# A respawn keeps credit for helping against other targets. A change
 	# of owner must remove it before the same slot can be reused.
 	fighters.erase(f.id)
@@ -328,6 +332,8 @@ func _advance(delta: float) -> void:
 		if f.body.hp > 0:
 			_fire(f, active)
 	_firing.clear()
+	if devices and not devices.party and devices.flight.active():
+		devices.step()
 	if tick % Wire.STATE_TICKS == 0:
 		_snapshot(active)
 
@@ -397,6 +403,19 @@ func _fire(f: Fighter, active: Array) -> void:
 		return
 	body.update_camera()
 	var start := body.shot_origin()
+	if Ballistics.in_flight(body.weapon):
+		if not devices:
+			devices = MatchDevices.new(self, false)
+		# No rewind or immediate ray damage. The moving target can
+		# dodge or take cover until the projectile actually reaches it.
+		if not devices.flight.can_launch(body.weapon, f.slot):
+			return
+		var direction := body.shot_directions()[0]
+		if devices.flight.launch(body.weapon, f.slot, start, direction, f.team):
+			var visual := PackedVector3Array([start + direction])
+			_broadcast(Wire.shot(f.slot, start, visual, body.weapon, body.ammo()))
+			body.kick_weapon()
+		return
 	# Freeze the target volumes for the whole volley. A pellet can hit
 	# only the first enemy along its ray, and the wall is the upper bound.
 	var viewed := clampi(f.view_tick - VISUAL_DELAY, tick - MAX_REWIND, tick)

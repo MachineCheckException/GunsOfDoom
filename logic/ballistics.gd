@@ -37,7 +37,7 @@ const WHISPER := 12
 const TWIN := 13
 const BOLT := 14
 const HAMMER := 15
-const WEAPON_COUNT := TWIN
+const WEAPON_COUNT := BOLT
 const LIGHT_SHIELD := 16
 const HEAVY_SHIELD := 17
 const ITEM_COUNT := HEAVY_SHIELD
@@ -57,23 +57,23 @@ const ASSIST_REWARD := 75
 const RESPAWN_REWARD := 75
 const MAX_CREDITS := (1 << 22) - 1
 # IDs are shared by the authoritative match, input, HUD and the two rigs.
-const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET", "BLADE", "JUDGE", "TRIDENT", "DOUBLE", "FANG", "WHISPER", "TWIN"]
+const NAMES := ["PULSE", "SCATTER", "VIPER", "PIKE", "DART", "RIVET", "BLADE", "JUDGE", "TRIDENT", "DOUBLE", "FANG", "WHISPER", "TWIN", "BOLT"]
 const PRICES := [150, 100, 200, 350, 0, 400, 0, 175, 250, 175, 275, 250, 200, 300, 0, 75, 125]
 const RESPAWN_MIN: int = PRICES[0] # PULSE
 # Zoom is optical magnification, relative to the 65-degree hip camera.
 # Settle time, movement and accuracy all use the same weapon index.
 const SCOPE_IN := 0.80
-const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16, 1.38, 1.0, 1.33, 1.38, 1.14, 1.58, 1.26, 1.0]
-const AIM_TICKS := [12, 14, 9, 18, 8, 16, 1, 11, 12, 10, 12, 9, 1]
-const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55, 2.25, 7.6, 3.8, 3.4, 3.6, 3.4, 4.0, 4.55]
-const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72, 0.48, 1.0, 0.48, 0.45, 0.79, 0.45, 0.66, 1.0]
-const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8, 0.59, 1.0, 0.76, 0.76, 0.83, 0.76, 0.75, 1.0]
-const RELOAD_TICKS := [126, 168, 98, 147, 70, 245, 0, 147, 126, 147, 126, 105, 133]
-const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17, 8, 39, 34, 21, 14, 18, 6, 5]
-const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0, 110.0, 1.6, 72.0, 105.0, 10.0, 105.0, 44.0, 36.0]
-const KICK := [1.0, 1.6, 0.61, 1.8, 0.52, 1.22, 0.28, 1.5, 0.84, 1.82, 0.94, 0.66, 0.71]
+const ZOOM := [1.45, 1.18, 1.32, 3.2, 1.16, 1.38, 1.0, 1.33, 1.38, 1.14, 1.58, 1.26, 1.0, 1.72]
+const AIM_TICKS := [12, 14, 9, 18, 8, 16, 1, 11, 12, 10, 12, 9, 1, 12]
+const AIM_SPEED := [3.45, 3.05, 4.1, 2.45, 4.55, 2.25, 7.6, 3.8, 3.4, 3.6, 3.4, 4.0, 4.55, 3.4]
+const AIM_SPREAD := [0.58, 0.75, 0.68, 0.80, 0.72, 0.48, 1.0, 0.48, 0.45, 0.79, 0.45, 0.66, 1.0, 0.36]
+const AIM_KICK := [0.72, 0.85, 0.70, 0.78, 0.8, 0.59, 1.0, 0.76, 0.76, 0.83, 0.76, 0.75, 1.0, 0.76]
+const RELOAD_TICKS := [126, 168, 98, 147, 70, 245, 0, 147, 126, 147, 126, 105, 133, 112]
+const FIRE_TICKS := [PULSE_COOLDOWN, SCATTER_COOLDOWN, 5, PIKE_COOLDOWN, 17, 8, 39, 34, 21, 14, 18, 6, 5, 18]
+const REACH := [PULSE_RANGE, SCATTER_RANGE, 46.0, 225.0, 36.0, 110.0, 1.6, 72.0, 105.0, 10.0, 105.0, 44.0, 36.0, 135.0]
+const KICK := [1.0, 1.6, 0.61, 1.8, 0.52, 1.22, 0.28, 1.5, 0.84, 1.82, 0.94, 0.66, 0.71, 0.84]
 # Per projectile, in HitZones order: torso, head, legs.
-const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6], [18, 40, 12], [45, 45, 45], [42, 100, 29], [19, 47, 13], [15, 19, 10], [36, 85, 24], [18, 36, 12], [16, 30, 11]]
+const DAMAGE := [[PULSE_DAMAGE, 55, 15], [SCATTER_DAMAGE, 22, 11], [14, 28, 10], [43, 100, 30], [9, 17, 6], [18, 40, 12], [45, 45, 45], [42, 100, 29], [19, 47, 13], [15, 19, 10], [36, 85, 24], [18, 36, 12], [16, 30, 11], [80, 120, 55]]
 
 # Keep a firing sequence while a weapon is holstered. Otherwise a quick
 # double swap grants a free recovery to PIKE or a fresh three-shot burst.
@@ -214,6 +214,9 @@ static func needs_release(weapon: int) -> bool:
 static func supports_aim(weapon: int) -> bool:
 	return weapon not in [BLADE, TWIN, HAMMER]
 
+static func in_flight(weapon: int) -> bool:
+	return weapon in [BOLT, HAMMER]
+
 static func capacity(weapon: int) -> int:
 	if weapon in [WHISPER, TWIN]:
 		return 24
@@ -223,7 +226,7 @@ static func capacity(weapon: int) -> int:
 		return 2
 	if weapon == JUDGE:
 		return 6
-	if weapon == BLADE:
+	if weapon in [BLADE, BOLT, HAMMER]:
 		return 1
 	return BOX_SIZE if weapon == RIVET else MAG_SIZE
 
@@ -316,7 +319,9 @@ func deviation() -> float:
 		var stride := 11.0 * pace * lerpf(1.0, AIM_SPREAD[PIKE - 1], focus)
 		return deg_to_rad(lifting + stride + 4.8 * heat + (12.0 if _air else 0.0))
 	var degrees: float
-	if profile == TRIDENT:
+	if profile == BOLT:
+		degrees = 0.04 + 1.7 * pace
+	elif profile == TRIDENT:
 		degrees = 0.11 + 2.65 * heat + 3.7 * pace
 	elif profile == TWIN:
 		degrees = 0.85 + 4.0 * heat + 5.3 * pace

@@ -23,15 +23,21 @@ var teams := {}
 var looks := {}
 var actors := {}
 
-func _init(host) -> void:
+var party := true
+
+func _init(host, in_party := true) -> void:
 	room = host
+	party = in_party
+	flight.friendly_fire = room.friendly_fire
+	flight.event.connect(_event)
+	flight.damage.connect(_impact)
+	if not party:
+		return
 	choices = Catalog.available(room.rules)
 	if Gear.BARRIER in choices:
 		field = Field.new()
 		field.host(room,self)
-	flight.friendly_fire = room.friendly_fire
-	flight.event.connect(_event)
-	flight.damage.connect(_impact)
+	flight.cover.connect(hit)
 	flight.blinded.connect(_flash)
 	previous_smoke = room.pings.smoke
 	room.set_smoke_test(obscured)
@@ -46,18 +52,22 @@ func clear() -> void:
 	if field:
 		field.stop()
 		field = null
-	if room.pings.smoke == obscured:
+	if party and room.pings.smoke == obscured:
 		room.set_smoke_test(previous_smoke)
 	reset_round()
 
 func reset_round() -> void:
 	flight.reset()
+	flight.friendly_fire = room.friendly_fire
 	if field:
 		field.reset()
 	_next.clear()
 
 func _event(record: Dictionary) -> void:
 	var packet := Packet.event(record)
+	if not party:
+		room._broadcast(packet)
+		return
 	for peer: int in room.members:
 		if peer > 0:
 			room.device_packet.emit(peer, packet)
@@ -74,12 +84,16 @@ func _flash(slot: int, ticks: int) -> void:
 func _impact(owner: int, slot: int, amount: int, zone: int, at: Vector3, kind: int, _id: int) -> void:
 	var attacker = actors.get(owner)
 	var target = actors.get(slot)
-	if not attacker or not target or target.body.hp <= 0 or amount <= 0 or (room.variant and not room.variant.vulnerable(target)):
+	if not attacker or not target or target.body.hp <= 0 or amount <= 0 or (party and room.variant and not room.variant.vulnerable(target)):
 		return
 	var self_hit := slot == owner
 	var ally: bool = attacker.team >= 0 and attacker.team == target.team
 	if ally and not self_hit and not flight.friendly_fire:
 		return
+	if Gear.Rules.in_flight(kind) and not self_hit:
+		amount = room._direct_damage(attacker, target, zone, amount)
+		if amount <= 0:
+			return
 	var previous: int = target.body.armor
 	var hit: int = target.body.take_hit(amount)
 	var shield := 0 if previous == 0 else (Net.SHIELD_HIT if target.body.armor else Net.SHIELD_BROKEN)

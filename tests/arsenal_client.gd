@@ -44,7 +44,8 @@ func _exercise(gun: int) -> void:
 	await _capture(label)
 	heard.clear()
 	parity.clear()
-	for i in 3:
+	var shots := mini(3, magazine)
+	for i in shots:
 		_firing(true)
 		if a.mobile:
 			var drag := InputEventScreenDrag.new()
@@ -53,18 +54,20 @@ func _exercise(gun: int) -> void:
 		await _wait(2)
 		_firing(false)
 		await _wait(16)
-	_check(f.body.ammo() == magazine - 3 and a.runner.ammo() == magazine - 3 and heard == [gun, gun, gun], label + " server and remote shot timing")
-	_check(parity == ([0, 1, 0] if gun == Guns.TWIN else [-1, -1, -1]), label + " aligned remote volley")
+	_check(f.body.ammo() == magazine - shots and a.runner.ammo() == magazine - shots and heard == [gun, gun, gun].slice(0, shots), label + " server and remote shot timing")
+	_check(parity == ([0, 1, 0] if gun == Guns.TWIN else [-1, -1, -1].slice(0, shots)), label + " aligned remote volley")
 	var life := f.life
 	a.arena._fail("SERVER TIMED OUT")
 	await _wait(45)
-	_check(a.online and a.life == life and a.runner.weapon == gun and a.runner.ammo() == magazine - 3, label + " reconnect")
-	if a.mobile:
+	_check(a.online and a.life == life and a.runner.weapon == gun and a.runner.ammo() == magazine - shots, label + " reconnect")
+	if shots == magazine:
+		_check(f.body.reload_ticks > 0 and a.runner.reload_ticks > 0, label + " empty weapon keeps reloading on reconnect")
+	elif a.mobile:
 		_tap(a, Rect2(a.touch.reload_button - Vector2.ONE, Vector2(2, 2)))
 	else:
 		_key(a, KEY_R)
 	await _wait(16)
-	_check(f.body.reload_ticks > 0 and a.runner.reload_ticks > 0, label + " partial reload")
+	_check(f.body.reload_ticks > 0 and a.runner.reload_ticks > 0, label + " reload timer")
 	await _wait(Guns.reload_duration(gun))
 	_check(a.runner.ammo() == magazine and f.body.ammo() == magazine, label + " refill")
 	room._die(f, null)
@@ -73,7 +76,7 @@ func _exercise(gun: int) -> void:
 	# Previous trials may have left another gun at this base.
 	room.ground.clear()
 	room.ground.enabled = true
-	var rounds := magazine - 3
+	var rounds := maxi(1, magazine - shots)
 	var serial := room.ground.place(gun, rounds, f.body.position + Vector3.UP * 0.13, room.tick)
 	await _wait(10)
 	_check(serial > 0 and a.action.visible and a.action.item == serial, label + " ground")
@@ -115,7 +118,7 @@ func _run() -> void:
 	b.arena.shot.connect(func(slot: int, _at: Vector3, _end: Vector3, weapon: int):
 		if slot == a.local_slot:
 			heard.append(weapon))
-	for gun in [Guns.FANG, Guns.WHISPER, Guns.TWIN]:
+	for gun in [Guns.FANG, Guns.WHISPER, Guns.TWIN, Guns.BOLT]:
 		await _exercise(gun)
 	room.scores[0] = room.rules.limit
 	await _wait()

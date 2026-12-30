@@ -1401,6 +1401,8 @@ func discharge() -> void:
 		var rays := runner.shot_directions()
 		if range_session.active:
 			ends = range_session.fire(origin, rays)
+		elif Ballistics.in_flight(runner.weapon):
+			equipment.roam.launch(runner.weapon, 0, origin, rays[0])
 		else:
 			var reach := Ballistics.shot_range(runner.weapon)
 			for direction in rays:
@@ -1435,7 +1437,7 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int, 
 		if team_mode:
 			gain_db = -7.0 if shooter.team == local_team else -2.0
 		sound.gun(weapon, origin, gain_db)
-	if weapon == Ballistics.BLADE:
+	if weapon == Ballistics.BLADE or Ballistics.in_flight(weapon):
 		return
 	if friends and layout.wood:
 		layout.wood.sound = sound

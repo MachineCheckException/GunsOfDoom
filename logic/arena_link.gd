@@ -340,7 +340,7 @@ func _receive(data: PackedByteArray) -> void:
 				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
 	if data[0] == Wire.Kind.DEVICE:
-		if _member and _slot >= 0:
+		if _slot >= 0:
 			var device := preload("res://logic/device_wire.gd").unpack(data)
 			if not device.is_empty():
 				device_received.emit(device)
