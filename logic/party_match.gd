@@ -2,6 +2,9 @@ extends "res://logic/team_match.gd"
 ## One private lobby. Peer IDs only address connections, member IDs survive
 ## seat changes, and only the seat number appears in combat snapshots.
 signal changed
+signal disconnected_member(reason: String)
+const RETURN_MS := 20000
+const RESERVED_BASE := -1000
 const Rules = preload("res://logic/party_rules.gd")
 const Race = preload("res://logic/gun_race.gd")
 const Layout = preload("res://logic/arena_layout.gd")
@@ -11,6 +14,7 @@ var members: Dictionary[int, Dictionary] = {}
 var rules := Rules.defaults()
 var phase := Rules.LOBBY
 var host := 0
+var reservations: Dictionary[int, int] = {}
 var round_id := 0
 var start_tick := 0
 var _seconds := 0
@@ -45,9 +49,9 @@ func admit(peer: int, nickname: String) -> int:
 		number += 1
 		var ending := "-%d" % number
 		nick = base.left(Rules.MAX_NAME - ending.length()).strip_edges() + ending
-	if members.is_empty():
+	if members.is_empty() or members.size() == reservations.size():
 		host = id
-	members[peer] = {"id": id, "name": nick, "slot": _free_slot(), "ready": id == host}
+	members[peer] = {"id": id, "name": nick, "slot": _free_slot(), "ready": id == host, "away": false}
 	humans = members.size()
 	changed.emit()
 	return id
@@ -70,7 +74,7 @@ func _free_slot(side := -1) -> int:
 func _configure(next: Dictionary) -> void:
 	var moved: Array[Dictionary] = []
 	for member: Dictionary in members.values():
-		member.ready = member.id == host
+		member.ready = member.id == host and not member.away
 		if rules.mode != next.mode or member.slot % Wire.TEAM_SIZE >= next.size:
 			moved.append(member)
 	# Reserve valid seats before reassigning overflow. A capacity change
@@ -97,6 +101,8 @@ func _has_opponents() -> bool:
 	return present == 3
 
 func _start_hint() -> String:
+	if not reservations.is_empty():
+		return "Ждём возврата игроков"
 	if members.is_empty():
 		return "Нет игроков"
 	if not _has_opponents():
@@ -107,7 +113,7 @@ func _start_hint() -> String:
 	return ""
 
 func act(peer: int, what: String, args: Dictionary) -> String:
-	if not members.has(peer):
+	if peer <= 0 or not members.has(peer):
 		return "Вы не в комнате"
 	var member := members[peer]
 	var owner: bool = member.id == host
@@ -164,10 +170,78 @@ func act(peer: int, what: String, args: Dictionary) -> String:
 	changed.emit()
 	return ""
 
+func _elect_host() -> void:
+	for peer in members:
+		if peer > 0:
+			host = members[peer].id
+			members[peer].ready = true
+			return
+	# All seats may be reserved. Give the first returning player control.
+	host = members.values()[0].id if not members.is_empty() else 0
+
+func _move_connection(old_peer: int, new_peer: int) -> void:
+	var member := members[old_peer]
+	members.erase(old_peer)
+	member.away = new_peer < 0
+	member.ready = false
+	members[new_peer] = member
+	if fighters.has(old_peer):
+		var f := fighters[old_peer]
+		fighters.erase(old_peer)
+		fighters[new_peer] = f
+		f.id = new_peer
+		# Keep the body, inventory, life, lag history and combat accounting.
+		# Only the input sequence belongs to the old connection.
+		f.held_aim = false
+		f.body.clear_aim()
+		f.body.velocity.x = 0.0
+		f.body.velocity.z = 0.0
+		f.queue.clear()
+		f.ack = 0
+		f.received = 0
+		f.skipped = 0
+		f.idle = 10
+		f.recover_until = tick
+		f.last_packet = Time.get_ticks_msec()
+		f.view_tick = tick
+
+func suspend(peer: int, now: int) -> int:
+	if peer <= 0 or not members.has(peer):
+		return 0
+	var number: int = members[peer].id
+	var reserved := RESERVED_BASE - number
+	reservations[reserved] = now + RETURN_MS
+	_move_connection(peer, reserved)
+	if number == host:
+		_elect_host()
+	disconnected_member.emit("lost")
+	changed.emit()
+	return reserved
+
+func reclaim(reserved: int, peer: int, now: int) -> bool:
+	if peer <= 0 or members.has(peer) or not reservations.has(reserved) or now >= reservations[reserved]:
+		return false
+	reservations.erase(reserved)
+	_move_connection(reserved, peer)
+	if members.size() == reservations.size() + 1:
+		_elect_host()
+	disconnected_member.emit("rejoin")
+	changed.emit()
+	return true
+
+func expire_reservations(now: int) -> void:
+	if reservations.is_empty():
+		return
+	for reserved: int in reservations.keys():
+		if now >= reservations[reserved]:
+			depart(reserved)
+			disconnected_member.emit("timeout")
+
 func depart(peer: int) -> void:
 	if not members.has(peer):
 		return
 	var member := members[peer]
+	reservations.erase(peer)
 	members.erase(peer)
 	humans = members.size()
 	if members.is_empty():
@@ -177,9 +251,7 @@ func depart(peer: int) -> void:
 		_lobby()
 	else:
 		if member.id == host:
-			var successor: Dictionary = members.values()[0]
-			host = successor.id
-			successor.ready = true
+			_elect_host()
 		if phase == Rules.COUNTDOWN and not _start_hint().is_empty():
 			_lobby()
 		elif phase == Rules.LIVE:
@@ -223,7 +295,7 @@ func _reset_round() -> void:
 
 func _reset_votes() -> void:
 	for member: Dictionary in members.values():
-		member.ready = member.id == host
+		member.ready = member.id == host and not member.away
 
 func _lobby() -> void:
 	_reset_round()
@@ -253,6 +325,7 @@ func _launch() -> void:
 		var slot: int = members[peer].slot
 		occupied |= 1 << slot
 		var f := _create_fighter(peer, slot)
+		f.bot = false
 		f.aim_enabled = true
 		f.body.credits = rules.cash
 	if rules.bots:
@@ -427,6 +500,7 @@ func _row(member: Dictionary, f: Fighter) -> Dictionary:
 	var row := {"id": member.id, "name": member.name, "slot": member.slot, "ready": member.ready,
 			"left": false, "kills": f.kills if f else 0, "deaths": f.deaths if f else 0,
 			"damage": f.damage if f else 0, "assists": f.assists if f else 0}
+	row.away = member.get("away", false)
 	if race.needed:
 		row.progress = race.points.get(member.slot, 0)
 	return row
@@ -438,11 +512,12 @@ func _rows() -> Array[Dictionary]:
 		rows = _results.duplicate(true)
 		var votes := {}
 		for member: Dictionary in members.values():
-			votes[member.id] = member.ready
+			votes[member.id] = member
 		for row in rows:
 			if row.id > 0:
 				row.left = not votes.has(row.id)
-				row.ready = votes.get(row.id, false)
+				row.ready = votes.get(row.id, {}).get("ready", false)
+				row.away = votes.get(row.id, {}).get("away", false)
 		return rows
 	for peer in members:
 		rows.append(_row(members[peer], fighters.get(peer)))

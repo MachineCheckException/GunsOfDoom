@@ -215,7 +215,7 @@ func _send_snapshot(at: int, members: Array, points: Array[int], batch := Packed
 	var modern: Array[PackedByteArray] = []
 	var classic: Array[PackedByteArray] = []
 	for f: Fighter in members:
-		if f.bot:
+		if f.bot or f.id <= 0:
 			continue
 		if _packed.has(f.id):
 			if modern.is_empty():

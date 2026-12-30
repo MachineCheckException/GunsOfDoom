@@ -6,7 +6,8 @@ const Frame = preload("res://logic/net_frame.gd")
 const Rules = preload("res://logic/party_rules.gd")
 enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING }
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME }
-const VERSION := 3
+const VERSION := 4
+const AWAY := 128
 const COMMANDS := ["config", "team", "ready", "start", "again", "lobby"]
 const MAX_NICK_BYTES := 2 * Rules.MAX_NAME
 const MAX_TEXT := 144
@@ -126,7 +127,7 @@ static func packets(state: Dictionary) -> Array[PackedByteArray]:
 		var nick: PackedByteArray = p.name.to_utf8_buffer()
 		data.resize(at + ROW)
 		data[at] = p.slot
-		data[at + 1] = p.id
+		data[at + 1] = p.id | (AWAY if p.get("away", false) else 0)
 		data[at + 2] = nick.size() | (READY if p.ready else 0) | (LEFT if p.get("left", false) else 0)
 		data.encode_u16(at + 3, mini(p.kills, 65535))
 		data.encode_u16(at + 5, mini(p.deaths, 65535))
@@ -162,12 +163,13 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 		if at + width >= data.size():
 			return {}
 		var slot := data[at]
-		var id := data[at + 1]
+		var away := bool(data[at + 1] & AWAY)
+		var id := data[at + 1] & 127
 		var size := data[at + 2] & 63
 		var left := bool(data[at + 2] & LEFT)
 		if slot >= Wire.TEAM_SLOTS or (slots & (1 << slot)) or id > Wire.TEAM_SLOTS \
 				or (id and (ids & (1 << id))) or (not id and not r.bots) \
-				or (left and phase != Rules.RESULTS) or (ffa and slot >= r.size) \
+				or (away and (not id or left)) or (left and phase != Rules.RESULTS) or (ffa and slot >= r.size) \
 				or size == 0 or size > MAX_NICK_BYTES or at + width + size > data.size():
 			return {}
 		var nick := _name(data.slice(at + width, at + width + size))
@@ -175,10 +177,10 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 			return {}
 		slots |= 1 << slot
 		ids |= 1 << id
-		if not left:
+		if not left and not away:
 			connected |= 1 << id
 		entries.append({"id": id, "slot": slot, "name": nick, "ready": bool(data[at + 2] & READY),
-				"left": left, "kills": data.decode_u16(at + 3), "deaths": data.decode_u16(at + 5),
+				"left": left, "away": away, "kills": data.decode_u16(at + 3), "deaths": data.decode_u16(at + 5),
 				"assists": data.decode_u16(at + 7), "damage": data.decode_u32(at + 9)})
 		if race:
 			var progress := data[at + ROW]
