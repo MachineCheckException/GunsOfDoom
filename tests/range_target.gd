@@ -49,6 +49,13 @@ func _physics_process(_dt: float) -> bool:
 	target.sync()
 	_check(target.position.x > .8 and target.history[0] == pos, "decal drift during motion")
 	_check(target._forms.size() == 3 and target.get_child_count() == 2, "excessive draw objects")
+	var offline := Target.new()
+	root.add_child(offline)
+	offline.bind(Drill.new(), false)
+	_check(not offline._dummy and not offline._marks and not offline._spots, "graphics allocated without renderer")
+	offline._drill.fire(space, Vector3(0, 1.6, 0), PackedVector3Array([Vector3.FORWARD]))
+	_check(offline.history.size() == 1, "marks lost in collision-only run")
+	offline.free()
 	print("FAIL " if failures else "PASS ", "range target, errors=", failures)
 	quit(1 if failures else 0)
 	return true

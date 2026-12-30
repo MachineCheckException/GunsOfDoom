@@ -17,9 +17,9 @@ const SEGMENTS := 24
 var history: Array[Vector4] = []
 var _drill: Drill
 var _forms: Dictionary[int, ArrayMesh] = {}
-var _dummy := MeshInstance3D.new()
-var _spots := MultiMeshInstance3D.new()
-var _marks := MultiMesh.new()
+var _dummy: MeshInstance3D
+var _spots: MultiMeshInstance3D
+var _marks: MultiMesh
 var _tier := -1
 var _next := 0
 
@@ -109,6 +109,9 @@ static func _decal() -> ArrayMesh:
 func bind(drill: Drill, render := true) -> void:
 	_drill = drill
 	if render:
+		_dummy = MeshInstance3D.new()
+		_spots = MultiMeshInstance3D.new()
+		_marks = MultiMesh.new()
 		_dummy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_dummy)
 		_marks.transform_format = MultiMesh.TRANSFORM_3D
@@ -125,7 +128,7 @@ func bind(drill: Drill, render := true) -> void:
 
 func sync() -> void:
 	position = _drill.target
-	if not _marks.instance_count:
+	if not _marks:
 		return
 	var current := int(_drill.armor > 0) + int(_drill.armor > 25)
 	if _tier == current:
@@ -138,7 +141,7 @@ func sync() -> void:
 func clear() -> void:
 	history.clear()
 	_next = 0
-	if _marks.instance_count:
+	if _marks:
 		_marks.visible_instance_count = 0
 	sync()
 
@@ -148,7 +151,7 @@ func _puncture(local: Vector3, normal: Vector3, opening: bool) -> void:
 		history[_next] = record
 	else:
 		history.append(record)
-	if _marks.instance_count:
+	if _marks:
 		var u := Vector3.RIGHT if absf(normal.y) > .999 else Vector3.UP.cross(normal).normalized()
 		var v := normal.cross(u).normalized()
 		var facing := Basis(u, v, normal)
