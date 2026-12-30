@@ -95,7 +95,8 @@ func _physics_process(delta: float) -> bool:
 			check(game.mode == Game.Mode.PLAY, "locked gate approach")
 			if count == 330:
 				check(player.position.x < 24.81 and player.position.x > 24.7, "east gate collision")
-				check(not game.mission.fuse and game.mission.prompt.begins_with("LOCKED"), "east gate needs fuse")
+				check(not game.mission.fuse and game.mission.hint == game.mission.Hint.LOCKED \
+						and game.mission.prompt.contains("ПРЕДОХРАНИТЕЛЬ"), "east gate needs fuse")
 				check(player.shotgun and player.weapon == 2, "auto equip")
 				press(KEY_Q)
 				game._physics_process(delta)
@@ -147,7 +148,7 @@ func _physics_process(delta: float) -> bool:
 			player.cells = 0
 			cmd.shoot = true
 			game.step(cmd, delta)
-			check(game.note.begins_with("OUT OF AMMO") and game.combat.shots == 0, "empty gun")
+			check(game.note.begins_with("ПАТРОНЫ КОНЧИЛИСЬ") and game.combat.shots == 0, "empty gun")
 			press(KEY_ESCAPE)
 			press(KEY_R)
 			check(player.cells == 64 and player.armor == 0 and not player.shotgun, "inventory reset")
