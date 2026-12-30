@@ -50,6 +50,7 @@ func record(tick: int, victim: int, attacker: int, weapon: int, zone: int, ident
 		recent.pop_front()
 	if recent.size() in [2, 3]:
 		result.rapid = recent.size()
+		result.span = tick - recent.front()
 	return result
 
 static func awards(event: Dictionary) -> PackedStringArray:

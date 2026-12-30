@@ -2,7 +2,10 @@ extends "res://logic/arena_canvas.gd"
 ## Local post-match details. Opening this panel never sends a room action.
 const Honors = preload("res://logic/match_honors.gd")
 const Front = preload("res://logic/front_menu.gd")
+const Evening = preload("res://logic/evening.gd")
 const PANEL := Vector2(464, 252)
+var evening: Evening
+var _records := false
 var _buttons := Front.Buttons.new()
 var _boxes: Dictionary[String, Rect2] = {"back": Rect2(12, 208, 104, 35)}
 var _keys: Array[String] = ["back"]
@@ -36,6 +39,11 @@ func open(state: Dictionary, arena: String) -> void:
 	if _result.is_empty():
 		return
 	_title = arena
+	_records = false
+	_boxes.erase("records")
+	if evening and not evening.best.is_empty():
+		_boxes.records = Rect2(122, 208, 144, 35)
+	_keys.assign(_boxes.keys())
 	_buttons.reset()
 	show()
 	queue_redraw()
@@ -59,6 +67,9 @@ func handle(event: InputEvent) -> void:
 		if not event.pressed or event.echo:
 			return
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		if code == KEY_R and _boxes.has("records") and _buttons._pointer == Front.Buttons.NONE:
+			_toggle()
+			return
 		if code not in [KEY_ESCAPE, KEY_TAB, KEY_LEFT, KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER]:
 			return
 		if code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE] and _buttons.focus < 0:
@@ -66,6 +77,12 @@ func handle(event: InputEvent) -> void:
 	var choice := _buttons.handle(event, self, _target, _keys.size())
 	if choice == Front.Buttons.BACK or (choice >= 0 and _keys[choice] == "back"):
 		close()
+	elif choice >= 0 and _keys[choice] == "records":
+		_toggle()
+
+func _toggle() -> void:
+	_records = not _records
+	queue_redraw()
 
 func _line(x: float, y: float, text: String, px: int, width: float, color: Color, bold := false) -> void:
 	while px > 10 and measure(text, px, bold) > width:
@@ -93,9 +110,40 @@ func _draw() -> void:
 	if _result.is_empty():
 		return
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfc"))
+	draw_line(Vector2(12, 37), Vector2(452, 37), DIVIDER)
+	if _records:
+		_evening()
+	else:
+		_summary()
+	panel_button(_boxes.back, "К таблице", false, _buttons.held == 0, 13)
+	if _boxes.has("records"):
+		panel_button(_boxes.records, "Итоги матча" if _records else "Рекорды вечера", false, _buttons.held == 1, 13)
+	if _buttons.focus >= 0:
+		draw_rect(_boxes[_keys[_buttons.focus]].grow(-1), ORANGE, false, 1)
+
+func _evening() -> void:
+	caption(14, 19, "Рекорды вечера", 20, CHALK, LEFT, true)
+	caption(450, 19, "Матчей   %d" % evening.matches, 13, LIGHT, RIGHT)
+	var i := 0
+	for key: String in Evening.CATEGORIES:
+		if not evening.best.has(key):
+			continue
+		var event := evening.best[key]
+		var y := 55 + i * 31
+		if i % 2 == 0:
+			draw_rect(Rect2(12, y - 15, 440, 30), Color(CHALK, 0.045))
+		caption(18, y, Evening.TITLES[key], 13, LIGHT, LEFT, true)
+		_line(146, y, event.name, 14, 136, CHALK, true)
+		_line(292, y - 6, "Матч %d    %s" % [event.match, event.arena], 11, 92, LIGHT)
+		var at := Honors.Rules.clock(int(event.tick / Evening.Wire.HZ))
+		var mark := at + ("   с ботами" if event.bots else "")
+		caption(292, y + 6, mark, 10, LIGHT)
+		caption(446, y, evening.score(key), 12, ORANGE, RIGHT, true)
+		i += 1
+
+func _summary() -> void:
 	caption(14, 19, "Итоги матча", 20, CHALK, LEFT, true)
 	caption(450, 19, _title, 13, LIGHT, RIGHT)
-	draw_line(Vector2(12, 37), Vector2(452, 37), DIVIDER)
 	if _result.players.is_empty():
 		caption(18, 61, "Пока нет результативных действий игроков", 14, LIGHT)
 	else:
@@ -109,6 +157,3 @@ func _draw() -> void:
 	if not _result.bots.is_empty():
 		draw_line(Vector2(12, 151), Vector2(452, 151), DIVIDER)
 		_leader(166, "Среди ботов", _result.bots, LIGHT)
-	panel_button(_boxes.back, "К таблице", false, _buttons.held == 0, 13)
-	if _buttons.focus >= 0:
-		draw_rect(_boxes[_keys[_buttons.focus]].grow(-1), ORANGE, false, 1)

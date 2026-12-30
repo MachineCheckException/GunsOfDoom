@@ -13,6 +13,7 @@ const AWARD_TICKS := int(Wire.HZ * 2)
 const ROW_TICKS := int(Wire.HZ * 4)
 var _run
 var _history := History.new()
+var _evening := preload("res://logic/evening.gd").new()
 var _rows: Array[Dictionary] = []
 var _awards := PackedStringArray()
 var _until := 0
@@ -30,9 +31,13 @@ func _ready() -> void:
 
 func bind(run) -> void:
 	_run = run
+	run.party.board.moments.evening = _evening
+	run.arena.room_updated.connect(_evening.update)
 	run.arena.elimination.connect(_frag)
 
 func reset() -> void:
+	if not _run.friends:
+		_evening.clear()
 	_history.reset()
 	_rows.clear()
 	_awards.clear()
@@ -77,6 +82,8 @@ func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> voi
 	event.killer = killer
 	event.down = _player(victim)
 	event.mine = _run.local_slot in [attacker, victim]
+	if _run.friends:
+		_evening.record(event)
 	event.expires = _run.ticks + ROW_TICKS
 	if attacker == _run.local_slot:
 		var awards := History.awards(event)
