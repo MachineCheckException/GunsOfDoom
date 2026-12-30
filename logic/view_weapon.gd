@@ -294,6 +294,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	var power: float = runner.muzzle
 	if extended:
 		_extra_pose(runner, seconds, power, kick, progress)
+	var prior := _last_power
 	_last_power = power
 	var blend = runner.get("aim_blend")
 	var aim := clampf(float(blend), 0.0, 1.0) if blend != null else 0.0
@@ -304,7 +305,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	_rig.visible = _shown != 4 or aim < SCOPE_IN
 	if aim > 0.0:
 		_sight(aim, kick, stroke)
-	if (pistol or heavy) and runner.muzzle >= 0.99 and _light < 0.99:
+	if (pistol or heavy) and runner.muzzle >= 0.99 and prior < 0.99:
 		_shot_at = seconds
 		_eject_brass(seconds, runner.velocity)
 	if progress > 0.0:
@@ -329,7 +330,7 @@ func pose(runner, seconds: float, local_slot: int, local_team: int = -1) -> void
 	for spent in _brass:
 		if spent.born >= 0.0:
 			_fly_brass(spent, seconds)
-	_flash(power, twin, seconds, aim)
+	_flash(0.0 if runner.get("soft_flash") else power, twin, seconds, aim)
 
 func _extra_pose(runner, seconds: float, power: float, kick: float, progress: float) -> void:
 	var index := _shown - Extra.FIRST

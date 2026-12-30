@@ -9,6 +9,8 @@ const TABS := ["Управление", "Интерфейс", "Графика", "
 const MOBILE_TABS := TABS + ["Стики", "Гироскоп"]
 const MOBILE_EDGES := [11, 94, 172, 240, 294, 358, 439]
 const LABELS := {
+	"shake": "Качание камеры", "flash": "Яркие вспышки",
+	"awards": "Уведомления о сериях", "replay": "Запись повтора на время матча",
 	"restore": "Вернуть прицел после перезарядки",
 	"touch": "Чувствительность касаний", "mouse": "Чувствительность мыши",
 	"ads": "Чувствительность в прицеле", "invert": "Инверсия по вертикали",
@@ -36,6 +38,7 @@ const STICK_DOWN := ROW + 4
 const STICK_UP := STICK_DOWN + 2
 const GYRO_MODE := STICK_UP + 2
 const CALIBRATE := GYRO_MODE + 3
+const COMFORT := CALIBRATE + 1
 const STICK_INSET := 10.0
 const PANEL := Vector2(448, 250)
 var page := 0
@@ -96,6 +99,8 @@ func _origin() -> Vector2:
 	return ((size - PANEL) * 0.5).round()
 
 func rect(action: int) -> Rect2:
+	if action == COMFORT:
+		return Rect2(131, 2, 78, 29)
 	if page == Options.GYRO_TAB and action >= ROW:
 		if action >= GYRO_MODE and action < CALIBRATE:
 			return Rect2(145 + (action - GYRO_MODE) * 98, 69, 96, 32)
@@ -138,6 +143,8 @@ func _key(row: int) -> String:
 	return _prefs.rows(page)[row]
 
 func _target(pos: Vector2) -> int:
+	if rect(COMFORT).has_point(pos):
+		return COMFORT
 	for tab in _tabs.size():
 		if rect(tab).has_point(pos):
 			return tab
@@ -209,7 +216,11 @@ func _activate(id: int, x := 400.0) -> void:
 		return
 	if id != RESET:
 		_confirm = false
-	if id < _tabs.size():
+	if id == COMFORT:
+		_stop_calibration()
+		page = Options.COMFORT_TAB
+		_focus = 0
+	elif id < _tabs.size():
 		if page == Options.GYRO_TAB and id != page:
 			_stop_calibration()
 		page = id
@@ -298,6 +309,7 @@ func handle(event: InputEvent) -> void:
 		match key:
 			KEY_ESCAPE, KEY_F1: closed.emit()
 			KEY_TAB: _activate(wrapi(page + (-1 if event.shift_pressed else 1), 0, _tabs.size()))
+			KEY_7: _activate(COMFORT)
 			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 				if key - KEY_1 < _tabs.size():
 					_activate(key - KEY_1)
@@ -467,6 +479,7 @@ func _draw() -> void:
 	draw_set_transform(_origin())
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfa"))
 	caption(16, 17, "Настройки", 20, CHALK, LEFT, true)
+	panel_button(rect(COMFORT), "Эффекты", page == Options.COMFORT_TAB, _pressed == COMFORT, 12)
 	var live: bool = _game.online and not _game.bot_mode
 	if _save_failed:
 		caption(431, 17, "Не удалось сохранить", 11, DANGER, RIGHT)

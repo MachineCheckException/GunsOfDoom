@@ -7,6 +7,7 @@ const SPEED := [0.72, 1.0, 1.35, 1.7]
 const ZOOM_SPEED := [0.50, 0.65, 0.80, 0.90, 1.0, 1.15, 1.30, 1.50]
 const STICKS_TAB := 4
 const GYRO_TAB := 5
+const COMFORT_TAB := 6
 const GYRO_MODE := ["Выкл.", "В прицеле", "Всегда"]
 const GYRO_SPEED := [0.25, 0.4, 0.5, 0.65, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.5, 3.0]
 const MOVE_SPEED := [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5]
@@ -21,6 +22,7 @@ const TINT := [Color("ffad43"), Color("58f3e5"), Color("ceff59"), Color("fff0cf"
 const OPACITY := [0.4, 0.55, 0.7, 0.85, 1.0]
 # Each value is an index. A malformed entry cannot disable the other options.
 const CHOICES := {
+	"shake": TOGGLE, "flash": TOGGLE, "awards": TOGGLE, "replay": TOGGLE,
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
 	"move_stick": MOVE_SPEED, "fire_stick": FIRE_SPEED, "fire_invert_x": TOGGLE, "fire_invert_y": TOGGLE,
 	"gyro_mode": GYRO_MODE, "gyro_speed": GYRO_SPEED, "gyro_invert_x": TOGGLE, "gyro_invert_y": TOGGLE,
@@ -29,6 +31,7 @@ const CHOICES := {
 	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
 }
 const DEFAULTS := {
+	"shake": 1, "flash": 1, "awards": 1, "replay": 1,
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
 	"move_stick": 5, "fire_stick": 4, "fire_invert_x": 0, "fire_invert_y": 0,
 	"gyro_mode": 0, "gyro_speed": 5, "gyro_invert_x": 0, "gyro_invert_y": 0,
@@ -115,6 +118,7 @@ func rows(tab: int) -> Array:
 		1: return ["damage", "threat", "dot", "stats"]
 		2: return ["fps", "quality", "palette", "opacity" if mobile else "fullscreen"]
 		3: return ["sound", "gun", "step", "effects"]
+		COMFORT_TAB: return ["shake", "flash", "awards", "replay"]
 		STICKS_TAB: return ["move_stick", "fire_stick", "fire_invert_x", "fire_invert_y"] if mobile else []
 		GYRO_TAB: return ["gyro_mode", "gyro_speed", "gyro_invert_x", "gyro_invert_y"] if mobile else []
 		_: return []
@@ -160,6 +164,10 @@ func apply(game, key: String) -> void:
 	var enabled := value != 0
 	var local: bool = not game.automated and DisplayServer.get_name() != "headless"
 	match key:
+		"shake": game.runner.stable_view = not enabled
+		"flash": game.runner.soft_flash = not enabled
+		"awards": game.highlights.set_awards(enabled)
+		"replay": game.highlights.record_replay(game.arena.room_state, enabled)
 		"restore": game.restore_aim = enabled
 		"touch": game.touch.set_look_index(value)
 		"move_stick": game.touch.move_sensitivity = MOVE_SPEED[value]

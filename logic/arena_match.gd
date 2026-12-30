@@ -384,7 +384,7 @@ func _fire(f: Fighter, active: Array) -> void:
 	if not body.can_fire():
 		return
 	body.update_camera()
-	var start := body.camera.global_position
+	var start := body.shot_origin()
 	# Freeze the target volumes for the whole volley. A pellet can hit
 	# only the first enemy along its ray, and the wall is the upper bound.
 	var viewed := clampi(f.view_tick - VISUAL_DELAY, tick - MAX_REWIND, tick)

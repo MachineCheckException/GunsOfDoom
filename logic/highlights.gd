@@ -34,11 +34,24 @@ func bind(run) -> void:
 	_run = run
 	run.party.board.moments.evening = _evening
 	run.party.board.moments.replay = _replay
-	run.arena.room_updated.connect(_replay.update)
+	run.arena.room_updated.connect(record_replay)
 	run.arena.snapshot.connect(_replay.sample)
 	run.arena.volley.connect(_shot)
 	run.arena.room_updated.connect(_evening.update)
 	run.arena.elimination.connect(_frag)
+
+func set_awards(enabled: bool) -> void:
+	if not enabled:
+		_awards.clear()
+		queue_redraw()
+
+func record_replay(state: Dictionary, enabled := -1) -> void:
+	if enabled < 0:
+		enabled = _run.options.values.replay
+	if enabled:
+		_replay.update(state)
+	else:
+		_replay.reset()
 
 func reset() -> void:
 	if not _run.friends or _run.arena.room_state.get("phase") != Rules.RESULTS:
@@ -97,7 +110,7 @@ func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> voi
 		_evening.record(event)
 		_replay.record(event, _run.layout, _run.local_slot)
 	event.expires = _run.ticks + ROW_TICKS
-	if attacker == _run.local_slot:
+	if attacker == _run.local_slot and _run.options.values.awards:
 		var awards := History.awards(event)
 		if not awards.is_empty():
 			_awards = awards

@@ -47,6 +47,8 @@ var slide_wait := 0
 var _ran := false
 var _duck_down := false
 var _entry_speed := 0.0
+var stable_view := false
+var soft_flash := false
 var crouched := false
 var _eye_height := EYE
 var _rise_offset := 0.0
@@ -582,13 +584,18 @@ func kick_weapon() -> void:
 func eye() -> Vector3:
 	return position + Vector3.UP * (_eye_height + _rise_offset)
 
+func shot_origin() -> Vector3:
+	# Presentation settings must not change the line from which a shot starts.
+	var bob_y := sin(bob * 2.0) * gait * 0.032 * (1.0 - 0.86 * aim_blend)
+	return global_position + Vector3.UP * (_eye_height + _rise_offset + bob_y)
+
 func update_camera() -> void:
 	super.update_camera()
-	if weapon in [Ballistics.BLADE, Ballistics.BOLT]:
+	if soft_flash or weapon in [Ballistics.BLADE, Ballistics.BOLT]:
 		light.visible = false
 	var offset := ballistics.aim()
 	var fov := rad_to_deg(2.0 * atan(HIP_TAN / magnification())) if aim_blend > 0.0 else HIP_FOV
 	if not is_equal_approx(camera.fov, fov):
 		camera.fov = fov
-	camera.rotation = Vector3(clampf(pitch + offset.y, -1.55, 1.55), -PI / 2 - yaw - offset.x, -offset.x * 0.35)
-	camera.position.y = _eye_height + _rise_offset + sin(bob * 2.0) * gait * 0.032 * (1.0 - 0.86 * aim_blend)
+	camera.rotation = Vector3(clampf(pitch + offset.y, -1.55, 1.55), -PI / 2 - yaw - offset.x, 0.0 if stable_view else -offset.x * 0.35)
+	camera.position.y = _eye_height + _rise_offset if stable_view else shot_origin().y - global_position.y
