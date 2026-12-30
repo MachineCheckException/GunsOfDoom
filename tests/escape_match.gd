@@ -78,6 +78,8 @@ func _game(count: int) -> void:
 
 func _run() -> void:
 	room._rng.seed = 16013
+	for i in room._brains.size():
+		room._brains[i]._pilot._rng.seed = 15000 + i
 	_contract()
 	_game(1)
 	_game(2)

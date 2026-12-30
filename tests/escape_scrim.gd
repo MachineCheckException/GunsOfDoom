@@ -10,9 +10,12 @@ func _run() -> void:
 	var min_duration := 9999
 	var max_duration := 0
 	var mean := 0
-	var samples := 40
+	var samples := 200 if "--extended" in OS.get_cmdline_user_args() else 40
+	var times: Array[int] = []
 	for game in samples:
 		room._rng.seed = 123456 + game
+		for i in room._brains.size():
+			room._brains[i]._pilot._rng.seed = 934567 + game * 100 + i
 		begin(Rules.preset(Rules.ESCAPE),1)
 		var mode: Escape = room.variant
 		room._replace(room.fighters[1],-1)
@@ -32,14 +35,16 @@ func _run() -> void:
 				break
 		var duration := roundi((room.tick-room.start_tick)/float(HZ))
 		mean += duration
+		times.append(duration)
 		if drops: contested += 1
 		min_duration = mini(duration, min_duration)
 		max_duration = maxi(duration, max_duration)
 		wins[(2 if mode.winner<0 else mode.winner)] += 1
 		if site>=0 and mode.winner>=0: exits[site] += 1
 		print("TRIAL ",game," t=",duration," gate=",site," side=",mode.winner," drops=",drops)
+	times.sort()
 	check(exits[0] > 0 and exits[1] > 0, "both routes")
 	check(wins[0] > 0 and wins[1] > 0, "both winners")
 	check(contested > 0 and max_duration <= 300, "interceptions and timeout")
-	print("FAIL " if failed else "PASS ", "scrims n=",samples," avg=",mean/float(samples)," low=",min_duration," high=",max_duration," contested=",contested," wins=",wins," exits=",exits)
+	print("FAIL " if failed else "PASS ", "scrims n=",samples," avg=",mean/float(samples)," low=",min_duration," median=",times[(samples - 1) >> 1]," p95=",times[ceili(samples * 0.95) - 1]," high=",max_duration," contested=",contested," wins=",wins," exits=",exits)
 	quit(int(failed))
