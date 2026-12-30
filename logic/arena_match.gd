@@ -90,6 +90,7 @@ var _space: PhysicsDirectSpaceState3D
 var _window := InputWindow.new()
 var ground := FloorGear.new()
 var friendly_fire := false
+const Planks = preload("res://logic/wood_panel.gd")
 var _shot_ray := PhysicsRayQueryParameters3D.new()
 var _firing: Array[Fighter] = []
 
@@ -409,7 +410,7 @@ func _fire(f: Fighter, active: Array) -> void:
 	for dir in directions:
 		var stop := start + dir * reach
 		_shot_ray.to = stop
-		var hit := _space.intersect_ray(_shot_ray)
+		var hit := Planks.trace(_space, _shot_ray, body.weapon)
 		if not hit.is_empty():
 			stop = hit.position
 		var nearest := start.distance_to(stop)
@@ -431,7 +432,7 @@ func _fire(f: Fighter, active: Array) -> void:
 				var back := toward.dot(Vector2.from_angle(contact.body.yaw)) > 0.65
 				power = 110 if back else 45
 				zone = HitZones.BODY
-			power = _direct_damage(f, contact, zone, power)
+			power = _direct_damage(f, contact, zone, Planks.damage(hit, nearest, power))
 			if power > 0:
 				var totals: Vector3i = damage.get(contact, Vector3i.ZERO)
 				totals[zone] += power

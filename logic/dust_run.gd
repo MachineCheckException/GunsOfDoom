@@ -1386,6 +1386,9 @@ func _volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) 
 		sound.gun(weapon, origin, gain_db)
 	if weapon == Ballistics.BLADE:
 		return
+	if friends and layout.wood:
+		layout.wood.sound = sound
+		layout.wood.volley(origin, ends, weapon)
 	if muzzle.distance_to(origin) > 2.5:
 		muzzle = origin
 	var eye := spectator.camera.global_position if spectator.active else runner.camera.global_position

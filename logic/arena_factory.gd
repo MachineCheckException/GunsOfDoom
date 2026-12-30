@@ -1,6 +1,6 @@
 extends RefCounted
 ## Shift change. Spawn and route coordinates follow the 40 units/m convention.
-const REVISION := 1
+const REVISION := 2
 const BOUNDS := Rect2(-1280, -720, 2560, 1440)
 const TITLE := "Смена"
 const FOLDER := "factory"

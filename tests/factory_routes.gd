@@ -1,4 +1,5 @@
 extends SceneTree
+const Wood = preload("res://logic/wood_panel.gd")
 const Geometry = preload("res://models/arenas/geometry.gd")
 const Plan = preload("res://models/arenas/factory.gd")
 const Data = preload("res://logic/arena_factory.gd")
@@ -8,7 +9,9 @@ var probe := Probe.new()
 var series := Series.new()
 
 func _initialize() -> void:
-	root.add_child(Geometry.build(Plan.blocks(), 256))
+	var map := Geometry.build(Plan.blocks(), 256)
+	Wood.mount(map, Wood.FACTORY, PI * .5, 256, false)
+	root.add_child(map)
 	probe.setup(root, Data, 256)
 
 func _physics_process(_dt: float) -> bool:

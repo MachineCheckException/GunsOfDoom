@@ -67,6 +67,8 @@ run_check --headless --fixed-fps 70 --script res://tests/arena_objectives.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_gray.gd
 run_check --headless --fixed-fps 70 --script res://tests/terminal_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/factory_routes.gd
+run_check --headless --fixed-fps 70 --script res://tests/factory_wood.gd
+run_check --headless --fixed-fps 70 --script res://tests/wood_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/roofs_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/mall_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/lab_routes.gd

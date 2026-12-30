@@ -2,6 +2,7 @@ extends Node3D
 ## Static barriers live in the same World3D as the unmodified map. Only a
 ## compact-room runner and its traces include that layout’s barrier layer.
 const Runner = preload("res://logic/runner.gd")
+const Wood = preload("res://logic/wood_panel.gd")
 const FULL := 0
 const LONG := 1
 const MID := 2
@@ -50,6 +51,7 @@ var _rails: Array[Transform3D] = []
 var _body: StaticBody3D
 var last_fallback := ""
 
+var wood: Wood
 var overview: Texture2D
 var _world: World3D
 var _previous_environment: Environment
@@ -80,6 +82,7 @@ func _restore_environment() -> void:
 func configure(id: int, draw: bool) -> void:
 	_restore_environment()
 	overview = null
+	wood = null
 	if _body:
 		remove_child(_body)
 		_body.queue_free()
@@ -107,6 +110,8 @@ func configure(id: int, draw: bool) -> void:
 		var physics: PackedScene = load("res://art/%s/structure.tscn" % folder)
 		_body = physics.instantiate()
 		_body.collision_layer = mask(id)
+		if id == FACTORY:
+			wood = Wood.mount(_body, Wood.FACTORY, PI * .5, mask(id), draw)
 		if draw:
 			var visual: PackedScene = load("res://scenes/%s.tscn" % folder)
 			var model := visual.instantiate()
