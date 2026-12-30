@@ -141,6 +141,7 @@ run_check --headless --fixed-fps 70 --script res://tests/team_client.gd -- --tou
 run_check --headless --fixed-fps 70 --script res://tests/team_routes.gd -- --all
 run_check --headless --script res://tests/spatial.gd
 run_check --headless --script res://tests/weapon_audio.gd
+run_check --headless --script res://tests/ordnance_audio.gd
 run_check --headless --fixed-fps 70 --script res://tests/systems.gd
 run_check --headless --fixed-fps 70 --script res://tests/route.gd
 if [ "${1:-}" = "--network" ]; then
