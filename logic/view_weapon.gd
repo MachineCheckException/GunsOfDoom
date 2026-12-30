@@ -5,6 +5,7 @@ const Flash = preload("res://logic/muzzle.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const Extra = preload("res://logic/extra_models.gd")
 const Motion = preload("res://logic/weapon_motion.gd")
+const Finishes = preload("res://logic/personal_finishes.gd")
 const PULSE := preload("res://art/arsenal/pulse.glb")
 const SCATTER := preload("res://art/arsenal/scatter.glb")
 const VIPER := preload("res://art/arsenal/viper.glb")
@@ -38,6 +39,8 @@ const PAINT := preload("res://shaders/view_weapon.gdshader")
 
 static var _pulse_parts: Array[ArrayMesh] = []
 var _steel := ShaderMaterial.new()
+var _collection: RefCounted
+var _finish := -1
 var _fabric := ShaderMaterial.new()
 var _fire := ShaderMaterial.new()
 var _light := 0.0
@@ -123,6 +126,18 @@ func _ready() -> void:
 		spent.hide()
 		_rig.add_child(spent)
 		_brass.append(spent)
+
+func bind_collection(profile: RefCounted) -> void:
+	if _collection:
+		_collection.changed.disconnect(_paint)
+	_collection = profile
+	_collection.changed.connect(_paint)
+	_paint()
+
+func _paint() -> void:
+	if _finish != _collection.finish:
+		_finish = _collection.finish
+		_steel.set_shader_parameter("finish_color", Finishes.tint(_finish))
 
 func _prop(geometry: Mesh) -> MeshInstance3D:
 	var part := MeshInstance3D.new()

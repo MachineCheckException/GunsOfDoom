@@ -6,8 +6,15 @@ uniform bool gloves = false;
 uniform bool ember = false;
 uniform int team = -1;
 uniform bool ignition = false;
+uniform vec4 finish_color = vec4(0.0);
 
 void vertex() {
+	// Repaint only the blue-grey metal of the player's own view weapon.
+	// Keep brass, glass, illuminated sights and black sight edges intact.
+	if (finish_color.a > 0.0 && COLOR.r >= 0.007 && COLOR.b < 0.28
+			&& COLOR.b > COLOR.g && COLOR.g >= COLOR.r && COLOR.r >= 0.28 * COLOR.b) {
+		COLOR.rgb = mix(COLOR.rgb, finish_color.rgb * min(1.0, COLOR.b * 4.2), 0.84);
+	}
 	// Compress only the viewmodel depth range. Keep perspective and
 	// self-occlusion, including the fingers around the moving handguard.
 	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);

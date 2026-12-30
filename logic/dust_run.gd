@@ -224,6 +224,7 @@ func _ready() -> void:
 	hands = load("res://logic/view_weapon.gd").new()
 	hands.name = "Hands"
 	runner.camera.add_child(hands)
+	hands.bind_collection(highlights.personal)
 	front.begin()
 	reset(Mode.TITLE)
 	if automated:

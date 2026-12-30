@@ -4,6 +4,7 @@ extends RefCounted
 signal changed
 const Honors = preload("res://logic/match_honors.gd")
 const Patches = preload("res://logic/personal_patches.gd")
+const Finishes = preload("res://logic/personal_finishes.gd")
 const Rules = Honors.Rules
 const Wire = preload("res://logic/net_wire.gd")
 const FILE := "user://personal_log.json"
@@ -16,6 +17,7 @@ const COUNTS := ["matches", "wins", "ties", "bots", "best"]
 var history: Array[Dictionary] = []
 var unlocked := Patches.START
 var patch := 0
+var finish := 0
 var error := ""
 var _path := ""
 var _protected := false
@@ -68,6 +70,7 @@ func _load() -> bool:
 		rows.append(row)
 	# Journals predating badges can recover unlocks from retained evenings.
 	if not _integer(data.get("unlocked", Patches.START), Patches.ALL) \
+			or not _integer(data.get("finish", 0), Finishes.TITLES.size()-1) \
 			or not _integer(data.get("patch", 0), Patches.TITLES.size()):
 		return false
 	var allowed := int(data.get("unlocked", Patches.START)) | Patches.START
@@ -79,6 +82,7 @@ func _load() -> bool:
 	history = rows
 	unlocked = allowed
 	patch = choice
+	finish = int(data.get("finish", 0))
 	return true
 
 func open(path := FILE) -> void:
@@ -87,6 +91,7 @@ func open(path := FILE) -> void:
 	history.clear()
 	unlocked = Patches.START
 	patch = 0
+	finish = 0
 	_protected = not path.is_empty() and FileAccess.file_exists(path) and not _load()
 	error = "Ошибка чтения. Файл не изменён." if _protected else ""
 	changed.emit()
@@ -98,7 +103,7 @@ func _store() -> bool:
 	var file := FileAccess.open(temporary, FileAccess.WRITE)
 	if not file:
 		return false
-	var payload := {"version": VERSION, "history": history, "unlocked": unlocked, "patch": patch}
+	var payload := {"version": VERSION, "history": history, "unlocked": unlocked, "patch": patch, "finish": finish}
 	var ok := file.store_string(JSON.stringify(payload))
 	file.flush()
 	ok = ok and file.get_error() == OK
@@ -122,17 +127,28 @@ func select_patch(id: int) -> bool:
 		_save()
 	return true
 
+func select_finish(id: int) -> bool:
+	if id < 0 or id >= Finishes.TITLES.size():
+		return false
+	if finish != id:
+		finish = id
+		_save()
+	return true
+
 func clear() -> bool:
 	var previous := history
 	var old_unlocked := unlocked
 	var old_patch := patch
+	var old_finish := finish
 	history = []
 	unlocked = Patches.START
 	patch = 0
+	finish = 0
 	if not _store():
 		history = previous
 		unlocked = old_unlocked
 		patch = old_patch
+		finish = old_finish
 		error = "Не удалось очистить журнал."
 		changed.emit()
 		return false

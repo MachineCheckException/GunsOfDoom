@@ -3,6 +3,9 @@ extends "res://logic/arena_canvas.gd"
 ## profile, including when play continues behind the settings panel.
 const Book = preload("res://logic/personal_log.gd")
 const Patches = Book.Patches
+const Finishes = Book.Finishes
+const PROFILE := preload("res://art/ui/weapons/pulse.png")
+const PREVIEW := preload("res://shaders/finish_preview.gdshader")
 const Front = preload("res://logic/front_menu.gd")
 const PANEL := Vector2(464, 252)
 const PREV := Rect2(304, 47, 42, 37)
@@ -17,6 +20,7 @@ var _boxes: Dictionary[String, Rect2] = {}
 var _keys: Array[String] = []
 var _zoom := 1.0
 var _offset := Vector2.ZERO
+var _examples: Node2D
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -68,17 +72,22 @@ func _layout() -> void:
 		_boxes.back = Rect2(14,206,100,37)
 		_boxes.journal = Rect2(119,1,69,37)
 		_boxes.patches = Rect2(192,1,76,37)
+		_boxes.finishes = Rect2(272,1,62,37)
 		if tab == "patches":
 			for id in range(1, Patches.TITLES.size()+1):
 				if Patches.available(book.unlocked, id):
 					_boxes["patch_%d" % id] = _card(id-1)
+		elif tab == "finishes":
+			for i in Finishes.TITLES.size():
+				_boxes["finish_%d" % i] = _card(i)
 		elif book.history.size() > 1:
 			_boxes.prev = PREV
 			_boxes.next = NEXT
-		if not book.history.is_empty() or book.patch or not book.error.is_empty():
+		if not book.history.is_empty() or book.patch or book.finish or not book.error.is_empty():
 			_boxes.clear_log = Rect2(338,206,112,37)
 	_keys.assign(_boxes.keys())
 	_buttons.reset(0 if _confirm else Front.Buttons.NONE)
+	_examples_layout()
 	queue_redraw()
 
 func button(key: String) -> Rect2:
@@ -100,7 +109,7 @@ func _select(key: String) -> void:
 	match key:
 		"back", "cancel":
 			back()
-		"journal", "patches":
+		"journal", "patches", "finishes":
 			tab = key
 			_layout()
 		"prev", "next":
@@ -113,12 +122,14 @@ func _select(key: String) -> void:
 			_confirm = false
 			book.clear()
 		_:
+			var focus := _buttons.focus
 			if key.begins_with("patch_"):
 				var id := key.trim_prefix("patch_").to_int()
-				var focus := _buttons.focus
 				book.select_patch(0 if book.patch == id else id)
-				if focus >= 0:
-					_buttons.focus = _keys.find(key)
+			elif key.begins_with("finish_"):
+				book.select_finish(key.trim_prefix("finish_").to_int())
+			if focus >= 0:
+				_buttons.focus = _keys.find(key)
 
 func handle(event: InputEvent) -> void:
 	if not visible:
@@ -130,8 +141,8 @@ func handle(event: InputEvent) -> void:
 			return
 		if _buttons._pointer != Front.Buttons.NONE:
 			return
-		if not _confirm and code in [KEY_1, KEY_2]:
-			_select("journal" if code == KEY_1 else "patches")
+		if not _confirm and code in [KEY_1, KEY_2, KEY_3]:
+			_select(["journal", "patches", "finishes"][code - KEY_1])
 			return
 		if not _confirm and code in [KEY_PAGEUP, KEY_PAGEDOWN, KEY_LEFT, KEY_RIGHT] and _boxes.has("next"):
 			_select("next" if code in [KEY_RIGHT,KEY_PAGEDOWN] else "prev")
@@ -169,8 +180,11 @@ func _draw() -> void:
 		return
 	_button("journal","Вечера",tab == "journal")
 	_button("patches","Нашивки",tab == "patches")
+	_button("finishes","Цвета",tab == "finishes")
 	if tab == "journal":
 		_journal()
+	elif tab == "finishes":
+		_finishes()
 	else:
 		_patches()
 	_button("back","Назад")
@@ -180,14 +194,55 @@ func _draw() -> void:
 		caption(224,224,book.error,10,DANGER,MID)
 	elif tab == "patches":
 		caption(224,224,"Нажмите ещё раз, чтобы снять" if book.patch else "Выберите нашивку для итогов матча",11,LIGHT,MID)
+	elif tab == "finishes":
+		caption(224,224,"Цвет оружия виден только вам",11,LIGHT,MID)
 	else:
 		caption(224,224,"14 вечеров  ·  новый день с 04:00",11,LIGHT,MID)
 
 func _warning() -> void:
-	caption(232,85,"Очистить коллекцию?",20,CHALK,MID,true)
-	caption(232,115,"Все итоги и заработанные нашивки будут удалены с устройства.",13,LIGHT,MID)
+	caption(232,73,"Очистить коллекцию?",20,CHALK,MID,true)
+	caption(232,103,"Все итоги и заработанные нашивки будут удалены с устройства.",13,LIGHT,MID)
+	caption(232,124,"Оружие вернётся к заводской расцветке.",13,LIGHT,MID)
 	_button("cancel","Отмена",true)
 	_button("erase_all","Удалить всё")
+
+func _examples_layout() -> void:
+	if tab != "finishes" or _confirm:
+		if _examples:
+			_examples.hide()
+		return
+	if not _examples:
+		_examples = Node2D.new()
+		var paint := ShaderMaterial.new()
+		paint.shader = PREVIEW
+		_examples.material = paint
+		_examples.draw.connect(_preview)
+		add_child(_examples)
+	_examples.position = _offset
+	_examples.scale = Vector2.ONE * _zoom
+	_examples.show()
+
+func _preview() -> void:
+	for i in Finishes.TITLES.size():
+		var image := Rect2(_card(i).position + Vector2(12,6), Vector2(118,38))
+		_examples.draw_texture_rect(PROFILE,image,false,Finishes.COLORS[i])
+
+func _finishes() -> void:
+	for i in Finishes.TITLES.size():
+		var item := _keys.find("finish_%d" % i)
+		var box := _card(i)
+		var at := box.position
+		var active := book.finish == i
+		var swatch: Color = Finishes.COLORS[i]
+		draw_rect(box, PRESSED if _buttons.held == item else PLATE)
+		if active:
+			draw_rect(box.grow(-1),ORANGE,false,1.5)
+			stroke(at+Vector2(122,57),[Vector2(-6,0),Vector2(-2,4),Vector2(6,-5)],ORANGE,2)
+		if _buttons.focus == item:
+			draw_rect(box.grow(-3),CHALK,false,1)
+		if i:
+			draw_rect(Rect2(at+Vector2(13,51),Vector2(12,12)),swatch)
+		caption(at.x+(32 if i else 13),at.y+57,Finishes.TITLES[i],13,CHALK,LEFT,true)
 
 func _patches() -> void:
 	for i in Patches.TITLES.size():
