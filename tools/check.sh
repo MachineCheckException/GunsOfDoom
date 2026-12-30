@@ -72,6 +72,7 @@ run_check --headless --fixed-fps 70 --script res://tests/range_wood.gd
 run_check --headless --fixed-fps 70 --script res://tests/range_balance.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_objectives.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_survey.gd
+run_check --headless --fixed-fps 70 --script res://tests/arena_decks.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_isolation.gd
 run_check --headless --fixed-fps 70 --script res://tests/arena_isolation.gd -- --topology world
 run_check --headless --fixed-fps 70 --script res://tests/compact_plans.gd

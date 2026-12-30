@@ -9,6 +9,13 @@ var scratch: String
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
+	if args.size() == 1 and args[0] == "--compact":
+		for folder: String in ["terminal", "factory", "roofs", "mall", "lab", "range"]:
+			out = "res://art/%s/" % folder
+			var deck: Texture2D = load(out + "deck.res")
+			_compact(deck.get_image())
+		quit()
+		return
 	assert(args.size() == 3, "expected: map prepare|finish scratch_directory")
 	name = args[0]
 	out = "res://art/%s/" % name
@@ -45,6 +52,26 @@ func _image(label: String, mipmaps: bool) -> void:
 		im.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(im)
 	assert(ResourceSaver.save(tex, out + label + ".res", SAVE) == OK)
+	if label == "deck":
+		_compact(im)
+
+func _compact(im: Image) -> void:
+	# Strip the largest mip before export. Low can upload the exact remaining
+	# chain without decoding, resizing or allocating the full texture first.
+	assert(im.get_mipmap_count() >= 2)
+	var pixels := im.get_data().slice(im.get_mipmap_offset(1))
+	var smaller := Image.create_from_data(im.get_width() >> 1, im.get_height() >> 1,
+			true, im.get_format(), pixels)
+	var tex := PortableCompressedTexture2D.new()
+	# Retain the encoded form just while writing it in this offline tool.
+	# The saved per-texture flag stays false, freeing the buffer on clients.
+	var previous := PortableCompressedTexture2D.is_keeping_all_compressed_buffers()
+	PortableCompressedTexture2D.set_keep_all_compressed_buffers(true)
+	tex.create_from_image(smaller, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
+	var result := ResourceSaver.save(tex, out + "deck_low.res", SAVE)
+	PortableCompressedTexture2D.set_keep_all_compressed_buffers(previous)
+	assert(result == OK, "Could not write " + out + "deck_low.res")
+	print(out, " Low ", smaller.get_size(), " bytes ", smaller.get_data_size())
 
 func _finish() -> void:
 	_image("overview", false)
