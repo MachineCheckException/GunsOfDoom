@@ -78,11 +78,14 @@ func _clear() -> void:
 		room._lobby()
 	room.set_smoke_test(Callable())
 
+func _rules_for(id: int) -> Dictionary:
+	return Rules.preset(id)
+
 func _start(card := Rules.CHARGE_ONE, solo := false) -> void:
 	_clear()
 	room._rng.seed = 7213
 	_check(room.admit(100, "Первый") == 1, "host")
-	var rules := Rules.preset(card)
+	var rules := _rules_for(card)
 	_check(Rules.valid(rules) and Rules.capacity(rules) == 2 * rules.size and rules.bots, "card")
 	_check(room.act(100, "config", rules).is_empty(), "configuration")
 	if not solo:
@@ -466,7 +469,7 @@ func _battle(card: int, trial: int) -> int:
 	_clear()
 	room.tick = 0
 	room.start_tick = 0
-	room.rules = Rules.preset(card)
+	room.rules = _rules_for(card)
 	room._rng.seed = 8820 + trial
 	# Repeat a series with the same player seeds on opposite sides.
 	var reverse := "--swap" in OS.get_cmdline_user_args()

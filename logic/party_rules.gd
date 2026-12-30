@@ -116,7 +116,7 @@ const CARDS := {
 		"mode": TEAMS, "size": 2, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true},
 	CHARGE: {"title": "Заряд на A и B", "summary": "3×3 · две площадки", "arena": 0,
 		"mode": TEAMS, "size": 3, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true},
-	CHARGE_FIVE: {"title": "Заряд на заводе", "summary": "5×5 · обмен базами", "arena": 6,
+	CHARGE_FIVE: {"title": "Заряд на заводе", "summary": "4×4 или 5×5 · смена баз", "arena": 6,
 		"mode": TEAMS, "size": 5, "bots": true, "minutes": 0, "limit": 4, "cash": 0, "single_primary": true}
 }
 
@@ -252,6 +252,7 @@ static func squad_sizes(id: int) -> Array:
 	match id:
 		POINT, MOVING: return [2, 3, 4, 5]
 		FLAGS: return [3, 4, 5]
+		CHARGE_FIVE: return [4, 5]
 	return []
 
 static func sizes(mode: int) -> Array:

@@ -151,7 +151,7 @@ func _cards() -> void:
 	_check(events.is_empty(), "browsing sent server command")
 
 func _squad_sizes() -> void:
-	for id in [Rules.POINT, Rules.MOVING, Rules.FLAGS]:
+	for id in [Rules.POINT, Rules.MOVING, Rules.FLAGS, Rules.CHARGE_FIVE]:
 		var options := Rules.squad_sizes(id)
 		for count in range(1, 7):
 			var r := Rules.preset(id)

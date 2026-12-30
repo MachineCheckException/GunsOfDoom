@@ -87,7 +87,9 @@ func spawn(f) -> bool:
 		# Rotate who starts at the side door. An early win should not repeat
 		# the very same weapon matchups on every approach of the half.
 		var turn := maxi(0, budget.number - 1) % (Budget.SWITCH - 1)
-		member = (member + turn) % SHIFT[base].size()
+		member = (member + turn) % int(room.rules.size)
+		if room.rules.size == 4 and member >= 2:
+			member += 1 # Keep a complete pair on each side of the assembly area.
 		var index: int = base * (room.layout.team_spawn_count() >> 1) + SHIFT[base][member]
 		var at: Vector3 = room.layout.feet(index)
 		if member == 2:

@@ -43,6 +43,6 @@ func _sides() -> void:
 		_check(mode.dropped.distance_to(at) < 0.02 and mode.status.carrier < 0 and not mode.status.progress,
 				"gallery floor, hold or defender pickup")
 		_state()
-	_check(guard.kills == 4 and room.scores == [0, 0] and mode.status.out == 15, "last attacker")
+	_check(guard.kills == size - 1 and room.scores == [0, 0] and mode.status.out == (1 << (size - 1)) - 1, "last attacker")
 	_until()
-	_check(room.scores == [1, 0] and "взорвался" in mode.status.reason, "fifth carrier")
+	_check(room.scores == [1, 0] and "взорвался" in mode.status.reason, "last carrier")
