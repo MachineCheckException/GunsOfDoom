@@ -1,6 +1,6 @@
 extends SceneTree
 ## Optional rendered references. Use a graphical Godot instance with
-## --script res://tests/arena_camera.gd -- terminal /absolute/output/path
+## --script res://tests/arena_camera.gd -- terminal /absolute/output/path [--low|--compare]
 const Layout = preload("res://logic/arena_layout.gd")
 const VIEWS := {
 	"terminal": [
@@ -68,31 +68,42 @@ func _capture() -> void:
 	var args := OS.get_cmdline_user_args()
 	var label := args[0]
 	var path := args[1]
+	var compact := "--low" in args or "--compare" in args
+	map.set_quality(0 if compact else 2)
+	var gallery: Layout.Detail
 	DirAccess.make_dir_recursive_absolute(path)
 	for id: int in Layout.DATA:
 		if Layout.original(id) and Layout.DATA[id].FOLDER == label:
 			map.configure(id, true)
 			break
 	if label == "range":
-		var gallery := (load("res://scenes/range.tscn") as PackedScene).instantiate()
+		gallery = (load("res://scenes/range.tscn") as PackedScene).instantiate()
+		gallery.set_quality(0 if compact else 2)
 		root.add_child(gallery)
 		map.get_world_3d().environment = gallery.get_meta("environment")
 	elif not Layout.original(map.arena):
 		printerr("Unknown original arena ", label)
 		quit(1)
 		return
-	for view: Array in VIEWS[label]:
-		camera.look_at_from_position(view[1], view[2], Vector3.UP)
-		for frame in 4:
-			await process_frame
-		RenderingServer.force_draw(false)
-		var image := root.get_texture().get_image()
-		if not image or image.save_png(path.path_join(label + "-" + view[0] + ".png")) != OK:
-			quit(1)
-			return
-		print("Captured ", view[0], " ", image.get_size(), " draw calls ",
-			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " primitives ",
-			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	for level in ([0, 2] if "--compare" in args else [0 if compact else 2]):
+		if gallery:
+			gallery.set_quality(level)
+		else:
+			map.set_quality(level)
+		var stem := label + ("-low-" if level == 0 else "-")
+		for view: Array in VIEWS[label]:
+			camera.look_at_from_position(view[1], view[2], Vector3.UP)
+			for frame in 4:
+				await process_frame
+			RenderingServer.force_draw(false)
+			var image := root.get_texture().get_image()
+			if not image or image.save_png(path.path_join(stem + view[0] + ".png")) != OK:
+				quit(1)
+				return
+			print("Captured ", stem, view[0], " ", image.get_size(), " draw calls ",
+				Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " primitives ",
+				Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME), " texture bytes ",
+				Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))
 	map.configure(Layout.FULL, false)
 	print("PASS arena screenshots")
 	quit()
