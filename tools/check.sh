@@ -134,6 +134,7 @@ run_check --headless --fixed-fps 70 --script res://tests/hit_zones.gd
 run_check --headless --fixed-fps 70 --script res://tests/loadout.gd
 run_check --headless --fixed-fps 70 --script res://tests/blade.gd
 run_check --headless --fixed-fps 70 --script res://tests/ground.gd
+run_check --headless --fixed-fps 70 --script res://tests/ground_order.gd
 run_check --headless --fixed-fps 70 --script res://tests/triggers.gd
 run_check --headless --fixed-fps 70 --script res://tests/trigger_assist.gd
 run_check --headless --fixed-fps 70 --script res://tests/economy.gd

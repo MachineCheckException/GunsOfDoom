@@ -37,8 +37,8 @@ func _ready() -> void:
 	party.outgoing.connect(_bundle.bind(_party_events, party.members))
 	snapshot_ready.connect(_send_snapshot)
 	teams.ground.enabled = true
-	teams.snapshot_ready.connect(_send_snapshot.bind(_team_events, teams.fighters, teams.ground))
-	party.snapshot_ready.connect(_send_snapshot.bind(_party_events, party.members, party.ground))
+	teams.snapshot_ready.connect(_send_snapshot.bind(_team_events, teams.fighters))
+	party.snapshot_ready.connect(_send_snapshot.bind(_party_events, party.members))
 
 func _send_income(id: int, reason: int, amount: int) -> void:
 	if _peer:
@@ -231,6 +231,11 @@ func _physics_process(delta: float) -> void:
 		party.step(delta)
 		_flush(_party_events, party.members)
 		party.publish()
+	# Admission and LIVE assign the client slot. A reliable GROUND sent
+	# before them is discarded on an even-tick start or a resumed socket.
+	if tick % Wire.STATE_TICKS == 0:
+		_send_ground(teams)
+		_send_ground(party)
 	# Coalesce this tick's events and snapshots, then send them together.
 	if not fighters.is_empty() or not teams.fighters.is_empty() or not party.members.is_empty():
 		_peer.host.flush()
@@ -258,23 +263,33 @@ func _flush(batch: PackedByteArray, room: Dictionary) -> void:
 		_broadcast_to(batch, true, room)
 		batch.clear()
 
-func _send_snapshot(at: int, members: Array, points: Array[int], batch := PackedByteArray(), room := {}, floor_gear: FloorGear = null) -> void:
+func _send_ground(match_room) -> void:
+	var floor_gear: FloorGear = match_room.ground
+	if not floor_gear.enabled:
+		return
+	var floor_packet := PackedByteArray()
+	for id: int in match_room.fighters:
+		if id <= 0:
+			continue
+		var f: Fighter = match_room.fighters[id]
+		if f.bot or (f.sent_items == floor_gear.revision and f.sent_to == id):
+			continue
+		if f.sent_items or not floor_gear.items.is_empty():
+			if floor_packet.is_empty():
+				floor_packet = floor_gear.packet(tick)
+			Wire.send(_peer, id, floor_packet)
+		f.sent_items = floor_gear.revision
+		f.sent_to = id
+
+func _send_snapshot(at: int, members: Array, points: Array[int], batch := PackedByteArray(), room := {}) -> void:
 	# Encode once per format in this room, never once per player.
 	_flush(batch, room)
 	var modern: Array[PackedByteArray] = []
 	var classic: Array[PackedByteArray] = []
 	var repaired: Array[PackedByteArray] = []
-	var floor_packet := PackedByteArray()
 	for f: Fighter in members:
 		if f.bot or f.id <= 0:
 			continue
-		if floor_gear and floor_gear.enabled and (f.sent_items != floor_gear.revision or f.sent_to != f.id):
-			if f.sent_items or not floor_gear.items.is_empty():
-				if floor_packet.is_empty():
-					floor_packet = floor_gear.packet(at)
-				Wire.send(_peer, f.id, floor_packet)
-			f.sent_items = floor_gear.revision
-			f.sent_to = f.id
 		if _packed.has(f.id):
 			if modern.is_empty():
 				modern = Frame.packets(Frame.encode(at, members, points))
