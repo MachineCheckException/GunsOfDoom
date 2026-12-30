@@ -75,13 +75,14 @@ func _allocated(code: String, host: String, port: int, proof: PackedByteArray) -
 	_check(invitation == code, "different invitation")
 	ticket = proof
 
-func _add() -> void:
+func _add(seat: Seat = null) -> void:
 	ticket = PackedByteArray()
 	directory.open(api, invitation)
 	await _until(func(): return ticket.size() == 16, "create or join", 15)
 	if failed:
 		return
-	var seat := Seat.new()
+	if not seat:
+		seat = Seat.new()
 	seat.layout = layout
 	seat.number = seats.size()
 	seat.port = room_port if bridge.is_empty() else bridge[seat.number].to_int()
