@@ -50,6 +50,9 @@ var _opponent := false
 var _notice := ""
 var _income := Vector2i.ZERO
 var _next_point := -1
+var _zone_clock := Vector4i.ZERO
+var _zone_hint := ""
+var _map_tick := -1
 var _retry := false
 var _tenths := 0
 var _record := Vector2i()
@@ -111,7 +114,10 @@ func _sync_state(request_draw: bool) -> void:
 						queue_redraw()
 		Run.Mode.MAP:
 			var runner := session.runner
-			if _track_allies() or dirty or _map_position != runner.position or _map_yaw != runner.yaw:
+			var interval := 7 if session.callouts.targets.storm.closing else 70
+			var stamp: int = session.arena._server_tick / interval if session.callouts.targets.royale else -1
+			if _track_allies() or dirty or _map_position != runner.position or _map_yaw != runner.yaw or stamp != _map_tick:
+				_map_tick = stamp
 				_map_position = runner.position
 				_map_yaw = runner.yaw
 				if request_draw:
@@ -178,7 +184,10 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 		var left := session.team_scores[0] if session.team_mode else session.kills
 		var right := session.team_scores[1] if session.team_mode else session.rival_kills
 		var opponent := session.friends or session.team_mode or session.bot_mode or session.peers.size() == 2
-		if session.friends and (not session.team_mode or Run.PartyRules.jugger(session.arena.room_state.get("rules", {}))):
+		if session.callouts.targets.royale:
+			left = session.arena.room_state.red
+			right = session.kills
+		elif session.friends and (not session.team_mode or Run.PartyRules.jugger(session.arena.room_state.get("rules", {}))):
 			var place_in_match := 1
 			if session.race_step:
 				place_in_match = session.race_position
@@ -207,6 +216,15 @@ func _refresh_field(dirty: bool, request_draw: bool) -> void:
 				_record = record
 				dirty = true
 	var next_point := _point_seconds()
+	var clock := Vector4i.ZERO
+	var zone := session.callouts.targets.storm
+	if session.callouts.targets.royale and zone.sample(session.arena.room_state.objective, session.arena._server_tick):
+		clock = Vector4i(zone.stage, -zone.remaining if zone.closing else zone.remaining,
+				zone.damage() if zone.outside(p.position) else 0, p.in_slot(Ballistics.Slot.PRIMARY))
+	if _zone_clock != clock:
+		_zone_clock = clock
+		_zone_hint = zone.notice(p) if clock.x else ""
+		dirty = true
 	if next_point != _next_point:
 		_next_point = next_point
 		dirty = true
@@ -440,6 +458,8 @@ func _point_seconds() -> int:
 
 func _objective_notice(state: Dictionary, note: String) -> String:
 	var obj: Dictionary = state.get("objective", {})
+	if not _zone_hint.is_empty():
+		return _zone_hint
 	if obj.get("wounded", 0):
 		if session.action.kind == &"objective":
 			return "Не отпускайте" if session.action.held else ("Удерживайте кнопку" if session.mobile else "Удерживайте E")
@@ -541,7 +561,7 @@ func _match_status() -> void:
 		_scoreboard()
 		var lines := _status_lines()
 		if not lines[0].is_empty():
-			_announce(49, lines[0])
+			_announce(49, lines[0], DANGER if _zone_clock.z > 0 else CHALK)
 		if not lines[1].is_empty():
 			_announce(49 if lines[0].is_empty() else 69, lines[1], ORANGE)
 	elif session.note_time > 0:
@@ -589,7 +609,12 @@ func _friends_score() -> void:
 		caption(240, 29, "до %d" % state.rules.limit, 9, LIGHT, MID)
 	else:
 		caption(240, 22, clock, 13, CHALK, MID, true)
-	if Run.PartyRules.scenario(state.rules) == Run.PartyRules.MISSION:
+	if Run.PartyRules.scenario(state.rules) == Run.PartyRules.ROYALE:
+		caption(191, 18, "Живы", 9, LIGHT, MID)
+		caption(191, 29, "%d/%d" % [state.red, state.rules.size], 11, CHALK, MID, true)
+		caption(289, 18, "Фраги", 9, LIGHT, MID)
+		caption(289, 29, str(session.kills), 11, CHALK, MID, true)
+	elif Run.PartyRules.scenario(state.rules) == Run.PartyRules.MISSION:
 		caption(191, 18, "Этап", 9, LIGHT, MID)
 		caption(191, 29, "%d/3" % state.red, 11, CHALK, MID, true)
 		caption(289, 18, "Попытки", 9, LIGHT, MID)
@@ -892,7 +917,7 @@ func _map(p: Player) -> void:
 		var sites := session.layout.sites()
 		for code in sites:
 			_site(sites[code], code)
-	elif not session.callouts.targets.sites:
+	elif not session.callouts.targets.sites and not session.callouts.targets.royale:
 		_site(Vector3(28.8, 2.4, -60.4), "A")
 		_site(Vector3(-40, 0, -67.2), "B")
 	if session.team_mode:

@@ -142,7 +142,8 @@ func _process(_delta: float) -> void:
 func objectives() -> PackedVector3Array:
 	# Tactical sites and dropped charges are filtered in objective_targets.
 	# Never fall back to raw marks between rounds or for hidden drops.
-	if targets.sites or not _run.online or not _run.friends or (_until and _run.arena._server_tick >= _until):
+	if targets.sites or _scenario == Rules.ROYALE or not _run.online or not _run.friends \
+			or (_until and _run.arena._server_tick >= _until):
 		return PackedVector3Array()
 	if _scenario != Rules.RELAY:
 		return _marks

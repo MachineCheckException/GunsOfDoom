@@ -109,6 +109,7 @@ func _sample() -> Dictionary:
 	var hint := "Карта" if _run.mobile else ("G   Карта" if _run.friends else "Tab   Карта")
 	var ink := LIGHT
 	var pins := PackedVector3Array()
+	var rings := PackedVector3Array()
 	if _run.online and _run.local_team >= 0:
 		for peer: Dictionary in _run.peers:
 			if ally(peer) and peer.hp > 0:
@@ -132,6 +133,13 @@ func _sample() -> Dictionary:
 		if _signals._scenario in [Rules.MISSION, Rules.ESCAPE] and measure(hint, 9) > 72:
 			hint = primary.name
 		ink = primary.color
+		if _signals.targets.royale:
+			var storm = _signals.targets.storm
+			if storm.sample(_run.arena.room_state.objective, _run.arena._server_tick):
+				rings = storm.circles(center, SCALE)
+				if storm.outside(here):
+					hint = "За зоной"
+					ink = DANGER
 	elif not goals.is_empty():
 		for point in goals:
 			_pin(pins, center, point, Marks.Kind.ENEMY if _signals._scenario == Rules.HUNT else GOAL)
@@ -154,6 +162,7 @@ func _sample() -> Dictionary:
 		hint = "Ранен   %d м" % roundi(nearest)
 		ink = AID
 	return {"origin": origin, "title": title, "hint": hint, "ink": ink, "pins": pins,
+			"rings": rings,
 			"plan": plan, "crop": crop, "yaw": roundf(_run.runner.yaw * 32) / 32.0}
 
 static func cross_mark(canvas: Control, at: Vector2, width: float) -> void:
@@ -225,6 +234,8 @@ func _draw() -> void:
 		var p := rect.position + (visible_crop.position - crop.position) * factor
 		draw_texture_rect_region(frame.plan, Rect2(p, visible_crop.size * factor), visible_crop)
 	var center := rect.get_center().round()
+	if not frame.rings.is_empty():
+		preload("res://logic/royale_map.gd").draw(self, rect, center, frame.rings)
 	for pin: Vector3 in frame.pins:
 		_pin_shape(center + Vector2(pin.x, pin.y), int(pin.z))
 	var direction := Vector2.from_angle(frame.yaw)

@@ -13,12 +13,15 @@ var route := Path.new()
 var _other_route: Path
 var title := ""
 var sites := false
+var royale := false
+var storm := preload("res://logic/royale_map.gd").new()
 var _bases := PackedVector3Array()
 var track := PackedVector3Array()
 
 func clear() -> void:
 	rows.clear()
 	sites = false
+	royale = false
 	_bases.clear()
 	track.clear()
 	title = ""
@@ -46,6 +49,10 @@ func sync(scenario: int, marks: PackedVector3Array, status: Dictionary, run) -> 
 		_cargo(marks, status, run.layout.arena)
 	elif scenario == Rules.MISSION:
 		_relay_room(marks, status, run)
+	elif scenario == Rules.ROYALE and marks.size() == 2 and storm.sample(status, run.arena._server_tick):
+		royale = true
+		title = "Зона %d/3" % storm.stage
+		_add(storm.target, "К центру", "+", Canvas.BLUE)
 	elif sites:
 		_charge(marks, status, run, scenario == Rules.CHARGE_ONE)
 
@@ -334,6 +341,8 @@ func _cart_track(hud) -> void:
 				_arrow(hud, a.lerp(b, 0.38), (b - a).normalized(), Canvas.BLUE)
 
 func draw_map(hud, run) -> void:
+	if royale and storm.sample(run.arena.room_state.objective, run.arena._server_tick):
+		storm.overlay(hud, FRAME, run.runner.position)
 	if not track.is_empty():
 		_cart_track(hud)
 	var alternatives: bool = rows.size() == 2 and rows[1].get("alternate", false)
