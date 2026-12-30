@@ -229,7 +229,7 @@ func _lobby() -> void:
 
 func _begin() -> void:
 	# Leave the frozen scoreboard untouched until the host actually starts.
-	if phase == Rules.RESULTS and Rules.scenario(rules) == Rules.LONG_DUEL:
+	if phase == Rules.RESULTS and Rules.swap_sides(rules):
 		for member: Dictionary in members.values():
 			member.slot = (member.slot + Wire.TEAM_SIZE) % (2 * Wire.TEAM_SIZE)
 	_reset_round()
@@ -319,7 +319,7 @@ func _start_life(f: Fighter, index: int, position_at: Vector3, yaw: float) -> vo
 	super._start_life(f, index, position_at, yaw)
 	var issued := Rules.fixed_weapon(rules)
 	if issued:
-		f.body.equip_fixed(issued)
+		f.body.equip_fixed(issued, not Rules.single_weapon(rules))
 
 func _reward(f: Fighter, reason: int) -> void:
 	if Rules.shop_enabled(rules):

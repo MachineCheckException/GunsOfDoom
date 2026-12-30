@@ -18,11 +18,14 @@ const CASH := [0, 150, 400, 1000]
 const MAX_NAME := 12
 const CLASSIC := 0
 const LONG_DUEL := 1
+const SNIPERS := 2
 # One stable number identifies a complete published card. Only classic
 # rooms have freely editable fields. Keep their original six-key shape.
 const CARDS := {
 	LONG_DUEL: {"title": "Дуэль на Long", "summary": "Long · PULSE + DART", "arena": 1,
-		"weapon": 1, "mode": TEAMS, "size": 1, "minutes": 5, "limit": 10}
+		"weapon": 1, "mode": TEAMS, "size": 1, "minutes": 5, "limit": 10},
+	SNIPERS: {"title": "Только снайперы", "summary": "Long · только PIKE", "arena": 1,
+		"weapon": 4, "mode": TEAMS, "size": 1, "minutes": 5, "limit": 10, "single": true}
 }
 
 static func presets() -> Array[int]:
@@ -39,6 +42,12 @@ static func arena(r: Dictionary) -> int:
 
 static func fixed_weapon(r: Dictionary) -> int:
 	return CARDS.get(scenario(r), {}).get("weapon", 0)
+
+static func single_weapon(r: Dictionary) -> bool:
+	return CARDS.get(scenario(r), {}).get("single", false)
+
+static func swap_sides(r: Dictionary) -> bool:
+	return scenario(r) in [LONG_DUEL, SNIPERS]
 
 static func shop_enabled(r: Dictionary) -> bool:
 	return fixed_weapon(r) == 0

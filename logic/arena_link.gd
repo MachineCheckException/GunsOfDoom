@@ -267,7 +267,8 @@ func _dispatch(data: PackedByteArray) -> void:
 			if _slot < 0 or data.size() < 5 or data.decode_u32(1) <= _server_tick:
 				return
 			var party := _member > 0
-			var roster := Frame.players(data, party) if data[0] == Wire.Kind.FRAME else Wire.players(data, party)
+			var single := party and Rules.single_weapon(room_state.get("rules", {}))
+			var roster := Frame.players(data, party, single) if data[0] == Wire.Kind.FRAME else Wire.players(data, party, single)
 			if party and _team < 0:
 				# FFA uses the same slot width, with no allied side.
 				for remote: Dictionary in roster:
