@@ -41,6 +41,7 @@ var aim_rules := true
 const SLIDE_TICKS := 32
 const SLIDE_LOCK := 84
 const SLIDE_STEER := 0.94 # radians per second
+var mantle := preload("res://logic/mantle.gd").new()
 var slide_ticks := 0
 var slide_wait := 0
 var _ran := false
@@ -103,6 +104,7 @@ func reset(spawn: Vector3) -> void:
 	_rise_offset = 0
 	_jump_buffer = 0
 	_ground_grace = 0
+	mantle.cancel()
 	slide_ticks = 0
 	slide_wait = 0
 	_ran = false
@@ -291,7 +293,7 @@ func wants_shot(held: bool) -> bool:
 	return (salvo > 0 or (held and (not trigger_locked or not Ballistics.needs_release(weapon)))) and can_fire()
 
 func can_fire() -> bool:
-	return hp > 0 and cooldown == 0 and reload_ticks == 0 and ammo() > 0
+	return not mantle.remaining and hp > 0 and cooldown == 0 and reload_ticks == 0 and ammo() > 0
 
 func previous_weapon() -> int:
 	if previous != weapon and has_weapon(previous):
@@ -327,7 +329,7 @@ func select(which: int, sound: Sound) -> void:
 		sound.play("switch")
 
 func can_aim() -> bool:
-	return Ballistics.supports_aim(weapon) and hp > 0 and reload_ticks == 0 and swap <= 0.0 and ammo() > 0
+	return not mantle.remaining and Ballistics.supports_aim(weapon) and hp > 0 and reload_ticks == 0 and swap <= 0.0 and ammo() > 0
 
 func clear_aim() -> void:
 	_aim_progress = 0.0
@@ -477,6 +479,24 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 	yaw = wrapf(yaw + cmd.look.x, -PI, PI)
 	pitch = clampf(pitch + cmd.look.y, -1.49, 1.49)
 	sway = lerpf(sway, clampf(cmd.look.x * 175.0 + cmd.move.y * 3.0, -11.0, 11.0), 0.28)
+	if not mantle.remaining and cmd.jump and is_on_floor() and cmd.move.x > 0.45 \
+			and not crouched and not cmd.crouch and not slide_ticks and not salvo:
+		if mantle.start(self, facing(), RADIUS, STEP_HEIGHT):
+			clear_aim()
+			_ground_grace = 0
+			_jump_buffer = 0
+	if mantle.remaining:
+		velocity = Vector3.ZERO
+		mantle.advance(self)
+		_ran = false
+		finish_motion(cmd, sound, 0)
+		tick_reload(cmd.reload, sound)
+		_tick_trigger(cmd.shoot, cmd.synthetic)
+		ballistics.profile = weapon
+		ballistics.tick(delta, velocity, false, false)
+		swap = 0.5
+		cooldown = maxi(cooldown, 3)
+		return
 	_slide(cmd)
 	var low := cmd.crouch or slide_ticks > 0
 	if low != crouched and (low or _can_stand()):

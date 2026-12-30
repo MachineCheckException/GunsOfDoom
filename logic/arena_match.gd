@@ -113,11 +113,19 @@ func _create_fighter(id: int, slot := -1) -> Fighter:
 	actor.get_node("Camera").current = false
 	add_child(actor)
 	f.body = actor
+	f.body.mantle.blocked = _mantle_blocked.bind(f.body)
 	f.body.reset_inventory()
 	fighters[id] = f
 	print("JOIN slot=", f.slot, " players=", fighters.size())
 	_spawn(f)
 	return f
+
+func _mantle_blocked(point: Vector3, self_body: Runner) -> bool:
+	for f: Fighter in fighters.values():
+		if f.body != self_body and f.body.hp > 0 and (f.body.mantle.overlaps(point, f.body.position) \
+				or (f.body.mantle.remaining and f.body.mantle.overlaps(point, f.body.mantle.landing))):
+			return true
+	return false
 
 func _detach_fighter(f: Fighter) -> void:
 	# A respawn keeps credit for helping against other targets. A change
@@ -252,7 +260,7 @@ func _move(f: Fighter, delta: float) -> bool:
 	# skipped. Never accelerate weapon timers or resolve two shots at once.
 	# At most one extra movement step can be recovered per tick.
 	if f.skipped > 0 and tick <= f.recover_until and not f.queue.is_empty() \
-			and not cmd.shoot and not body.salvo and body.cooldown == 0 and body.reload_ticks == 0 and body.position.y >= -8.0:
+			and not cmd.shoot and not body.salvo and not body.mantle.remaining and body.cooldown == 0 and body.reload_ticks == 0 and body.position.y >= -8.0:
 		f.skipped -= 1
 		cmd = _next_command(f, delta)
 		body.run_tick(cmd, delta, _sound)

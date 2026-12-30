@@ -132,6 +132,7 @@ func _ready() -> void:
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	get_viewport().audio_listener_enable_3d = true
 	add_child(layout)
+	runner.mantle.blocked = _mantle_blocked
 	add_child(range_session)
 	range_session.armory_requested.connect(open_armory)
 	range_session.impact.connect(_range_impact)
@@ -416,6 +417,12 @@ func _use_context(kind: StringName, id: int) -> void:
 	elif kind == &"pickup" and ground_view.items.has(id):
 		var gun: int = ground_view.items[id].weapon
 		arena.take_from_ground(id, runner.replacement(gun))
+
+func _mantle_blocked(point: Vector3) -> bool:
+	for state: Dictionary in peers:
+		if state.slot != local_slot and state.hp > 0 and runner.mantle.overlaps(point, state.position):
+			return true
+	return false
 
 func _nearby() -> void:
 	if online and mode == Mode.PLAY and not connecting and runner.hp > 0:
