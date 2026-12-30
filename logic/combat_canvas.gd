@@ -104,6 +104,11 @@ func _ammo_hint(at: Vector2, hint: int) -> void:
 		var text := "Разброс" if hint == WeaponHint.HIP else ("Взвод" if hint == WeaponHint.WINDING else "Готов")
 		caption(at.x, at.y, text, 8, BLUE if hint == WeaponHint.READY else ORANGE, MID, true)
 
+static func paired_rounds(total: int) -> Vector2i:
+	# Right pistol opens the pair. After its shot the left magazine has
+	# the extra round, even if the pair changed hands on the ground.
+	return Vector2i((total + 1) >> 1, total >> 1)
+
 func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool, touch: bool, chamber := false,
 		hint := WeaponHint.NONE) -> void:
 	cut(Rect2(at, Vector2(94, 25)))
@@ -129,6 +134,16 @@ func ammo_readout(at: Vector2, weapon_id: int, rounds: int, active_reload: bool,
 		_ammo_hint(Vector2(name_x, y + 5), hint)
 	else:
 		caption(name_x, y, GunsHUD.weapon_name(weapon_id), name_px, CHALK, MID, true)
+	if weapon_id == GunsHUD.TWIN and not chamber:
+		var pair := paired_rounds(rounds)
+		var middle := at.x + 71
+		caption(middle - 2, y, str(pair.x), 15, color, RIGHT, true)
+		caption(middle + 2, y, str(pair.y), 15, color, LEFT, true)
+		draw_line(Vector2(middle, y - 5), Vector2(middle, y + 5), LIGHT, 0.9)
+		if rounds and not active_reload:
+			var next := middle + (-7 if rounds & 1 else 7)
+			draw_line(Vector2(next - 4, y + 8), Vector2(next + 4, y + 8), ORANGE, 1.4)
+		return
 	var divider := at.x + (70 if wide else 75)
 	caption(divider - 1, y, str(rounds), 15 if wide else 19, color, RIGHT, true)
 	caption(divider, y + 2.0, "/%d" % capacity, 9 if wide else 10, LIGHT)

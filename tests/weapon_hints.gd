@@ -96,6 +96,19 @@ func _bolt() -> void:
 	game._refresh_camera()
 	await _capture("ready")
 
+func _pairs() -> void:
+	var last := Vector2i(12, 12)
+	for count in range(24, -1, -1):
+		var pair := Canvas.paired_rounds(count)
+		_check(pair.x + pair.y == count and pair.x >= pair.y and pair.x - pair.y <= 1, "TWIN remaining magazines")
+		if count < 24:
+			_check(last - pair == (Vector2i.DOWN if count & 1 else Vector2i.RIGHT), "TWIN alternating hand")
+		last = pair
+	game.runner.equip_fixed(Ballistics.TWIN)
+	game.runner.magazines[Ballistics.TWIN - 1] = 21
+	game._refresh_camera()
+	await _capture("paired")
+
 func _run() -> void:
 	game = load("res://scenes/dust_run.tscn").instantiate()
 	game.automated = true
@@ -106,6 +119,7 @@ func _run() -> void:
 	var bounds: Rect2 = game.touch.weapon
 	await _salvos()
 	await _pike()
+	await _pairs()
 	await _bolt()
 	_check(game.touch.weapon == bounds, "existing touch placement preserved")
 	game.free()
