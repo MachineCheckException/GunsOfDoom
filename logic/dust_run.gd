@@ -45,6 +45,7 @@ var ground_view := preload("res://logic/ground_view.gd").new()
 var highlights := preload("res://logic/highlights.gd").new()
 var spectator := preload("res://logic/spectator.gd").new()
 var action := preload("res://logic/context_action.gd").new()
+var trade_hint := preload("res://logic/trade_hint.gd").new()
 var race_step := 0
 var race_points := 0
 var race_position := 1
@@ -139,6 +140,7 @@ func _ready() -> void:
 	$Interface.add_child(highlights)
 	highlights.bind(self)
 	action.use.connect(_use_context)
+	arena.trade_received.connect(trade_hint.receive)
 	arena.name = "Arena"
 	add_child(arena)
 	arena.joined.connect(_joined)
@@ -367,13 +369,15 @@ func return_to_title() -> void:
 func _use_context(kind: StringName, id: int) -> void:
 	if mode != Mode.PLAY or not online or runner.hp <= 0 or connecting:
 		return
-	if kind == &"pickup" and ground_view.items.has(id):
+	if kind in [&"trade", &"accept"]:
+		trade_hint.use(self, kind, id)
+	elif kind == &"pickup" and ground_view.items.has(id):
 		var gun: int = ground_view.items[id].weapon
 		arena.take_from_ground(id, runner.replacement(gun))
 
 func _nearby() -> void:
 	if online and mode == Mode.PLAY and not connecting and runner.hp > 0:
-		if ground_view.prompt(runner, arena._server_tick, action):
+		if trade_hint.prompt(self, action) or ground_view.prompt(runner, arena._server_tick, action):
 			return
 	action.dismiss()
 
@@ -997,6 +1001,7 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, Layout.mask(layout.arena)))
 
 func _clear_round() -> void:
+	trade_hint.clear()
 	highlights.reset()
 	spectator.stop()
 	action.dismiss(true)

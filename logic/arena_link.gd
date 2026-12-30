@@ -27,6 +27,7 @@ signal volley(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int)
 signal receipt(item: int, granted: bool)
 signal income(reason: int, amount: int)
 signal hurt(victim: int, attacker: int, amount: int, source: Vector3)
+signal trade_received(terms: Dictionary)
 signal equipped(weapon: int)
 signal ground_list(items: Dictionary)
 signal elimination(tick: int, victim: int, attacker: int, weapon: int, zone: int)
@@ -326,7 +327,7 @@ func _receive(data: PackedByteArray) -> void:
 		if data[0] >= RoomWire.Kind.JOIN:
 			_room_packet(data)
 			return
-		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.SHOT,
+		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.SHOT,
 				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
 	if data[0] == Wire.Kind.GROUND:
@@ -412,6 +413,11 @@ func _dispatch(data: PackedByteArray) -> void:
 		Wire.Kind.INCOME:
 			if _slot >= 0 and Wire.valid_income(data):
 				income.emit(data[1], data[2])
+		Wire.Kind.TRADE:
+			if _member and _life:
+				var terms := preload("res://logic/weapon_trade.gd").read(data, _life)
+				if not terms.is_empty():
+					trade_received.emit(terms)
 		Wire.Kind.EQUIPPED:
 			if _slot >= 0 and data.size() == 6 and data.decode_u32(1) == _life and Wire.Ballistics.valid_weapon(data[5]):
 				equipped.emit(data[5])
@@ -429,6 +435,15 @@ func _dispatch(data: PackedByteArray) -> void:
 				if p.is_finite() and p.length() < 250:
 					hurt.emit(data[1], data[2], data[3], p)
 					impact.emit(data[1], data[2], data[3], p, data[16] & 3, bool(data[16] & 4), data[16] >> 3)
+
+func send_trade(data: PackedByteArray) -> bool:
+	if not _peer or not _member or _slot < 0 or not _life or data.is_empty() \
+			or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return false
+	Wire.send(_peer, 1, data)
+	_meter.outgoing += data.size()
+	_peer.host.flush()
+	return true
 
 func take_from_ground(id: int, replacing: int) -> bool:
 	if not _peer or _slot < 0 or not _life or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:

@@ -23,6 +23,7 @@ var _winner := -1
 var _reason := Rules.NONE
 var _results: Array[Dictionary] = []
 
+var trade := preload("res://logic/weapon_trade.gd").new()
 var race := Race.new()
 var series := Series.new()
 var layout := Layout.new()
@@ -365,6 +366,7 @@ func _fill_vacancies() -> void:
 		reserve.append(bot)
 
 func _clear_fighters() -> void:
+	trade.pending.clear()
 	ground.clear()
 	if layout.arena != Layout.FULL:
 		layout.configure(Layout.FULL, false)

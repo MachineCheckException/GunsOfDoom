@@ -142,6 +142,9 @@ func receive(id: int, data: PackedByteArray) -> void:
 			if phase == Rules.LIVE and fighters.has(id):
 				_inputs(fighters[id], data)
 				_last_seen[id] = Time.get_ticks_msec()
+		Wire.Kind.TRADE:
+			if not trade.request(self, id, data, _trade_packet) and data.size() in [10, 13]:
+				Wire.send(_channel, id, Packet.notice("Условия обмена изменились"))
 		Wire.Kind.BUY:
 			if phase == Rules.LIVE and fighters.has(id) and data.size() in [6, 7] and Ballistics.valid_item(data[5]):
 				Wire.send(_channel, id, Wire.receipt(data, buy(fighters[id], data)))
@@ -157,7 +160,13 @@ func check_timeouts(cutoff: int, expired: Array[int]) -> void:
 		if _last_seen[id] < cutoff:
 			expired.append(id)
 
+func _trade_packet(peer: int, data: PackedByteArray) -> void:
+	if peer > 0 and members.has(peer):
+		Wire.send(_channel, peer, data)
+
 func publish() -> void:
+	if not trade.pending.is_empty() and tick % 7 == 0:
+		trade.expire(self, _trade_packet)
 	if not _dirty:
 		return
 	_dirty = false
