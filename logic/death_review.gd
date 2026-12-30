@@ -13,6 +13,7 @@ var zone := Zones.BODY
 var distance := -1
 var friendly := false
 var fall := false
+var accidental := false
 var confirmed := false
 var _source := -1
 var _joined_late := false
@@ -27,6 +28,7 @@ func reset(hp := 100) -> void:
 	distance = -1
 	friendly = false
 	fall = false
+	accidental = false
 	confirmed = false
 	_source = -1
 	_joined_late = hp < 100
@@ -68,7 +70,13 @@ func confirm(event: Dictionary, local: int, player: Callable) -> void:
 		return
 	confirmed = true
 	friendly = event.get("friendly", false)
-	fall = attacker == -1
+	accidental = attacker == -1 and Wire.own_blast(event.weapon)
+	fall = attacker == -1 and not accidental
+	if accidental:
+		name = "Свой огонь" if event.weapon == preload("res://logic/ordnance.gd").FIRE else "Свой взрыв"
+		weapon = event.weapon
+		distance = -1
+		return
 	if fall:
 		name = "Падение"
 		weapon = 0
@@ -85,6 +93,8 @@ func details() -> String:
 	if fall:
 		return "Вы вышли за пределы арены"
 	var gun: String = Guns.weapon_name(weapon) if Guns.valid_weapon(weapon) else preload("res://logic/gear_icons.gd").NAMES.get(weapon, "Попадание")
+	if accidental:
+		return gun
 	var part := "в голову" if zone == Zones.HEAD else ("в ноги" if zone == Zones.LEGS else "в корпус")
 	return "%s   ·   %s" % [gun, part] + ("   ·   %d м" % distance if distance >= 0 else "")
 
@@ -96,4 +106,4 @@ func budget(run) -> int:
 	if not confirmed or not run.shop_enabled() or Rules.training(run.arena.room_state.get("rules", {})):
 		return -1
 	var amount: int = run.runner.credits
-	return amount if fall or friendly else Guns.respawn_credits(amount)
+	return amount if fall or friendly or accidental else Guns.respawn_credits(amount)

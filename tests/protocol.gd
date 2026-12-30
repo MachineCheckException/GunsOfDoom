@@ -309,7 +309,7 @@ func _weapons(f: Server.Fighter) -> void:
 			# cooldown 43, every unlock, shield 50, spin 36 and max credits.
 			var fixture := PackedByteArray([0xde, 0x7b, 0xef, 0xc9, 0xeb, 0x2f, 0x93, 0xff, 0xff, 0x3f])
 			var gear_at := Frame.HEADER + Frame.BASE + 4
-			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 22 byte layout")
+			_check(full.slice(55, 65) == fixture and packed.slice(gear_at, gear_at + 10) == fixture, "revision 23 byte layout")
 			_corrupt_gear(full, false)
 			_corrupt_gear(packed, true)
 			raw[0] |= 48
@@ -356,6 +356,8 @@ func _events() -> void:
 	var record := Wire.frag(471, 59, 0, Wire.Ballistics.PIKE, 1)
 	var fall := Wire.frag(551, 0, -1, 0, 0)
 	_check(Wire.valid_frag(record, 60) and not Wire.valid_frag(record, 2) and Wire.valid_frag(fall, 2), "frag limits")
+	for cause in [Guns.HAMMER, preload("res://logic/ordnance.gd").FIRE, preload("res://logic/ordnance.gd").FRAG]:
+		_check(Wire.valid_frag(Wire.frag(100, 0, -1, cause, 0), 2), "self blast cause")
 	for bad_record in [Wire.frag(100, 0, -1, 1, 0), Wire.frag(100, 0, 1, 0, 0),
 			Wire.frag(100, 0, 1, 5, 3), Wire.frag(100, 0, 60, 5, 0), record.slice(0, 8)]:
 		_check(not Wire.valid_frag(bad_record, 60), "invalid elimination")

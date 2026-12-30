@@ -121,6 +121,8 @@ func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> voi
 	if event.is_empty():
 		return
 	# Capture names before the next room update can recycle a slot.
+	if attacker == -1 and Wire.own_blast(weapon):
+		killer.name = "Сам"
 	event.killer = killer
 	event.down = _player(victim)
 	event.mine = _run.local_slot in [attacker, victim]

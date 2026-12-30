@@ -18,7 +18,7 @@ func record(tick: int, victim: int, attacker: int, weapon: int, zone: int, ident
 	if tick < 0 or tick < _last or victim < 0 or victim >= Wire.TEAM_SLOTS or victim == attacker:
 		return {}
 	if attacker == -1:
-		if weapon != 0 or zone != Zones.BODY:
+		if (weapon != 0 and not Wire.own_blast(weapon)) or zone != Zones.BODY:
 			return {}
 	elif attacker < 0 or attacker >= Wire.TEAM_SLOTS or not Wire.valid_cause(weapon) \
 			or zone not in [Zones.BODY, Zones.HEAD, Zones.LEGS]:

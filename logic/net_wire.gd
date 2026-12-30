@@ -10,7 +10,7 @@ enum Kind { HELLO = 1, WELCOME, FULL, VERSION, INPUT, STATE, SHOT, HURT, LEAVE,
 const AIM_REVISION := 1
 const MAGIC := 0x4455534B
 # Inventory ids and snapshot layouts change together. Friends have a separate hello.
-const REVISION := 22
+const REVISION := 23
 const TEAM_REVISION := REVISION
 const PACKED_REVISION := REVISION
 # Both peers must agree on the time represented by a tick. The view delay
@@ -105,11 +105,15 @@ static func valid_cause(id: int) -> bool:
 	const Gear = preload("res://logic/ordnance.gd")
 	return Ballistics.valid_weapon(id) or id in [Gear.FRAG, Gear.KNIFE, Gear.MINE, Gear.FIRE]
 
+static func own_blast(weapon: int) -> bool:
+	const Gear = preload("res://logic/ordnance.gd")
+	return weapon in [Gear.HAMMER, Gear.FRAG, Gear.FIRE]
+
 static func valid_frag(data: PackedByteArray, limit: int) -> bool:
 	if data.size() != 9 or data[0] != Kind.FRAG or data[5] >= limit or data[6] > limit or data[8] > 2:
 		return false
 	if data[6] == 0:
-		return data[7] == 0 and data[8] == 0
+		return (data[7] == 0 or own_blast(data[7])) and data[8] == 0
 	return valid_cause(data[7])
 
 static func hello(team := -1) -> PackedByteArray:

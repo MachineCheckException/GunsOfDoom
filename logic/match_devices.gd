@@ -123,7 +123,14 @@ func _impact(owner: int, slot: int, amount: int, zone: int, at: Vector3, kind: i
 	room._broadcast(Net.hurt(slot, owner, hit, at, zone, lethal, shield, ally and not self_hit))
 	if lethal:
 		if self_hit or ally:
+			if self_hit and Net.own_blast(kind):
+				target.cause_weapon = kind
+				target.cause_zone = 0
 			room._die(target, null)
+			# Cooperative rules can convert a lethal hit into a down.
+			# A later death must not inherit this blast.
+			if not target.respawn and not target.eliminated:
+				target.cause_weapon = 0
 		else:
 			target.cause_weapon = kind
 			target.cause_zone = zone

@@ -1,5 +1,6 @@
 extends "res://tests/party_client.gd"
 const Wire = preload("res://logic/net_wire.gd")
+const Gear = preload("res://logic/ordnance.gd")
 const Zones = preload("res://logic/hit_zones.gd")
 
 func _strike(killer: Run, victim: Run, power: int, zone: int) -> void:
@@ -25,6 +26,7 @@ func _run() -> void:
 	var config := Rules.defaults()
 	config.bots = false
 	config.friendly_fire = true
+	config.devices = true
 	a.arena.room_action("config", config)
 	await _wait()
 	await _lobby(b, "primary")
@@ -64,11 +66,27 @@ func _run() -> void:
 	_check(report.budget(a) == 235 and report.taken == 0, "fall has no bonus or fake damage")
 	await _capture("fall")
 	_check(not a.spectator.active and a.runner.camera.current, "ordinary respawn does not reveal other cameras")
+	var before := actor.kills
+	for kind in [Gear.HAMMER, Gear.FRAG, Gear.FIRE]:
+		await _wait(183)
+		_check(not report.confirmed and not report.accidental, "fresh life")
+		actor.body.hp = 5
+		room.devices.gather()
+		if kind == Gear.HAMMER:
+			var origin := actor.body.position + Vector3.UP * .55
+			_check(room.devices.flight.launch(kind, actor.slot, origin, Vector3.DOWN, actor.team) > 0, "self blast")
+		else:
+			room.devices._impact(actor.slot, actor.slot, 60, 0, actor.body.position, kind, 1)
+		await _wait(15)
+		_check(report.confirmed and report.accidental and not report.fall and not report.friendly, "own damage")
+		_check(report.weapon == kind and report.distance == -1 and report.budget(a) == 235, "self cause and budget")
+		_check(actor.kills == before and a.highlights._rows[0].attacker == -1 and b.highlights._rows[0].weapon == kind, "no killer credit")
+		await _capture("self%d" % kind)
 	a.leave_match()
 	b.leave_match()
 	c.leave_match()
 	await _wait()
 	_check(not report.confirmed and report.taken == 0 and report.name == "", "leave clears review")
 	if not failed:
-		print("PASS death cause, FF, fall, real shield damage, attribution, respawn budget, touch=", a.mobile)
+		print("PASS death cause, FF, fall, three own blasts, real shield damage, attribution, respawn budget, touch=", a.mobile)
 	quit(int(failed))
