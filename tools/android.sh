@@ -75,6 +75,10 @@ export/android/java_sdk_path = "$JAVA_HOME"
 export/android/debug_keystore = "$key"
 export/android/shutdown_adb_on_exit = false
 END
+if [ "${1:-}" = --avd-probe ]; then
+    shift
+    exec "$root/tools/avd_probe/build.sh" "$work/godot" "$bt" "$@"
+fi
 dest=${1:-"$root/build/DuskRelay-android-arm64.apk"}
 mkdir -p "$(dirname "$dest")"
 stage=$(mktemp -d "$root/build/apk.XXXXXXXX")
