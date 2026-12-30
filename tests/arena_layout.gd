@@ -91,8 +91,8 @@ func _routes(data: GDScript) -> void:
 				actor.reset(start)
 				_walk(layout.route(i, j), mode, "arena %d spawn %d lane %d move %d" % [layout.arena, i, j, mode])
 
-func _respawns(data: GDScript) -> void:
-	var half: int = data.SPAWNS.size() / 2
+func _respawns() -> void:
+	var half: int = layout.team_spawn_count() / 2
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 246
 	for i in half:
@@ -153,7 +153,7 @@ func _blocked_respawn() -> void:
 	var occupants := {}
 	var rng := RandomNumberGenerator.new()
 	var f := {"team": 0, "body": actor, "last_spawn": 1, "life": 9}
-	var half: int = Layout.DATA[layout.arena].SPAWNS.size() / 2
+	var half: int = layout.team_spawn_count() / 2
 	for i in half:
 		var camper := _runner()
 		camper.reset(layout.feet(i) + Vector3.UP)
@@ -164,6 +164,48 @@ func _blocked_respawn() -> void:
 	_check(layout.pick(space, f, occupants, rng, 42002) == 0, "retry after freed spawn")
 	for other in occupants.values():
 		other.body.queue_free()
+
+func _asymmetric() -> void:
+	var fighters := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1321
+	for i in 10:
+		fighters[i] = {"team": int(i > 0), "body": _runner(), "last_spawn": -1, "life": 0}
+	for i in 19:
+		# Start one versus nine, then move one person at a time to the other side.
+		var f: Dictionary = fighters[i - 9 if i >= 10 else i]
+		if i >= 10:
+			f.team = 0
+		var point := layout.pick(space, f, fighters, rng, 180000 + 350 * i, true)
+		_check(point >= 0 and layout.last_fallback.is_empty(), "unsafe spawn after a side switch")
+		if point < 0:
+			break
+		f.body.reset(layout.feet(point))
+		f.life += 1
+		f.last_spawn = point
+	for f in fighters.values():
+		f.body.queue_free()
+
+func _site(data: GDScript) -> void:
+	var shape := PhysicsShapeQueryParameters3D.new()
+	shape.collision_mask = actor.collision_mask
+	var area := CylinderShape3D.new()
+	area.height = Runner.STANDING
+	area.radius = data.RADIUS
+	shape.shape = area
+	shape.transform.origin = data.SITE + Vector3.UP * (Runner.STANDING * 0.5 + 0.005)
+	_check(space.intersect_shape(shape, 1).is_empty(), "site overlaps geometry")
+	for offset in 17:
+		var bearing := Vector2.from_angle(PI * (offset / 2) / 4.0)
+		var radius: float = 0 if offset == 16 else data.RADIUS * (1 if offset % 2 else 0.5)
+		var feet: Vector3 = data.SITE + Vector3(bearing.x, 0, bearing.y) * radius
+		var ground := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * 0.2, feet - Vector3.UP * 0.1, 1)
+		_check(not space.intersect_ray(ground).is_empty(), "missing floor at %s" % feet)
+		var seen := [false, false]
+		for i in layout.team_spawn_count():
+			if layout.exposed(space, feet + Vector3.UP * Runner.EYE, layout.feet(i)):
+				seen[i / (layout.team_spawn_count() / 2)] = true
+		_check(not (seen[0] and seen[1]), "site can cover both bases from %s" % feet)
 
 func _isolation(start: Vector3, direction: Vector3) -> void:
 	for id in [layout.arena, Layout.FULL, Layout.MID if layout.arena == Layout.LONG else Layout.LONG]:
@@ -191,7 +233,7 @@ func _physics_process(_dt: float) -> bool:
 		_set_mask(Layout.LONG)
 		var data: GDScript = Layout.DATA[Layout.LONG]
 		_routes(data)
-		_respawns(data)
+		_respawns()
 		for line: Array in data.LANES:
 			var ray := PhysicsRayQueryParameters3D.create(_at(line[0], Runner.EYE), _at(line[1], Runner.EYE), actor.collision_mask)
 			_check(space.intersect_ray(ray).is_empty(), "blocked firing lane %s" % [line])
@@ -205,7 +247,7 @@ func _physics_process(_dt: float) -> bool:
 		_set_mask(Layout.MID)
 		var data: GDScript = Layout.DATA[Layout.MID]
 		_routes(data)
-		_respawns(data)
+		_respawns()
 		_ffa(6)
 		_blocked_respawn()
 		_isolation(_at(Vector2(-792, 1420), -2.795), Vector3.LEFT)
@@ -219,7 +261,7 @@ func _physics_process(_dt: float) -> bool:
 		_set_mask(Layout.TUNNELS)
 		var data: GDScript = Layout.DATA[Layout.TUNNELS]
 		_routes(data)
-		_respawns(data)
+		_respawns()
 		_ffa(4)
 		var shooter := _at(Vector2(-1860, 1236), 0.805 + Runner.EYE)
 		_check(layout.exposed(space, shooter, _at(Vector2(-1550, 1236), 0.805)), "main corridor obscured")
@@ -228,6 +270,21 @@ func _physics_process(_dt: float) -> bool:
 		_isolation(_at(Vector2(-1980, 1624), 0.805), Vector3.FORWARD)
 		_isolation(_at(Vector2(-1304, 1100), 0.805), Vector3.RIGHT)
 		_isolation(_at(Vector2(-2084, 1216), 0.805), Vector3.LEFT)
+		layout.configure(Layout.SITE_B, true)
+		return false
+	if layout.arena == Layout.SITE_B:
+		_set_mask(Layout.SITE_B)
+		var data: GDScript = Layout.DATA[Layout.SITE_B]
+		_routes(data)
+		_respawns()
+		_ffa(6)
+		_ffa(10)
+		_asymmetric()
+		_site(data)
+		_isolation(_at(Vector2(-1640, 1872)), Vector3.BACK)
+		_isolation(_at(Vector2(-2060, 3008), 0.805), Vector3.FORWARD)
+		_isolation(_at(Vector2(-1418, 2144)), Vector3.RIGHT)
+		_isolation(_at(Vector2(-2036, 2228)), Vector3.LEFT)
 		layout.configure(Layout.FULL, false)
 		return false
 	_check(layout.get_child_count() == 0, "barriers still present")

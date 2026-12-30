@@ -12,6 +12,7 @@ const DATA := {
 	LONG: preload("res://logic/arena_long.gd"),
 	MID: preload("res://logic/arena_mid.gd"),
 	TUNNELS: preload("res://logic/arena_tunnels.gd"),
+	SITE_B: preload("res://logic/arena_site_b.gd"),
 }
 const UNITS := 40.0
 const RECENT := 12 * 70
@@ -122,12 +123,17 @@ func feet(index: int) -> Vector3:
 func yaw(index: int) -> float:
 	return DATA[arena].SPAWNS[index].w
 
+func team_spawn_count() -> int:
+	return DATA[arena].TEAM_SPAWNS if arena == SITE_B else _used.size()
+
 # East/north waypoints follow walkable ground, with the original slope and
 # staircase heights supplied by movement. A bot can follow either lane.
 func route(index: int, lane: int) -> Array:
 	var data: GDScript = DATA[arena]
 	var path: Array = data.LANES[lane].duplicate()
-	if index >= data.SPAWNS.size() / 2:
+	if index >= team_spawn_count():
+		return data.rear_route(index, lane)
+	if index >= team_spawn_count() / 2:
 		path.reverse()
 	if arena == MID:
 		path = data.crossing(index, lane) + path
@@ -144,11 +150,13 @@ func exposed(space: PhysicsDirectSpaceState3D, eye: Vector3, pos: Vector3) -> bo
 	return false
 
 func pick(space: PhysicsDirectSpaceState3D, fighter, fighters: Dictionary,
-		rng: RandomNumberGenerator, tick: int) -> int:
-	# Two equal lists for a team match. Free-for-all can use either side.
-	var half := _used.size() >> 1
-	var start := half if fighter.team == 1 else 0
-	var end := half if fighter.team == 0 else _used.size()
+		rng: RandomNumberGenerator, tick: int, roaming := false) -> int:
+	# Teams use opposite bases. Free-for-all and asymmetric modes can use
+	# either side and extra alcoves without mistaking allies for enemies.
+	var half := team_spawn_count() >> 1
+	var any_base: bool = roaming or fighter.team < 0
+	var start := half if not any_base and fighter.team == 1 else 0
+	var end := _used.size() if any_base else start + half
 	# Blocked spawns retry. Count the death only once per life.
 	var key: int = fighter.body.get_instance_id()
 	if fighter.last_spawn >= 0 and _last_death.get(key, -1) != fighter.life:
