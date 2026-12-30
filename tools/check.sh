@@ -111,7 +111,7 @@ run_check --headless --fixed-fps 70 --script res://tests/party_resume.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd
 run_check --headless --script res://tests/room_directory.gd
-for test in range_game arena_detail party_name room_access party_lobby party_options party_move party_catalog party_board tournament_ui tournament_client party_series party_client long_duel race_client infection_client jugger_client survival_client signal_picker mini_map objective_targets mission_targets escape_targets royale_targets royale_watch royale_lobby point_client flag_targets flag_client payload_targets payload_client charge_targets charge_client charge_network ping_client device_client barrier_client mine_client flash_client auto_return original_client slots_client blade_client peek_client arsenal_client hammer_client trade_client series_client spectator highlights evening personal_ui personal_patches personal_finishes skirmish_client last_duel round_replay mode_handoff death_review; do
+for test in range_game arena_detail party_name room_access party_lobby party_options party_move party_catalog party_board tournament_ui tournament_client party_series party_client long_duel race_client infection_client jugger_client survival_client signal_picker mini_map objective_targets mission_targets escape_targets royale_targets royale_watch royale_lobby point_client flag_targets flag_client payload_targets payload_client charge_targets charge_client charge_network ping_client device_client barrier_client mine_client flash_client fire_client auto_return original_client slots_client blade_client peek_client arsenal_client hammer_client trade_client series_client spectator highlights evening personal_ui personal_patches personal_finishes skirmish_client last_duel round_replay mode_handoff death_review; do
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --mute
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --touch --mute
 done
@@ -133,6 +133,7 @@ run_check --headless --fixed-fps 70 --script res://tests/hammer_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/room_barrier.gd
 run_check --headless --fixed-fps 70 --script res://tests/room_mine.gd
 run_check --headless --fixed-fps 70 --script res://tests/room_flash.gd
+run_check --headless --fixed-fps 70 --script res://tests/room_fire.gd
 run_check --headless --fixed-fps 70 --script res://tests/mine_blast.gd
 run_check --headless --fixed-fps 70 --script res://tests/field_mine.gd
 run_check --headless --fixed-fps 70 --script res://tests/field_barrier.gd

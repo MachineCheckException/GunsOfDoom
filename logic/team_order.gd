@@ -49,6 +49,9 @@ func clear() -> void:
 
 func reset() -> void:
 	clear()
+	stop_avoidance()
+
+func stop_avoidance() -> void:
 	remaining = 0.0
 	alert = Vector3.INF
 	escape = Vector2.ZERO
@@ -63,9 +66,7 @@ func advance(delta: float) -> void:
 		remaining -= delta
 		retry -= delta
 		if remaining <= 0.0:
-			alert = Vector3.INF
-			escape = Vector2.ZERO
-			retry = 0.0
+			stop_avoidance()
 
 func avoid(feet: Vector3, at: Vector3, radius_m: float, ttl: float) -> bool:
 	if not at.is_finite() or not is_finite(radius_m) or not is_finite(ttl) or radius_m <= 0.0 or ttl <= 0.0:

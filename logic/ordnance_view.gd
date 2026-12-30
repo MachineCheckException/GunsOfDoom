@@ -260,7 +260,8 @@ func _warn(danger: Prop, eye: Vector3) -> void:
 	if direction.is_zero_approx():
 		direction = Vector2.UP
 	var offset := direction.normalized() * 62.0
-	overlay.warn(danger.kind,offset,danger.remaining)
+	var time := 0.0 if danger.kind == Gear.FIRE and danger.op != Gear.FIELD else danger.remaining
+	overlay.warn(danger.kind,offset,time)
 
 func tick(delta: float) -> void:
 	if not active() or not camera or not trails:

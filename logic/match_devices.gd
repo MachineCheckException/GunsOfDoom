@@ -75,6 +75,16 @@ func _event(record: Dictionary) -> void:
 		room.bot_avoid(-1, record.pos, Gear.FRAG_RADIUS, float(record.ticks) / Gear.HZ)
 	if record.op == Gear.FIELD and record.kind == Gear.FIRE:
 		room.bot_avoid(-1, record.pos, Gear.FIRE_RADIUS, float(record.ticks) / Gear.HZ)
+	elif record.op == Gear.CLEAR and record.kind == Gear.FIRE:
+		# A smoke can free this lane early. Preserve unrelated movement
+		# orders and another active hazard at the same position.
+		for row: Dictionary in flight.snapshot():
+			if row.kind == Gear.FIRE and row.op == Gear.FIELD and row.pos.is_equal_approx(record.pos):
+				return
+		for brain in room._brains:
+			var task = brain.task
+			if task.remaining > 0 and task.reach == Gear.FIRE_RADIUS and task.alert.is_equal_approx(record.pos):
+				task.stop_avoidance()
 
 func _flash_view(slot: int) -> Transform3D:
 	var body: Runner = actors[slot].body

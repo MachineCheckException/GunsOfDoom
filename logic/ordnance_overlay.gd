@@ -40,7 +40,7 @@ func exposure(inside: bool, veil: float, dark := false) -> void:
 	queue_redraw()
 
 func warn(kind: int, relative := Vector2.ZERO, time := 0.0) -> void:
-	var tenth := maxi(0, ceili(time * 10)) if kind in [Gear.FRAG, Gear.FLASH] else 0
+	var tenth := maxi(0, ceili(time * 10)) if kind in [Gear.FRAG, Gear.FLASH, Gear.FIRE] else 0
 	var center := size * .5
 	var at := (center + relative.limit_length(75)).round() if kind else Vector2.ZERO
 	if at == point and kind == warning and tenth == tenths:

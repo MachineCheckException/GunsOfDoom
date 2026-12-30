@@ -35,9 +35,10 @@ void fragment() {
 		float u = UV.x - .5 + sin(t + UV.y * 5.0) * .13 * UV.y;
 		float d = abs(u) * 2.0 + UV.y*(.87+.28*sin(t*.72)) + (.6-f)*.70;
 		float base = 1.0 - smoothstep(.27, 1.0, d);
+		float root = smoothstep(.01, .18, UV.y + (f-.5)*.10);
 		float tip = 1.0 - smoothstep(.63,1.0,UV.y);
 		float soft = min(1.0, 10.0 * min(UV.x,1.0-UV.x));
 		ALBEDO = mix(vec3(1.,.22,.02),vec3(1.,.93,.36),base*base);
-		ALPHA = clamp((base+0.18)*1.3,0.,1.) * (1.0-smoothstep(.72,1.1,d)) * tip * soft;
+		ALPHA = clamp((base+0.18)*1.3,0.,1.) * (1.0-smoothstep(.72,1.1,d)) * tip * soft * root * .84;
 	}
 }

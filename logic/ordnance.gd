@@ -40,6 +40,7 @@ const FLASH_RADIUS := 13.0
 const FLASH_TICKS := 147
 const FLASH_LIMIT := 182
 const FLASH_GRACE := 70
+const Surface = preload("res://logic/fire_surface.gd")
 const FIRE_FUSE := 175
 const FIRE_RADIUS := 2.7
 const FIRE_TICKS := HZ * 5
@@ -73,6 +74,7 @@ var _live: Dictionary[int, Round] = {}
 var _smoke: Dictionary[int, Vector3] = {}
 var _flashes: Dictionary[int, Vector2i] = {}
 var _burned: Dictionary[int, int] = {}
+var _pending_burn: Array[Round] = []
 var shifts := {}
 # A headless server does not redraw cameras on every movement packet.
 # Sample the current eye and aim only when a flash actually detonates.
@@ -179,6 +181,7 @@ func reset() -> void:
 	_smoke.clear()
 	_flashes.clear()
 	_burned.clear()
+	_pending_burn.clear()
 	_clock = 0
 	friendly_fire = false
 
@@ -396,16 +399,13 @@ func _burn(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams:
 			continue
 		var b: Vector4 = boxes[slot]
 		var feet := Vector3(b.x, b.y, b.z)
-		var dist2 := Vector2(feet.x - r.pos.x, feet.z - r.pos.z).length_squared()
-		if absf(feet.y - r.pos.y) > 1.05 or dist2 > FIRE_RADIUS * FIRE_RADIUS:
-			continue
-		if not _clear_line(space, r.pos + Vector3.UP * .12, feet + Vector3.UP * .27):
+		if not Surface.contains(space,_ray,r.pos,feet,FIRE_RADIUS):
 			continue
 		# Overlapping pools do not multiply damage per tick.
 		_burned[slot] = _clock + FIRE_STEP
 		damage.emit(r.owner, slot, FIRE_DAMAGE, Zones.BODY, r.pos, r.kind, r.id)
 
-func _ignite(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, teams: Dictionary) -> void:
+func _ignite(space: PhysicsDirectSpaceState3D, r: Round) -> void:
 	var floor_hit := _wall(space, r.pos, r.pos + Vector3.DOWN * 1.8)
 	if floor_hit.is_empty() or floor_hit.normal.y < .56:
 		_clear(r)
@@ -419,7 +419,7 @@ func _ignite(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary, team
 	r.vel = Vector3.ZERO
 	event.emit(r.record(FIELD))
 	if _live.has(r.id):
-		_burn(space, r, boxes, teams)
+		_pending_burn.append(r)
 
 func _detonate(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary,
 		teams: Dictionary, looks: Dictionary) -> void:
@@ -430,14 +430,18 @@ func _detonate(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary,
 		# Lift floor releases to cover a standing operator. Leave an air
 		# release at its actual height, e.g. on a high lob over a parcel.
 		if r.resting:
-			r.pos += Vector3.UP
+			var ceiling := _wall(space,r.pos,r.pos+Vector3.UP)
+			if ceiling.is_empty():
+				r.pos += Vector3.UP
+			else:
+				r.pos.y = maxf(r.pos.y,ceiling.position.y - NUDGE)
 		_smoke[r.id] = r.pos
 		event.emit(r.record(FIELD))
 		for other: Round in _live.values():
 			if other.kind == FIRE and other.field and _smothered(space, other.pos):
 				_clear(other)
 	elif r.kind == FIRE:
-		_ignite(space, r, boxes, teams)
+		_ignite(space, r)
 	elif _live.erase(r.id):
 		if r.kind == FLASH:
 			_flash(space, r, boxes, teams, looks)
@@ -463,7 +467,7 @@ func _thrown(space: PhysicsDirectSpaceState3D, r: Round, boxes: Dictionary,
 				n = -n
 			r.pos = hit.position + n * CASE_RADIUS
 			if r.kind == FIRE and n.y > .56:
-				_ignite(space, r, boxes, teams)
+				_ignite(space, r)
 				return
 			var normal := n * r.vel.dot(n)
 			r.vel = (r.vel - normal) * .68 - normal * .42
@@ -499,8 +503,14 @@ func step(space: PhysicsDirectSpaceState3D, mask: int, boxes: Dictionary,
 			if r.ticks <= 0:
 				_clear(r)
 			elif r.kind == FIRE and r.ticks % FIRE_STEP == 0:
-				_burn(space, r, boxes, teams)
+				_pending_burn.append(r)
 		elif r.kind in [FRAG, SMOKE, FLASH, FIRE]:
 			_thrown(space, r, boxes, teams, looks)
 		else:
 			_flight(space, r, boxes, teams)
+	# A smoke can land on exactly the same tick as a burn. Resolve it
+	# before damage regardless of which grenade was launched first.
+	for r: Round in _pending_burn:
+		if _live.get(r.id) == r:
+			_burn(space, r, boxes, teams)
+	_pending_burn.clear()

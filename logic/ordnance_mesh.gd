@@ -146,13 +146,10 @@ static func fire(origin: Vector3, space: PhysicsDirectSpaceState3D, mask: int) -
 	var ray := PhysicsRayQueryParameters3D.new()
 	ray.collision_mask = mask
 	var rim := PackedVector3Array()
-	ray.from = origin + Vector3.UP * .12
+	var supported := Gear.Surface.ground(space,ray,origin).is_finite()
 	for i in SECTORS:
 		var d := Vector3.RIGHT.rotated(Vector3.UP, TAU * i / SECTORS)
-		ray.to = ray.from + d * Gear.FIRE_RADIUS
-		var hit := space.intersect_ray(ray)
-		var reach := Gear.FIRE_RADIUS if hit.is_empty() else maxf(0, ray.from.distance_to(hit.position)-.02)
-		rim.append(d*reach)
+		rim.append(Gear.Surface.edge(space,ray,origin,d,Gear.FIRE_RADIUS,supported))
 	for i in SECTORS:
 		var a := rim[i]
 		var b := rim[(i+1)%SECTORS]

@@ -25,4 +25,5 @@ static func available(rules: Dictionary, practice := false) -> Array[int]:
 			list.append(Gear.BARRIER)
 			if scenario == Rules.SURVIVAL:
 				list.append(Gear.MINE)
+		list.append(Gear.FIRE)
 	return list
