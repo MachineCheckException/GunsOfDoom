@@ -61,7 +61,7 @@ func admit(peer: int, nickname: String) -> int:
 		number += 1
 		var ending := "-%d" % number
 		nick = base.left(Rules.MAX_NAME - ending.length()).strip_edges() + ending
-	if members.is_empty() or members.size() == reservations.size():
+	if members.is_empty():
 		host = id
 	members[peer] = {"id": id, "name": nick, "slot": _free_slot(), "ready": id == host, "away": false}
 	series.roster_changed()
@@ -255,7 +255,7 @@ func _elect_host() -> void:
 			host = members[peer].id
 			members[peer].ready = true
 			return
-	# All seats may be reserved. Give the first returning player control.
+	# Nobody is online. Hold the oldest remaining seat until its own expiry.
 	host = members.values()[0].id if not members.is_empty() else 0
 
 func _move_connection(old_peer: int, new_peer: int) -> void:
@@ -299,8 +299,8 @@ func suspend(peer: int, now: int) -> int:
 	var reserved := RESERVED_BASE - number
 	reservations[reserved] = now + RETURN_MS
 	_move_connection(peer, reserved)
-	if number == host:
-		_elect_host()
+	# Authority belongs to the seat, not the transient socket. An explicit
+	# leave or an expired reservation goes through depart() and elects once.
 	disconnected_member.emit("lost")
 	changed.emit()
 	return reserved
@@ -310,8 +310,7 @@ func reclaim(reserved: int, peer: int, now: int) -> bool:
 		return false
 	reservations.erase(reserved)
 	_move_connection(reserved, peer)
-	if members.size() == reservations.size() + 1:
-		_elect_host()
+	members[peer].ready = members[peer].id == host
 	disconnected_member.emit("rejoin")
 	changed.emit()
 	return true

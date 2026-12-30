@@ -126,7 +126,7 @@ func _disconnect(index: int, number: int) -> void:
 	await _until(func(): return Rules.player(other.room_state, member).get("away", false), "server reserved seat")
 	if net_loss:
 		_check(DirAccess.remove_absolute(flag) == OK, "restore virtual link")
-	_check(not owner or other.room_state.host != member, "new host after loss")
+	_check(not owner or other.room_state.host == member, "host retained until reservation expires")
 	var host: int = other.room_state.host
 	for i in 28:
 		await physics_frame
@@ -141,7 +141,7 @@ func _disconnect(index: int, number: int) -> void:
 	for key in ["life", "hp", "ammo", "kills", "deaths", "weapon", "credits"]:
 		_check(seat.last[key] == before[key], "changed on return " + key)
 	_check(seat.last.position.distance_to(before.position) < 0.1, "moved on return")
-	print("RESUME ", scenario, " match=", number, " seat=", member, " host_changed=", owner,
+	print("RESUME ", scenario, " match=", number, " seat=", member, " host_returned=", owner,
 			" udp_outage=", net_loss, " kills=", seat.last.kills, " deaths=", seat.last.deaths)
 
 func _scored() -> bool:

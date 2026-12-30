@@ -8,7 +8,7 @@ enum Kind { JOIN = 32, ADMIT, ACTION, ROOM, PIECE, NOTICE, PING, RESUME, WAIT, R
 enum ErrorCode { BUSY = 61, FULL, VERSION, BAD_NAME, TICKET, EXPIRED, DENIED }
 const MAP_CARD := 253
 const PROOF_BYTES := 16
-const VERSION := 18
+const VERSION := 19
 const Extras = preload("res://logic/room_extras.gd")
 const EXTENSIONS := 128
 const MAX_REQUESTS := 12
@@ -291,6 +291,7 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 	var slots := 0
 	var ids := 0
 	var connected := 0
+	var present := 0
 	for i in count:
 		if at + width >= data.size():
 			return {}
@@ -309,6 +310,8 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 			return {}
 		slots |= 1 << slot
 		ids |= 1 << id
+		if not left and id:
+			present |= 1 << id
 		if not left and not away:
 			connected |= 1 << id
 		entries.append({"id": id, "slot": slot, "name": nick, "ready": bool(data[at + 2] & READY),
@@ -320,7 +323,7 @@ static func state(data: PackedByteArray, you: int) -> Dictionary:
 				return {}
 			entries[-1].progress = progress
 		at += width + size
-	if not (connected & (1 << you)) or not (connected & (1 << data[14])):
+	if not (connected & (1 << you)) or not (present & (1 << data[14])):
 		return {}
 	var result := {"you": you, "tick": data.decode_u32(1), "round_id": data.decode_u32(5), "start_tick": data.decode_u32(9),
 			"phase": phase, "host": data[14], "seconds": data.decode_u16(15),
