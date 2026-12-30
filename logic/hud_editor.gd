@@ -3,6 +3,8 @@ extends "res://logic/arena_canvas.gd"
 ## gameplay. This overlay only draws guides and owns input until Save/Cancel.
 signal closed
 const TouchLayout = preload("res://logic/touch_layout.gd")
+const GearIcons = preload("res://logic/gear_icons.gd")
+var _rows := (TouchLayout.BUTTONS.size() + 1) / 2
 const NONE := -1
 const MOUSE := -2
 var _pad: Control
@@ -66,10 +68,10 @@ func _forget_press() -> void:
 	queue_redraw()
 
 func _row_step() -> int:
-	return mini(36, floori((_layout.safe.size.y - 56.0) / 5.0))
+	return mini(36, floori((_layout.safe.size.y - 56.0) / _rows))
 
 func _card() -> Rect2:
-	var span := Vector2(334, 56 + _row_step() * 5)
+	var span := Vector2(334, 56 + _row_step() * _rows)
 	return Rect2((_layout.safe.get_center() - span * 0.5).round(), span)
 
 func button(key: String) -> Rect2:
@@ -208,7 +210,7 @@ const LABELS := {
 	"buttons": "Кнопки", "reset": "Сброс", "save": "Сохранить", "cancel": "Отмена",
 	"hide": "Скрыть", "done": "Готово", "fire": "Огонь", "move": "Движение",
 	"jump": "Прыжок", "crouch": "Присесть", "aim": "Прицел", "reload": "Перезарядка",
-	"armory": "Магазин", "map": "Карта", "health": "Здоровье", "weapon": "Оружие"
+	"armory": "Магазин", "map": "Карта", "health": "Здоровье", "weapon": "Оружие", "gear": "Снаряжение"
 }
 
 func _button(key: String) -> void:
@@ -237,6 +239,8 @@ func _draw() -> void:
 	if _list:
 		_draw_list()
 		return
+	if _layout.enabled("gear"):
+		GearIcons.button(self,GearIcons.Gear.FRAG,_layout.points.gear)
 	var selected := not _selected.is_empty()
 	if selected:
 		var point := _layout.points[_selected]

@@ -1,8 +1,10 @@
 extends RefCounted
 ## Geometry shared by gameplay and the HUD editor. Persist only the controls
 ## that moved. All untouched controls keep their normal thumb/edge anchors.
-const BUTTONS := ["move", "fire", "jump", "crouch", "aim", "reload", "weapon", "armory", "map", "health"]
-const RADIUS := {"move": 44, "fire": 32, "jump": 25, "crouch": 25, "aim": 25, "reload": 25, "pause": 23}
+const BUTTONS := ["move", "fire", "jump", "crouch", "aim", "reload", "weapon", "armory", "map", "health", "gear"]
+# Place new defaults after saved controls so upgrades keep existing thumb positions.
+const AUXILIARY := ["gear"]
+const RADIUS := {"move": 44, "fire": 32, "jump": 25, "crouch": 25, "aim": 25, "reload": 25, "pause": 23, "gear": 22}
 const BOXES := {"map": Vector2(133, 31), "health": Vector2(85, 31),
 	"weapon": Vector2(94, 31), "armory": Vector2(88, 31)}
 const PADDING := {"map": 4, "health": 0, "weapon": 5, "armory": 4}
@@ -77,6 +79,7 @@ func resize(viewport: Vector2, usable: Rect2) -> void:
 		"armory": Vector2(right - 245, bottom - 35) + BOXES.armory * 0.5,
 		"reload": Vector2(right - 128, bottom - 77),
 		"aim": Vector2(right - 90, bottom - 133),
+		"gear": Vector2(right - 88, top + 66),
 	}
 	_reflow()
 
@@ -136,9 +139,11 @@ func _nearest_free(key: String, preferred: Vector2) -> Vector2:
 func _reflow(use_changes := true) -> void:
 	points.clear()
 	points["pause"] = clamp_center("pause", _defaults.pause)
-	for changed in [false, true]:
+	for pass_id in 3:
 		for key: String in BUTTONS:
-			if (use_changes and _positions.has(key)) != changed:
+			var changed := use_changes and _positions.has(key)
+			var order := 1 if changed else (2 if key in AUXILIARY else 0)
+			if order != pass_id:
 				continue
 			var desired := safe.position + _positions[key] * safe.size if changed else _defaults[key]
 			var position := clamp_center(key, desired)
