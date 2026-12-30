@@ -14,6 +14,7 @@ const ROW_TICKS := int(Wire.HZ * 4)
 var _run
 var _history := History.new()
 var _evening := preload("res://logic/evening.gd").new()
+var _replay := preload("res://logic/skirmish.gd").new()
 var _rows: Array[Dictionary] = []
 var _awards := PackedStringArray()
 var _until := 0
@@ -32,10 +33,16 @@ func _ready() -> void:
 func bind(run) -> void:
 	_run = run
 	run.party.board.moments.evening = _evening
+	run.party.board.moments.replay = _replay
+	run.arena.room_updated.connect(_replay.update)
+	run.arena.snapshot.connect(_replay.sample)
+	run.arena.volley.connect(_shot)
 	run.arena.room_updated.connect(_evening.update)
 	run.arena.elimination.connect(_frag)
 
 func reset() -> void:
+	if not _run.friends or _run.arena.room_state.get("phase") != Rules.RESULTS:
+		_replay.reset()
 	if not _run.friends:
 		_evening.clear()
 	_history.reset()
@@ -71,6 +78,10 @@ func _player(slot: int) -> Dictionary:
 		nick = "Бот" if bot else _run.CALLSIGNS[slot]
 	return {"id": 0 if bot else slot + 1, "name": nick, "team": team}
 
+func _shot(slot: int, origin: Vector3, ends: PackedVector3Array, weapon: int) -> void:
+	if _run.friends:
+		_replay.shot(_run.arena._server_tick, slot, origin, ends, weapon)
+
 func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> void:
 	if not _run.online or _run.local_slot < 0:
 		return
@@ -84,6 +95,7 @@ func _frag(tick: int, victim: int, attacker: int, weapon: int, zone: int) -> voi
 	event.mine = _run.local_slot in [attacker, victim]
 	if _run.friends:
 		_evening.record(event)
+		_replay.record(event, _run.layout, _run.local_slot)
 	event.expires = _run.ticks + ROW_TICKS
 	if attacker == _run.local_slot:
 		var awards := History.awards(event)

@@ -5,6 +5,10 @@ const Front = preload("res://logic/front_menu.gd")
 const Evening = preload("res://logic/evening.gd")
 const PANEL := Vector2(464, 252)
 var evening: Evening
+const Skirmish = preload("res://logic/skirmish.gd")
+var replay: Skirmish
+var viewer := preload("res://logic/skirmish_view.gd").new()
+var _clip := {}
 var _records := false
 var _buttons := Front.Buttons.new()
 var _boxes: Dictionary[String, Rect2] = {"back": Rect2(12, 208, 104, 35)}
@@ -16,6 +20,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	size = PANEL
+	add_child(viewer)
+	viewer.visibility_changed.connect(queue_redraw)
 	hide()
 
 func place(center: Vector2, factor: float) -> void:
@@ -26,9 +32,14 @@ func place(center: Vector2, factor: float) -> void:
 		_buttons.reset()
 		queue_redraw()
 
+func back() -> bool:
+	return viewer.close() or close()
+
 func close() -> bool:
 	if not visible:
 		return false
+	viewer.close()
+	_clip = {}
 	hide()
 	_buttons.reset()
 	_result = {}
@@ -41,8 +52,12 @@ func open(state: Dictionary, arena: String) -> void:
 	_title = arena
 	_records = false
 	_boxes.erase("records")
+	_boxes.erase("replay")
 	if evening and not evening.best.is_empty():
 		_boxes.records = Rect2(122, 208, 144, 35)
+	_clip = replay.available(state) if replay else {}
+	if not _clip.is_empty():
+		_boxes.replay = Rect2(272, 208, 180, 35)
 	_keys.assign(_boxes.keys())
 	_buttons.reset()
 	show()
@@ -63,10 +78,16 @@ func _target(pos: Vector2) -> int:
 func handle(event: InputEvent) -> void:
 	if not visible:
 		return
+	if viewer.visible:
+		viewer.handle(event)
+		return
 	if event is InputEventKey:
 		if not event.pressed or event.echo:
 			return
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		if code == KEY_P and not _clip.is_empty() and _buttons._pointer == Front.Buttons.NONE:
+			viewer.open(_clip, _title)
+			return
 		if code == KEY_R and _boxes.has("records") and _buttons._pointer == Front.Buttons.NONE:
 			_toggle()
 			return
@@ -79,6 +100,8 @@ func handle(event: InputEvent) -> void:
 		close()
 	elif choice >= 0 and _keys[choice] == "records":
 		_toggle()
+	elif choice >= 0 and _keys[choice] == "replay":
+		viewer.open(_clip, _title)
 
 func _toggle() -> void:
 	_records = not _records
@@ -107,7 +130,7 @@ func _leader(y: int, label: String, winners: Array, ink: Color) -> void:
 	_line(124, y + 20, Honors.detail(winners[0], _result.keys), 12, 322, LIGHT)
 
 func _draw() -> void:
-	if _result.is_empty():
+	if _result.is_empty() or viewer.visible:
 		return
 	draw_rect(Rect2(Vector2.ZERO, PANEL), Color("15191cfc"))
 	draw_line(Vector2(12, 37), Vector2(452, 37), DIVIDER)
@@ -118,6 +141,8 @@ func _draw() -> void:
 	panel_button(_boxes.back, "К таблице", false, _buttons.held == 0, 13)
 	if _boxes.has("records"):
 		panel_button(_boxes.records, "Итоги матча" if _records else "Рекорды вечера", false, _buttons.held == 1, 13)
+	if _boxes.has("replay"):
+		panel_button(_boxes.replay, "Повтор на карте", true, _buttons.held == _keys.find("replay"), 13)
 	if _buttons.focus >= 0:
 		draw_rect(_boxes[_keys[_buttons.focus]].grow(-1), ORANGE, false, 1)
 
