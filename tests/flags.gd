@@ -46,15 +46,19 @@ func _visibility() -> void:
 	check(their.carrier == -1 and their.marks[1].is_equal_approx(mode.home[1]) and their.stage == 2, "enemy last known")
 	check(_packet(-1).carrier == -1, "neutral")
 	yellow.body.position = center + Vector3.BACK * 1.8
-	yellow.body.yaw = 0
+	yellow.body.yaw = -PI * 0.5
 	room.pings.smoke = func(_from, _to): return true
 	_step(15)
 	check(_packet(1).marks[1].is_equal_approx(mode.home[1]), "opaque smoke")
 	room.pings.smoke = Callable()
-	yellow.body.yaw = PI
+	yellow.body.pitch = 1.36
+	_step(15)
+	check(_packet(1).marks[1].is_equal_approx(mode.home[1]), "looking upward")
+	yellow.body.pitch = 0
+	yellow.body.yaw = PI * 0.5
 	_step(15)
 	check(_packet(1).marks[1].is_equal_approx(mode.home[1]), "no rear spot")
-	yellow.body.yaw = 0
+	yellow.body.yaw = -PI * 0.5
 	_step(15)
 	check(_packet(1).marks[1].is_equal_approx(center) and _packet(1).carrier == -1, "new confirmed spot, no enemy slot")
 	var plan := Flags.Layout.objectives(room.layout.arena)
@@ -66,7 +70,7 @@ func _visibility() -> void:
 		if room._space.intersect_ray(ray).is_empty():
 			continue
 		red.body.position = p
-		yellow.body.yaw = Vector3.FORWARD.signed_angle_to(Vector3(p.x, 0, p.z) - Vector3(center.x, 0, center.z + 1.8), Vector3.UP)
+		yellow.body.yaw = atan2(p.z - yellow.body.position.z, p.x - yellow.body.position.x)
 		_step(15)
 		check(_packet(1).marks[1].is_equal_approx(center), "solid cover")
 		blocked = true

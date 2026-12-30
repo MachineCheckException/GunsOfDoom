@@ -118,7 +118,9 @@ func _seen(side: int, point: Vector3) -> bool:
 		if f.team != side or (not f.bot and f.id < 0) or f.body.hp <= 0 or f.eliminated:
 			continue
 		var eye: Vector3 = f.body.eye()
-		var look := Vector3.FORWARD.rotated(Vector3.UP, f.body.yaw)
+		var yaw: float = f.body.yaw
+		var pitch: float = f.body.pitch
+		var look := Vector3(cos(yaw) * cos(pitch), sin(pitch), sin(yaw) * cos(pitch))
 		if look.dot(eye.direction_to(target)) < 0.62:
 			continue
 		if room.pings.smoke.is_valid() and room.pings.smoke.call(eye, target):
