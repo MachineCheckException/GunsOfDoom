@@ -102,6 +102,7 @@ done
 run_check --headless --fixed-fps 70 --script res://tests/dust.gd
 run_check --headless --fixed-fps 70 --script res://tests/flight.gd
 run_check --headless --fixed-fps 70 --script res://tests/steps.gd
+run_check --headless --fixed-fps 70 --script res://tests/runner_seams.gd
 run_check --headless --fixed-fps 70 --script res://tests/slide.gd
 run_check --headless --fixed-fps 70 --script res://tests/mantle.gd
 run_check --headless --fixed-fps 70 --script res://tests/ballistics.gd

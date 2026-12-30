@@ -443,14 +443,29 @@ func _step_rise(start: Transform3D, motion: Vector3) -> float:
 	if test_move(raised, motion, null, safe_margin):
 		return 0.0
 	var hit := _step_hit
-	if not test_move(start, motion, hit, safe_margin) or hit.get_normal().y > 0.66:
+	if not test_move(start, motion, hit, safe_margin):
 		return 0.0
+	var first := hit.get_normal()
+	var slope_rise := 0.0
+	if first.y > 0.66:
+		slope_rise = -first.dot(motion) / first.y
+		if first.y < cos(floor_max_angle) or slope_rise <= 0.0:
+			return 0.0
 	if test_move(start, up, null, safe_margin):
 		return 0.0
 	if not test_move(raised.translated(motion), -up, hit, safe_margin):
 		return 0.0
 	var rise := STEP_HEIGHT + hit.get_travel().y
-	if rise < 0.012 or rise > STEP_HEIGHT or hit.get_normal().y < 0.66:
+	if rise <= 0.0 or rise > STEP_HEIGHT or hit.get_normal().y < 0.66:
+		return 0.0
+	# Coplanar triangles can report a vertical seam after the first
+	# walkable contact. Retry only on the same plane, at its expected
+	# height. A ledge or a wall must still pass the normal stair checks.
+	if slope_rise > 0.0:
+		if hit.get_normal().y < cos(floor_max_angle) or first.dot(hit.get_normal()) < 0.9999 \
+				or absf(rise - slope_rise) > 0.003:
+			return 0.0
+	elif rise < 0.012:
 		return 0.0
 	return rise
 
