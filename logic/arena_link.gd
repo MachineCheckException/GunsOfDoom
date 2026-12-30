@@ -14,6 +14,8 @@ const JOIN_TIMEOUT := 4000
 const IDLE_TIMEOUT := 6000
 const PREDICTIONS := 160
 
+const Ping = preload("res://logic/team_ping.gd")
+signal mark_received(slot: int, team: int, kind: int, at: Vector3)
 signal room_updated(state: Dictionary)
 signal room_notice(message: String)
 signal awaiting_host
@@ -333,9 +335,15 @@ func _receive(data: PackedByteArray) -> void:
 		if data[0] >= RoomWire.Kind.JOIN:
 			_room_packet(data)
 			return
-		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.SHOT,
+		if _slot < 0 or data[0] not in [Wire.Kind.FRAME, Wire.Kind.STATE, Wire.Kind.PART, Wire.Kind.REPAIR, Wire.Kind.GROUND, Wire.Kind.EQUIPPED, Wire.Kind.TRADE, Wire.Kind.MARK, Wire.Kind.SHOT,
 				Wire.Kind.HURT, Wire.Kind.FRAG, Wire.Kind.EVENTS, Wire.Kind.RECEIPT, Wire.Kind.INCOME]:
 			return
+	if data[0] == Wire.Kind.MARK:
+		if _slot >= 0 and _team >= 0:
+			var ping := Ping.unpack(data, _server_tick)
+			if not ping.is_empty() and ping.team == _team:
+				mark_received.emit(ping.slot, ping.team, ping.kind, ping.at)
+		return
 	if data[0] == Wire.Kind.GROUND:
 		if _slot >= 0 and (_team >= 0 or _member):
 			var floor_state := FloorGear.unpack(data)
@@ -452,11 +460,18 @@ func hold(pressed: bool) -> void:
 		_hold_tick = _server_tick + 14
 		_holding = pressed
 
+func mark(kind: int) -> void:
+	if _team >= 0:
+		send_match_packet(Ping.request(_life, kind))
+
 func send_trade(data: PackedByteArray) -> bool:
 	return send_room_packet(data)
 
 func send_room_packet(data: PackedByteArray) -> bool:
-	if not _peer or not _member or _slot < 0 or not _life or data.is_empty() \
+	return _member > 0 and send_match_packet(data)
+
+func send_match_packet(data: PackedByteArray) -> bool:
+	if not _peer or _slot < 0 or not _life or data.is_empty() \
 			or _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		return false
 	Wire.send(_peer, 1, data)

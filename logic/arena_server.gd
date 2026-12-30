@@ -123,6 +123,13 @@ func _poll() -> void:
 		var data := _peer.get_packet()
 		if data.is_empty():
 			continue
+		if data[0] == Wire.Kind.MARK:
+			if party.members.has(id):
+				if party.phase == party.Rules.LIVE:
+					party.pings.deliver(party, _peer, id, data)
+			elif teams.fighters.has(id):
+				teams.pings.deliver(teams, _peer, id, data)
+			continue
 		if data[0] == Wire.Kind.TAKE:
 			var match_room: Node = party if party.members.has(id) else teams
 			var player: Fighter = match_room.fighters.get(id)

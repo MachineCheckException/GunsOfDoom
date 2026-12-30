@@ -150,6 +150,8 @@ func _ready() -> void:
 	highlights.bind(self)
 	$Interface.add_child(callouts)
 	callouts.bind(self)
+	callouts.requested.connect(arena.mark)
+	arena.mark_received.connect(callouts.receive)
 	action.use.connect(_use_context)
 	arena.trade_received.connect(trade_hint.receive)
 	arena.name = "Arena"

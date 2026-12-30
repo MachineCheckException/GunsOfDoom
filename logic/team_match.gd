@@ -16,6 +16,7 @@ class Roster:
 var _sides: Array[Roster] = [Roster.new(), Roster.new()]
 var _commands: Array[Command] = []
 var _contacts_dirty := true
+var pings := preload("res://logic/team_ping.gd").new()
 var humans := 0
 var _brains: Array[Brain] = []
 var _bot_skill := 1
@@ -54,6 +55,7 @@ func configure_bots(skill := 1, arena_id := 0, board: Board = null) -> bool:
 	return true
 
 func set_smoke_test(test: Callable) -> void:
+	pings.smoke = test
 	# A true result blocks perception and fire, never movement or sound.
 	for brain in _brains:
 		brain._pilot.smoke_test = test

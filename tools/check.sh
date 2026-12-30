@@ -82,7 +82,7 @@ run_check --headless --fixed-fps 70 --script res://tests/party_resume.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_net.gd
 run_check --headless --fixed-fps 70 --script res://tests/party_capacity.gd
 run_check --headless --script res://tests/room_directory.gd
-for test in range_game party_name room_access party_lobby party_options party_move party_catalog party_board party_series party_client long_duel race_client infection_client jugger_client survival_client signal_picker mini_map auto_return original_client slots_client trade_client series_client spectator highlights evening skirmish_client death_review; do
+for test in range_game party_name room_access party_lobby party_options party_move party_catalog party_board party_series party_client long_duel race_client infection_client jugger_client survival_client signal_picker mini_map ping_client auto_return original_client slots_client trade_client series_client spectator highlights evening skirmish_client death_review; do
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --mute
     run_check --headless --fixed-fps 70 --script "res://tests/$test.gd" -- --touch --mute
 done
@@ -137,6 +137,7 @@ run_check --headless --fixed-fps 70 --script res://tests/bot_routes.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_colors.gd
 run_check --headless --fixed-fps 70 --script res://tests/objective_map.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_signals.gd
+run_check --headless --fixed-fps 70 --script res://tests/ping_ray.gd
 run_check --headless --fixed-fps 70 --script res://tests/bodies.gd
 run_check --headless --fixed-fps 70 --script res://tests/fall_physics.gd
 run_check --headless --fixed-fps 70 --script res://tests/team_ui.gd -- --mute
