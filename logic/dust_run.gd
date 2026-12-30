@@ -42,6 +42,7 @@ var _room_port := 0
 var layout := Layout.new()
 var _equip_on_sync := 0
 var ground_view := preload("res://logic/ground_view.gd").new()
+var highlights := preload("res://logic/highlights.gd").new()
 var spectator := preload("res://logic/spectator.gd").new()
 var action := preload("res://logic/context_action.gd").new()
 var race_step := 0
@@ -135,6 +136,8 @@ func _ready() -> void:
 	$Interface.add_child(action)
 	spectator.name = "Spectator"
 	$Interface.add_child(spectator)
+	$Interface.add_child(highlights)
+	highlights.bind(self)
 	action.use.connect(_use_context)
 	arena.name = "Arena"
 	add_child(arena)
@@ -281,6 +284,7 @@ func change_mode(next: Mode) -> void:
 	if bot_mode:
 		rival.set_process(next == Mode.PLAY)
 	spectator.sync(self, _eliminated())
+	highlights.sync()
 
 func reset(next := Mode.PLAY) -> void:
 	# Restart belongs to solo only. A pause-menu key cannot heal a client.
@@ -993,6 +997,7 @@ func trace(a: Vector3, b: Vector3) -> Dictionary:
 	return world.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, Layout.mask(layout.arena)))
 
 func _clear_round() -> void:
+	highlights.reset()
 	spectator.stop()
 	action.dismiss(true)
 	ground_view.clear()
