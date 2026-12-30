@@ -1,0 +1,26 @@
+[gd_resource type="Environment" format=3]
+
+[sub_resource type="ProceduralSkyMaterial" id="Dusk"]
+sky_top_color = Color(0.096, 0.073, 0.302, 1)
+sky_horizon_color = Color(0.992, 0.455, 0.325, 1)
+sky_curve = 0.216
+ground_bottom_color = Color(0.059, 0.077, 0.165, 1)
+ground_horizon_color = Color(0.427, 0.248, 0.402, 1)
+sun_angle_max = 14.0
+sun_curve = 0.097
+
+[sub_resource type="Sky" id="Evening"]
+sky_material = SubResource("Dusk")
+radiance_size = 0
+
+[resource]
+background_mode = 2
+sky = SubResource("Evening")
+ambient_light_source = 2
+ambient_light_color = Color(0.811, 0.867, 0.992, 1)
+ambient_light_energy = 0.75
+reflected_light_source = 1
+fog_enabled = true
+fog_light_color = Color(0.535, 0.362, 0.556, 1)
+fog_density = 0.0058
+fog_sky_affect = 0.08

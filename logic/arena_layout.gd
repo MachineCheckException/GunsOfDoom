@@ -9,6 +9,9 @@ const TUNNELS := 3
 const SITE_B := 4
 const TERMINAL := 5
 const FACTORY := 6
+const ROOFS := 7
+const MALL := 8
+const LAB := 9
 const BARRIER := 8
 const DATA := {
 	LONG: preload("res://logic/arena_long.gd"),
@@ -17,6 +20,7 @@ const DATA := {
 	SITE_B: preload("res://logic/arena_site_b.gd"),
 	TERMINAL: preload("res://logic/arena_terminal.gd"),
 	FACTORY: preload("res://logic/arena_factory.gd"),
+	ROOFS: preload("res://logic/arena_roofs.gd"),
 }
 const UNITS := 40.0
 const RECENT := 12 * 70
@@ -177,6 +181,11 @@ func map_uv(point: Vector3) -> Vector2:
 	var dimensions: Vector2 = DATA[arena].BOUNDS.size / UNITS
 	var scale_px := minf(624.0 / dimensions.x, 612.0 / dimensions.y)
 	return Vector2(0.5, 0.5) + Vector2(point.x, point.z) * scale_px / Vector2(672, 660)
+
+# Match the authoritative fall threshold. Interior shafts stay inside
+# the horizontal bounds until the player's body drops into the kill zone.
+func fell(point: Vector3) -> bool:
+	return point.y < -8.0 or not contains(point)
 
 func contains(point: Vector3) -> bool:
 	return arena == FULL or DATA[arena].BOUNDS.has_point(Vector2(point.x, -point.z) * UNITS)

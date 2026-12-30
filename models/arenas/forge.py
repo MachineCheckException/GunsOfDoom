@@ -279,8 +279,9 @@ def main():
         MATERIALS['deck'] = material('Pavement / marked concrete', 'deck.png')
         module = importlib.import_module(PLAN["name"])
         ground = Part('Pavement', '01  Surface', 'deck')
-        x0, y0, x1, y1 = PLAN["bounds"]
-        ground.patch((x0, y0, 0), X, Y, x1 - x0, y1 - y0, 'ffffff', True)
+        for name, x0, y0, base, x1, y1, top in PLAN["pieces"]:
+            if name.startswith("Pavement"):
+                ground.patch((x0, y0, top), X, Y, x1 - x0, y1 - y0, 'ffffff', True)
         ground.finish()
         module.build(PLAN)
         scene = bpy.context.scene

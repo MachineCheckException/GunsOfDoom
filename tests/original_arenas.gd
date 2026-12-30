@@ -2,7 +2,7 @@ extends "res://tests/arena_layout.gd"
 ## Keep a genuine Dust body in the shared world during all checks.
 const Frame = preload("res://logic/net_frame.gd")
 var desert := Environment.new()
-var ids := [Layout.TERMINAL, Layout.FACTORY]
+var ids := [Layout.TERMINAL, Layout.FACTORY, Layout.ROOFS]
 var stage := 0
 
 func _initialize() -> void:
@@ -80,6 +80,9 @@ func _physics_process(_dt: float) -> bool:
 			_routes(data)
 			_respawns()
 			_ffa(10 if id == Layout.FACTORY else 6)
+			if id == Layout.ROOFS:
+				_check(layout.fell(Vector3(0, -8.1, 5)), "lower fall limit")
+				_check(not layout.fell(Vector3(0, 0, 5)), "jump should not count as a fall")
 			_blocked_respawn()
 			layout.configure(Layout.FULL, false)
 		5:

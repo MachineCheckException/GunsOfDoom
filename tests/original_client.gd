@@ -11,7 +11,7 @@ func _run() -> void:
 	await _enter(a, "Шлюз")
 	await _enter(b, "Кран")
 	var old_env := a.get_world_3d().environment
-	for card in [Rules.TERMINAL_BRAWL, Rules.SHIFT, Rules.LONG_DUEL]:
+	for card in [Rules.TERMINAL_BRAWL, Rules.SHIFT, Rules.ROOF_KNIVES, Rules.LONG_DUEL]:
 		await _card(a, card)
 		await _lobby(b, "primary")
 		await _lobby(a, "primary")
@@ -22,6 +22,8 @@ func _run() -> void:
 		_check(not room.layout.overview and room.layout.contains(a.runner.position), "server physics only")
 		_check(a.get_node("DustII").visible != original and b.get_node("DustII").visible != original, "world visibility")
 		_check(a.runner.collision_mask == Run.Layout.mask(room.layout.arena), "isolated physics")
+		if card == Rules.ROOF_KNIVES:
+			_check(a.runner.weapon == Run.Ballistics.BLADE and not a.shop_enabled(), "melee kit")
 		if original:
 			_check(a.layout.overview != null and a.get_world_3d().environment != old_env, "authored lighting")
 			_check(a.hud._location(a.runner.position) == a.layout.zone(a.runner.position), "zone")

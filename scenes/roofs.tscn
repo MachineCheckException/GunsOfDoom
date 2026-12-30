@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://art/roofs/geometry.res" id="1_roofs"]
+[ext_resource type="Environment" path="res://art/roofs/sky.tres" id="2_city"]
+
+[node name="Roofs" type="Node3D"]
+metadata/environment = ExtResource("2_city")
+
+[node name="Roofscape" type="MeshInstance3D" parent="."]
+mesh = ExtResource("1_roofs")
+cast_shadow = 0
+
+[node name="Evening" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.2, 1.2, 0)
+light_color = Color(1, 0.557, 0.367, 1)
+light_energy = 0.93

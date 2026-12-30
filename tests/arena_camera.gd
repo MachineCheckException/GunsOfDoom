@@ -18,6 +18,14 @@ const VIEWS := {
 		["hoist", Vector3(8.47, 2.81, 10.3), Vector3(-5.1, 4.02, -1.3)],
 		["switchgear", Vector3(-29, 1.62, -2.95), Vector3(-15, 2.1, 3.25)],
 		["aisle", Vector3(-21, 1.62, -15.85), Vector3(-10.2, 2.3, -14.64)]
+	],
+	"roofs": [
+		["bridge", Vector3(-13.3,1.6,1.7), Vector3(0,1.4,-4.2)],
+		["void", Vector3(-2.4,1.6,-.41), Vector3(3.2,-2.2,-6.3)],
+		["landing", Vector3(13.7,1.6,-10.1), Vector3(0,2.6,-10.54)],
+		["service", Vector3(14.84,1.6,12.64), Vector3(1.9,1.31,10.3)],
+		["towers", Vector3(8.7,2.2,-10.68), Vector3(-5,5.25,4.52)],
+		["span", Vector3(1.9,1.6,.02), Vector3(-15,1.78,-1.7)]
 	]
 }
 var map := Layout.new()
@@ -37,7 +45,14 @@ func _capture() -> void:
 	var label := args[0]
 	var path := args[1]
 	DirAccess.make_dir_recursive_absolute(path)
-	map.configure(Layout.TERMINAL if label == "terminal" else Layout.FACTORY, true)
+	for id: int in Layout.DATA:
+		if Layout.original(id) and Layout.DATA[id].FOLDER == label:
+			map.configure(id, true)
+			break
+	if not Layout.original(map.arena):
+		printerr("Unknown original arena ", label)
+		quit(1)
+		return
 	for view: Array in VIEWS[label]:
 		camera.look_at_from_position(view[1], view[2], Vector3.UP)
 		for frame in 4:

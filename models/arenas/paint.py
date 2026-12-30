@@ -128,9 +128,10 @@ def bake_floor():
     markings = base.copy()
     if PLAN["name"] == "terminal":
         terminal_floor(ImageDraw.Draw(markings))
-    elif PLAN["name"] == "factory":
-        from factory_floor import draw
-        draw(ImageDraw.Draw(markings), rect, line, stripes)
+    else:
+        import importlib
+        module = importlib.import_module(PLAN["name"] + "_floor")
+        module.draw(ImageDraw.Draw(markings), rect, line, stripes)
     # Erase little chips along the markings and add wheel scuffs.
     alpha = noise(base.size, 2, 255, 116)
     alpha = ImageChops.add(alpha, noise(base.size, 53, 255, 75), 1.8)
@@ -151,7 +152,7 @@ def bake_floor():
     shadow = ImageDraw.Draw(cast)
     contact = ImageDraw.Draw(ao)
     for name, x0, y0, bottom, x1, y1, top in PIECES:
-        if top <= 0:
+        if top <= 0 or name.startswith("Pavement"):
             continue
         if bottom < .2:
             rect(contact, x0 - .055, y0 - .055, x1 - x0 + .11, y1 - y0 + .11, 42)
@@ -176,6 +177,9 @@ def bake_floor():
     if PLAN["name"] == "factory":
         from factory_floor import daylight
         base = daylight(base, point)
+    if PLAN["name"] == "roofs":
+        from roofs_floor import evening
+        base = evening(base, point)
     base.save(ROOT / "deck.png")
 
 
@@ -192,6 +196,9 @@ def overview():
         return xy(a, d), xy(c, b)
 
     draw.rectangle(bounds(X0, Y0, X1, Y1), "#526975", outline="#cbdedb", width=4)
+    if PLAN["name"] == "roofs":
+        for ya, yb in [(-7.8, -1.65), (1.65, 7.8)]:
+            draw.rectangle(bounds(-9, ya, 9, yb), "#111c2a", outline="#e18b63", width=4)
     for name, x, y, z, xx, yy, zz in PIECES:
         if zz <= 0 or x >= X1 or y >= Y1 or xx <= X0 or yy <= Y0:
             continue

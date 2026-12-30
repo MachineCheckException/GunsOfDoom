@@ -14,4 +14,6 @@ The original [Overload container terminal](docs/arenas/terminal.md), its simplif
 
 The [Shift factory](docs/arenas/factory.md) includes an original Blender model, textures, overview and traversal layout made for this game.
 
+The [Top Floor rooftops](docs/arenas/roofs.md), including the overhead map, railings, buildings and Blender sources, are original to this project.
+
 [Godot Engine](https://godotengine.org/license/) is distributed separately. The local macOS development bundle includes a copy of the user's Godot executable. Its credits and third-party notices are generated from the local engine into `Contents/Resources/Licenses`.
