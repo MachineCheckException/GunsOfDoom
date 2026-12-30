@@ -202,8 +202,27 @@ func _distribution(values: Array) -> Dictionary:
 		result["p%d" % p] = snappedf(lerpf(values[floori(x)], values[ceili(x)], fposmod(x, 1)), 0.0001)
 	return result
 
+# Keep the exact leg and life for reproducing outliers, even if the same
+# player uses this spawn several times. Incomplete lives count only observed events.
+func _record_respawn(record: Dictionary, m: Dictionary, life: Dictionary) -> void:
+	record.respawns += 1
+	record.censored += int(not life.died and life.ticks < 2 * HZ)
+	record.seen_2s += int(life.seen >= 0 and life.seen <= 2 * HZ)
+	for event in ["hurt", "death"]:
+		var age: int = life.hurt if event == "hurt" else (life.ticks if life.died else -1)
+		if age < 0:
+			continue
+		record[event + "_2s"] += int(age <= 2 * HZ)
+		var key := "fastest_" + str(event)
+		if record[key].is_empty() or age < record[key].ticks:
+			record[key] = {"seed": m.seed, "red_peer": m.red_peer, "start": life.start, "ticks": age}
+
 func _summary() -> Dictionary:
 	var points := [0, 0, 0, 0, 0, 0, 0, 0]
+	var exits: Array[Dictionary] = []
+	for i in Long.SPAWNS.size():
+		exits.append({"respawns": 0, "censored": 0, "seen_2s": 0, "hurt_2s": 0,
+				"death_2s": 0, "fastest_hurt": {}, "fastest_death": {}})
 	var wins := [0, 0, 0]
 	var pairs := [0, 0, 0, 0]
 	var counts := {"starts": [0, 0], "exposed": [0, 0], "deaths": [0, 0], "early": [0, 0],
@@ -232,6 +251,7 @@ func _summary() -> Dictionary:
 			counts.starts[life.team] += 1
 			counts.exposed[life.team] += int(life.exposed)
 			if life.start > 0:
+				_record_respawn(exits[life.spawn], m, life)
 				counts.respawns[life.team] += 1
 				for key in ["seen", "hurt"]:
 					if life[key] >= 0:
@@ -247,7 +267,7 @@ func _summary() -> Dictionary:
 	for key in series:
 		series[key] = {} if series[key].is_empty() else _distribution(series[key])
 	return {"wins_red_yellow_draw": wins, "pairs_red_yellow_split_draw": pairs,
-			"spawns": points, "by_side": counts, "distribution": series}
+			"spawns": points, "by_side": counts, "by_respawn": exits, "distribution": series}
 
 func _run() -> void:
 	await physics_frame
