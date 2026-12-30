@@ -2,10 +2,13 @@ extends "res://logic/arena_canvas.gd"
 ## Match inventory is authoritative. A selection is an intent, never a local
 ## purchase. All hit rectangles use the same centered coordinates as the art.
 signal selected(id: int)
+signal device_selected(kind: int)
 signal canceled
 const Ballistics = preload("res://logic/ballistics.gd")
 const Wire = preload("res://logic/net_wire.gd")
 const Extra = preload("res://logic/extra_models.gd")
+const GearIcons = preload("res://logic/gear_icons.gd")
+const Catalog = preload("res://logic/device_catalog.gd")
 const TYPES := ["Автомат", "Дробовик", "Пистолет-пулемёт", "Снайперская", "Пистолет", "Пулемёт",
 	"Нож", "Револьвер", "Очередь по 3", "Двустволка", "Самозарядная", "С глушителем",
 	"Два пистолета", "Арбалет", "Гранатомёт"]
@@ -23,6 +26,11 @@ const PREV := -3
 const NEXT := -4
 const CONFIRM := -5
 const CANCEL := -6
+const WEAPONS := -7
+const DEVICES := -8
+# Network ids for devices 16/17 are also valid shield purchases. Keep the
+# button, focus and confirmation ids distinct even as the inventory changes.
+const DEVICE_BASE := 100
 const CLOSE := 0
 
 var current_weapon := Ballistics.PISTOL:
@@ -46,7 +54,29 @@ var allowed_mask := -1:
 			allowed_mask = value
 			_inventory_changed()
 var shields := true
-var free_prices := false
+var free_prices := false:
+	set(value):
+		if free_prices != value:
+			free_prices = value
+			_inventory_changed()
+var devices: Array[int] = []:
+	set(value):
+		if devices == value:
+			return
+		var clean: Array[int] = []
+		for kind in value:
+			if GearIcons.NAMES.has(kind) and kind not in clean:
+				clean.append(kind)
+		if devices != clean:
+			devices = clean
+			_device_tab = _device_tab and not devices.is_empty()
+			_inventory_changed()
+			_reset_pointer()
+var device := 0:
+	set(value):
+		if device != value:
+			device = value
+			_inventory_changed()
 var single_primary := false:
 	set(value):
 		if single_primary != value:
@@ -77,6 +107,7 @@ var _origin := Vector2.ZERO
 var _scale := 1.0
 var _stride := 76
 var _page := 0
+var _device_tab := false
 var _pending := NONE
 var _replaced := NONE
 var card := Rect2()
@@ -93,6 +124,7 @@ func _ready() -> void:
 
 func _visibility() -> void:
 	cancel_replacement()
+	_device_tab = false
 	_page = (current_weapon - 1) / PER_PAGE if Ballistics.valid_weapon(current_weapon) else 0
 	_layout()
 
@@ -152,11 +184,25 @@ func control(id: int) -> Rect2:
 			return Rect2(6 if (id == CONFIRM) != left_handed else -160, 54, 154, 38)
 	elif id == CLOSE:
 		return back
-	elif id in [PREV, NEXT] and pages() > 1:
-		return Rect2(_edge() + (80 if id == PREV else 157), -106 - back.size.y / 2, 38, back.size.y)
+	elif id in [WEAPONS, DEVICES] and not devices.is_empty():
+		return Rect2(_edge() + (0 if id == WEAPONS else 70), -106 - back.size.y / 2, 66 if id == WEAPONS else 100, back.size.y)
+	elif id in [PREV, NEXT] and not _device_tab and pages() > 1:
+		var start := 80 if devices.is_empty() else 178
+		return Rect2(_edge() + start + (0 if id == PREV else 77), -106 - back.size.y / 2, 38, back.size.y)
 	return Rect2()
 
+func device_button(kind: int) -> Rect2:
+	if not _device_tab or _pending != NONE or kind not in devices:
+		return Rect2()
+	var index := devices.find(kind)
+	var columns := mini(devices.size(), 2)
+	var width := _stride * PER_PAGE / columns
+	var height := 186.0 / ceili(float(devices.size()) / columns)
+	return Rect2(card.position.x + 6 + (index % columns) * width, -84 + (index / columns) * height, width - GAP, height - GAP)
+
 func weapon_button(which: int) -> Rect2:
+	if _device_tab:
+		return Rect2()
 	if Ballistics.valid_weapon(which):
 		if which < _first() or which >= _first() + _count():
 			return Rect2()
@@ -170,10 +216,15 @@ func weapon_button(which: int) -> Rect2:
 
 func _target(pos: Vector2) -> int:
 	var local := (pos - _origin) / _scale
-	for id: int in [CLOSE, PREV, NEXT, CONFIRM, CANCEL]:
+	for id: int in [CLOSE, PREV, NEXT, CONFIRM, CANCEL, WEAPONS, DEVICES]:
 		if control(id).has_point(local):
 			return id
 	if _pending != NONE:
+		return NONE
+	if _device_tab:
+		for kind in devices:
+			if device_button(kind).has_point(local):
+				return DEVICE_BASE + kind
 		return NONE
 	for which in range(_first(), _first() + _count()):
 		if weapon_button(which).has_point(local):
@@ -187,6 +238,9 @@ func _owned(which: int) -> bool:
 	return Ballistics.valid_weapon(which) and (free_roam or bool(owned_mask & (1 << (which - 1))))
 
 func _available(which: int) -> bool:
+	if _device_tab:
+		var kind := which - DEVICE_BASE
+		return kind in devices and kind != device and (free_roam or free_prices or credits >= Catalog.price(kind))
 	if not Ballistics.valid_item(which):
 		return false
 	if Ballistics.valid_weapon(which):
@@ -199,6 +253,10 @@ func _available(which: int) -> bool:
 	return free_roam or free_prices or credits >= Ballistics.price(which)
 
 func _replacement(which: int) -> int:
+	if _device_tab:
+		if free_roam or free_prices or not GearIcons.NAMES.has(device) or Catalog.price(which - DEVICE_BASE) == 0:
+			return NONE
+		return DEVICE_BASE + device
 	if free_roam or not single_primary or not Ballistics.valid_weapon(which) or _owned(which):
 		return NONE
 	var slot := Ballistics.slot(which)
@@ -219,15 +277,22 @@ func cancel_replacement() -> bool:
 
 func focus_weapon(which: int) -> void:
 	if Ballistics.valid_weapon(which) and _pending == NONE:
+		_device_tab = false
 		_reset_pointer()
 		_page = (which - 1) / PER_PAGE
 		_focus = which
 
 func _page_by(step: int) -> void:
-	if pages() > 1 and _pending == NONE:
+	if pages() > 1 and _pending == NONE and not _device_tab:
 		_page = posmod(_page + step, pages())
 		_reset_pointer()
 		_focus = _first()
+
+func _commit(which: int) -> void:
+	if _device_tab:
+		device_selected.emit(which - DEVICE_BASE)
+	else:
+		selected.emit(which)
 
 func _select(which: int) -> void:
 	if _pending != NONE:
@@ -238,15 +303,18 @@ func _select(which: int) -> void:
 			var valid := _available(item) and _replacement(item) == _replaced
 			cancel_replacement()
 			if valid:
-				selected.emit(item)
+				_commit(item)
 	elif which == CLOSE:
 		canceled.emit()
+	elif which in [WEAPONS, DEVICES] and not devices.is_empty():
+		_device_tab = which == DEVICES
+		_reset_pointer()
 	elif which in [PREV, NEXT]:
 		_page_by(1 if which == NEXT else -1)
 	elif _available(which):
 		var old := _replacement(which)
 		if old == NONE:
-			selected.emit(which)
+			_commit(which)
 		else:
 			_replaced = old
 			_pending = which
@@ -260,7 +328,7 @@ func _point(id: int, pos: Vector2, down: bool) -> void:
 		_pointer = id
 		var target := _target(pos)
 		_focus = target
-		_pressed = target if target in [CLOSE, PREV, NEXT, CONFIRM, CANCEL] or _available(target) else NONE
+		_pressed = target if target in [CLOSE, PREV, NEXT, CONFIRM, CANCEL, WEAPONS, DEVICES] or _available(target) else NONE
 		queue_redraw()
 	elif _pointer == id:
 		# Commit on release over the same card. A canceled touch, a swipe or
@@ -321,13 +389,16 @@ func handle(event: InputEvent) -> void:
 				else:
 					_focus = CONFIRM if (code == KEY_RIGHT) != left_handed else CANCEL
 				queue_redraw()
+		elif code == KEY_TAB and not devices.is_empty():
+			_select(WEAPONS if _device_tab else DEVICES)
+			_focus = DEVICE_BASE + devices.front() if _device_tab else _first()
 		elif code in [KEY_BRACKETLEFT, KEY_PAGEUP, KEY_BRACKETRIGHT, KEY_PAGEDOWN]:
 			_page_by(-1 if code in [KEY_BRACKETLEFT, KEY_PAGEUP] else 1)
 		elif code >= KEY_1 and code <= KEY_9:
 			_number(code - KEY_1 + 1)
 		elif code >= KEY_KP_1 and code <= KEY_KP_9:
 			_number(code - KEY_KP_1 + 1)
-		elif pages() > 1 and code in [KEY_L, KEY_H]:
+		elif not _device_tab and pages() > 1 and code in [KEY_L, KEY_H]:
 			_select(Ballistics.LIGHT_SHIELD if code == KEY_L else Ballistics.HEAVY_SHIELD)
 		elif code in [KEY_ENTER, KEY_KP_ENTER]:
 			_select(_focus if _focus != NONE else current_weapon)
@@ -335,7 +406,10 @@ func handle(event: InputEvent) -> void:
 			_navigate(code)
 
 func _number(which: int) -> void:
-	if Ballistics.valid_weapon(which):
+	if _device_tab:
+		if which <= devices.size():
+			_select(DEVICE_BASE + devices[which - 1])
+	elif Ballistics.valid_weapon(which):
 		if not weapon_button(which).has_area():
 			focus_weapon(which)
 		_select(which)
@@ -343,6 +417,15 @@ func _number(which: int) -> void:
 		_select(SHIELDS[which - 7])
 
 func _navigate(code: int) -> void:
+	if _device_tab:
+		var index := devices.find(_focus - DEVICE_BASE)
+		var offset := 2 if code in [KEY_UP, KEY_DOWN] and devices.size() > 2 else 1
+		if code in [KEY_LEFT, KEY_UP]:
+			offset = -offset
+		index = posmod(index + offset, devices.size()) if index >= 0 else 0
+		_focus = DEVICE_BASE + devices[index]
+		queue_redraw()
+		return
 	var item := _focus if _focus > 0 else (current_weapon if weapon_button(current_weapon).has_area() else _first())
 	var gun := Ballistics.valid_weapon(item)
 	if code in [KEY_LEFT, KEY_RIGHT]:
@@ -374,6 +457,11 @@ func _draw() -> void:
 		_confirmation()
 		return
 	_header()
+	if _device_tab:
+		for kind in devices:
+			_device_item(kind)
+		caption(0, 111, "Один предмет за раз. При замене старый пропадёт.", 11, LIGHT, MID)
+		return
 	for which in range(_first(), _first() + _count()):
 		_item(which)
 	for which: int in SHIELDS:
@@ -388,8 +476,26 @@ func _header() -> void:
 	var left := _edge()
 	var right := card.end.x - 14 if left_handed else back.position.x - 12
 	var balance := "Свободная игра" if free_roam else "Тренировка" if free_prices else "%d очк." % credits
-	caption(left, -106, "Магазин", 18 if pages() > 1 else 21, CHALK, LEFT, true)
-	if pages() > 1:
+	if devices.is_empty():
+		caption(left, -106, "Магазин", 18 if pages() > 1 else 21, CHALK, LEFT, true)
+	else:
+		for id: int in [WEAPONS, DEVICES]:
+			var box := control(id)
+			var active := _device_tab == (id == DEVICES)
+			draw_rect(box, PRESSED if _focus == id else PLATE)
+			if active:
+				draw_rect(Rect2(box.position.x, box.end.y - 2, box.size.x, 2), ORANGE)
+			var key := not _mobile and not active
+			var title := "Оружие" if id == WEAPONS else "Снаряжение"
+			caption(box.get_center().x - (11 if key else 0), -106, title, 12 if key else 13, ORANGE if active else CHALK, MID, true)
+			if key:
+				keycap(box.end.x - 13, -106, "Tab", LIGHT)
+	if _device_tab:
+		var title: String = GearIcons.NAMES.get(device, "Слот свободен")
+		if GearIcons.NAMES.has(device):
+			GearIcons.icon(self, device, Vector2(left + 189, -105), LIGHT, 0.9)
+		caption(left + 205 if GearIcons.NAMES.has(device) else left + 182, -106, title, 12, LIGHT)
+	elif pages() > 1:
 		for id: int in [PREV, NEXT]:
 			var box := control(id)
 			draw_rect(box, PRESSED if _focus == id else PLATE)
@@ -399,13 +505,17 @@ func _header() -> void:
 				keycap(center.x - 7, center.y, "[" if id == PREV else "]", LIGHT)
 				center.x += 8
 			stroke(center, [Vector2(arm, -5), Vector2(-arm, 0), Vector2(arm, 5)], CHALK, 1.8)
-		caption(left + 137, -106, "%d/%d" % [_page + 1, pages()], 12, LIGHT, MID, true)
-		shield_shape(Vector2(left + 216, -105), 7, BLUE)
-		caption(left + 228, -105, "%d / %d" % [armor, Ballistics.MAX_SHIELD], 12, BLUE, LEFT, true)
+		caption(control(PREV).end.x + 19, -106, "%d/%d" % [_page + 1, pages()], 12, LIGHT, MID, true)
+		if devices.is_empty():
+			shield_shape(Vector2(left + 216, -105), 7, BLUE)
+			caption(left + 228, -105, "%d / %d" % [armor, Ballistics.MAX_SHIELD], 12, BLUE, LEFT, true)
 	else:
 		shield_shape(Vector2(left + 160, -104), 7, BLUE)
 		caption(left + 172, -105, "Щит  %d / %d" % [armor, Ballistics.MAX_SHIELD], 12, BLUE, LEFT, true)
-	caption(right, -106, balance, 15 if pages() > 1 else 17, ORANGE, RIGHT, true)
+	var px := 15 if pages() > 1 else 17
+	while not devices.is_empty() and px > 10 and measure(balance, px, true) > right - left - 300:
+		px -= 1
+	caption(right, -106, balance, px, ORANGE, RIGHT, true)
 	if _focus == CLOSE:
 		draw_rect(back, PRESSED)
 	for sign_x: int in [-1, 1]:
@@ -413,14 +523,19 @@ func _header() -> void:
 		draw_line(back.get_center() - arm, back.get_center() + arm, CHALK, 1.8, true)
 
 func _confirmation() -> void:
-	caption(0, -89, "Заменить оружие?", 21, CHALK, MID, true)
+	caption(0, -89, "Заменить снаряжение?" if _device_tab else "Заменить оружие?", 21, CHALK, MID, true)
 	for id: int in [_replaced, _pending]:
 		var x := -85 if id == _replaced else 85
-		_profile(id, Vector2(x, -45), Vector2(127, 46))
-		caption(x, -7, Ballistics.weapon_name(id), 16, LIGHT if id == _replaced else CHALK, MID, true)
+		var ink := LIGHT if id == _replaced else CHALK
+		if _device_tab:
+			GearIcons.icon(self, id - DEVICE_BASE, Vector2(x, -45), ink, 2.2)
+			caption(x, -7, GearIcons.NAMES[id - DEVICE_BASE], 16, ink, MID, true)
+		else:
+			_profile(id, Vector2(x, -45), Vector2(127, 46))
+			caption(x, -7, Ballistics.weapon_name(id), 16, ink, MID, true)
 	draw_line(Vector2(-11, -42), Vector2(10, -42), ORANGE, 2, true)
 	stroke(Vector2(10, -42), [Vector2(-6, -6), Vector2.ZERO, Vector2(-6, 6)], ORANGE, 2)
-	var cost := 0 if free_prices else Ballistics.price(_pending)
+	var cost := Catalog.price(_pending - DEVICE_BASE) if _device_tab else (0 if free_prices else Ballistics.price(_pending))
 	caption(-85, 26, "Цена  %d очк." % cost, 14, LIGHT, MID)
 	caption(85, 26, "Останется  %d очк." % (credits - cost), 14, ORANGE, MID, true)
 	panel_button(control(CONFIRM), "Заменить", true, _focus == CONFIRM)
@@ -431,6 +546,50 @@ func _profile(which: int, center: Vector2, maximum: Vector2) -> void:
 	var extent := texture.get_size()
 	var span := extent * minf(maximum.x / extent.x, maximum.y / extent.y)
 	draw_texture_rect(texture, Rect2(center - span * 0.5, span), false)
+
+func _device_item(kind: int) -> void:
+	var id := DEVICE_BASE + kind
+	var box := device_button(kind)
+	var x := box.position.x
+	var y := box.position.y
+	var center := box.get_center()
+	var active := device == kind
+	var available := _available(id)
+	var name_text: String = GearIcons.NAMES[kind]
+	var hint := Catalog.hint(kind)
+	draw_rect(box, PRESSED if _focus == id else (Color("343330") if active else Color("24292e")))
+	if _focus == id:
+		draw_rect(box.grow(-0.5), ORANGE if available else LIGHT, false, 1)
+	if not _mobile:
+		keycap(x + 12, y + 10, str(devices.find(kind) + 1), LIGHT)
+	var icon_color := ORANGE if active else CHALK
+	var action: Rect2
+	if devices.size() <= 2:
+		GearIcons.icon(self, kind, Vector2(center.x, y + 48), icon_color, 2.9)
+		caption(center.x, y + 93, name_text, 19, CHALK, MID, true)
+		caption(center.x, y + 115, hint, 13, LIGHT, MID)
+		action = Rect2(center.x - 82, box.end.y - 42, 164, 30)
+	elif devices.size() <= 4:
+		GearIcons.icon(self, kind, Vector2(x + 25, center.y), icon_color, 1.8)
+		caption(x + 49, y + 16, name_text, 15, CHALK, LEFT, true)
+		caption(x + 49, y + 35, hint, 11, LIGHT)
+		action = Rect2(x + 49, box.end.y - 34, box.size.x - 60, 25)
+	else:
+		GearIcons.icon(self, kind, Vector2(x + 16, center.y + (0 if _mobile else 7)), icon_color, 1.25 if _mobile else 1.05)
+		caption(x + 35, center.y - 9, name_text, 13, CHALK, LEFT, true)
+		caption(x + 35, center.y + 10, hint, 11, LIGHT)
+		action = Rect2(box.end.x - 78, center.y - 19, 74, 20)
+	var mid := action.get_center()
+	var cost := 0 if free_roam or free_prices else Catalog.price(kind)
+	if active:
+		caption(mid.x, mid.y, "Взято", 12, ORANGE, MID, true)
+	elif available:
+		var fill := ORANGE if cost else CHALK
+		draw_rect(action, fill.lightened(0.18) if _pressed == id else fill)
+		caption(mid.x, mid.y, "Купить  %d" % cost if cost else "Взять", 11 if action.size.x < 80 else 13, COAL, MID, true)
+	else:
+		caption(mid.x, mid.y - 5, "%d очк." % cost, 11, CHALK, MID, true)
+		caption(mid.x, mid.y + 5, "Нужно ещё %d" % (cost - credits), 9, LIGHT, MID)
 
 func _item(which: int) -> void:
 	var box := weapon_button(which)
@@ -474,7 +633,13 @@ func _item(which: int) -> void:
 		for j in (2 if heavy else 1):
 			stroke(point + Vector2(0, j * 5 - (2 if heavy else 0)), [Vector2(-6,-2), Vector2(0,1.5), Vector2(6,-2)], BLUE, 2.2)
 		caption(x + 49, y + 12, "Тяжёлый щит" if heavy else "Лёгкий щит", 13, CHALK, LEFT, true)
-		caption(x + 49, y + 28, "Защита   %d" % Ballistics.shield_capacity(which), 11, BLUE)
+		if armor > 0 and not active and not devices.is_empty():
+			caption(x + 49, y + 28, "Щит  %d" % armor, 11, BLUE)
+			draw_line(Vector2(x + 85, y + 28), Vector2(x + 93, y + 28), BLUE, 1, true)
+			stroke(Vector2(x + 93, y + 28), [Vector2(-3, -3), Vector2.ZERO, Vector2(-3, 3)], BLUE, 1)
+			caption(x + 98, y + 28, str(Ballistics.shield_capacity(which)), 11, BLUE)
+		else:
+			caption(x + 49, y + 28, "Защита   %d" % Ballistics.shield_capacity(which), 11, BLUE)
 		_action(which, Rect2(box.end.x - 86, y + 8, 80, 24), active, available)
 
 func _action(which: int, rect: Rect2, active: bool, available: bool) -> void:
