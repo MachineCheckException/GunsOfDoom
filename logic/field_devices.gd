@@ -8,7 +8,13 @@ const MINE_HP := 20
 const MINE_ARM := 105
 const MINE_RADIUS := .245
 const MINE_HEIGHT := .14
-const MINE_OFFSET := 1.45
+const OFFSET := 1.45
+const BARRIER := Gear.BARRIER
+const BARRIER_HP := 180
+const BARRIER_TICKS := 18 * Gear.HZ
+const BARRIER_WARNING := 3 * Gear.HZ
+const BARRIER_SIZE := Vector3(1.8,1.05,.28)
+const WALK_GAP := 2 * Runner.RADIUS + .14
 const SPAWN_GAP := 2.4
 const PRIVATE_LAYER := 1 << 16
 const HISTORY := 128
@@ -60,7 +66,7 @@ func configure(mask: int, draw: bool, spawns: PackedVector3Array, cooperative :=
 	# All three match types share Dust's bit 1. A panel must never turn
 	# solid for a runner in another room in that same physics world.
 	_layer = layer if layer != 0 else (PRIVATE_LAYER if mask & PRIVATE_LAYER else mask & ~1)
-	if _layer <= 1 or _layer & (_layer - 1) or not _layer & mask:
+	if _layer <= 1 or (_layer & (_layer - 1)) != 0 or (_layer & mask) == 0:
 		_layer = 0
 
 func active() -> bool:
@@ -86,8 +92,11 @@ func forget(slot: int) -> void:
 		if d.owner == slot:
 			_finish(d, Gear.CLEAR)
 
+func _enabled(kind: int) -> bool:
+	return kind == BARRIER or (kind == MINE and _coop)
+
 func can_deploy(kind: int, slot: int) -> bool:
-	if not _layer or slot < 0 or count() >= Gear.CAP or kind != MINE or not _coop:
+	if not _layer or slot < 0 or count() >= Gear.CAP or not _enabled(kind):
 		return false
 	for id: int in _live:
 		var d := _live[id]
@@ -103,18 +112,32 @@ func _floor(space: PhysicsDirectSpaceState3D, at: Vector3) -> Vector3:
 		return Vector3.INF
 	return ground.position
 
-func _allowed(at: Vector3, boxes: Dictionary) -> bool:
+func _extent(kind: int) -> float:
+	return .92 if kind == BARRIER else MINE_RADIUS
+
+func _allowed(kind: int, at: Vector3, front: Vector3, boxes: Dictionary) -> bool:
+	var spawn_radius := SPAWN_GAP + _extent(kind) - MINE_RADIUS
 	for p in _spawns:
-		if p.distance_squared_to(at) < SPAWN_GAP * SPAWN_GAP:
+		if p.distance_squared_to(at) < spawn_radius * spawn_radius:
 			return false
-	var gap := MINE_RADIUS + Runner.RADIUS + .08
+	var right := front.cross(Vector3.UP)
+	var gap := Runner.RADIUS + .08
 	for b: Vector4 in boxes.values():
 		if b.y > at.y + Runner.STANDING or b.y + b.w < at.y:
 			continue
-		if Vector2(b.x - at.x,b.z - at.z).length_squared() < gap*gap:
+		var delta := Vector3(b.x - at.x,0,b.z - at.z)
+		if kind == BARRIER:
+			var lateral := maxf(0,absf(delta.dot(right)) - BARRIER_SIZE.x*.5)
+			var depth := maxf(0,absf(delta.dot(front)) - BARRIER_SIZE.z*.5)
+			if lateral*lateral + depth*depth < gap*gap:
+				return false
+		elif delta.length_squared() < (gap+MINE_RADIUS)*(gap+MINE_RADIUS):
 			return false
 	for other: Device in _live.values():
-		if other.pos.distance_squared_to(at) < 1:
+		# Protect the path around an existing device even for two requests
+		# in the very same physics step.
+		var spacing := _extent(kind) + _extent(other.kind) + WALK_GAP
+		if other.pos.distance_squared_to(at) < spacing*spacing:
 			return false
 	return true
 
@@ -134,8 +157,29 @@ func _clear_mine(space: PhysicsDirectSpaceState3D, at: Vector3) -> bool:
 			return false
 	return true
 
+func _clear_barrier(space: PhysicsDirectSpaceState3D, at: Vector3, front: Vector3) -> bool:
+	# Sufficient local proof of a bypass: an unbroken standing-height
+	# corridor, wider than a player, all the way around the rectangle.
+	var floor_space := BoxShape3D.new()
+	floor_space.size = Vector3(BARRIER_SIZE.x + WALK_GAP*2,Runner.STANDING,BARRIER_SIZE.z + WALK_GAP*2)
+	_volume.shape = floor_space
+	var basis := Basis.looking_at(front)
+	_volume.transform = Transform3D(basis,at + Vector3.UP*(.02 + Runner.STANDING*.5))
+	if not space.intersect_shape(_volume,1).is_empty():
+		return false
+	# No exits over a drop. Sample the floor under the feet and along both
+	# outside routes at less than half the diameter of the runner.
+	var x := (BARRIER_SIZE.x + WALK_GAP)*.5
+	var z := (BARRIER_SIZE.z + WALK_GAP)*.5
+	for i in range(-4,5):
+		for j in range(-2,3):
+			var p := at + basis * Vector3(i*x*.25,0,j*z*.5)
+			if p.distance_squared_to(_floor(space,p)) > .0004:
+				return false
+	return true
+
 func candidate(kind: int, box: Vector4, dir: Vector3, boxes: Dictionary) -> Vector3:
-	if not is_inside_tree() or not _layer or kind != MINE or not _coop:
+	if not is_inside_tree() or not _layer or not _enabled(kind):
 		return Vector3.INF
 	if not box.is_finite() or not dir.is_finite() or box.w < Runner.CROUCHED or box.w > Runner.STANDING + .01:
 		return Vector3.INF
@@ -144,11 +188,11 @@ func candidate(kind: int, box: Vector4, dir: Vector3, boxes: Dictionary) -> Vect
 		return Vector3.INF
 	var feet := Vector3(box.x,box.y,box.z)
 	var space := get_world_3d().direct_space_state
-	var at := _floor(space,feet + front*MINE_OFFSET)
+	var at := _floor(space,feet + front*OFFSET)
 	for fraction: float in [0,.25,.5,.75]:
-		if not _floor(space,feet + front*MINE_OFFSET*fraction).is_finite():
+		if not _floor(space,feet + front*OFFSET*fraction).is_finite():
 			return Vector3.INF
-	if not at.is_finite() or not _allowed(at,boxes):
+	if not at.is_finite() or not _allowed(kind,at,front,boxes):
 		return Vector3.INF
 	# Both a hand-level line of sight and a walkable approach must be
 	# available. A thin wall, slit or ledge cannot extend the placement.
@@ -157,7 +201,10 @@ func candidate(kind: int, box: Vector4, dir: Vector3, boxes: Dictionary) -> Vect
 		_ray.to = at + Vector3.UP*.1
 		if not space.intersect_ray(_ray).is_empty():
 			return Vector3.INF
-	if not _clear_mine(space,at):
+	if kind == BARRIER:
+		if not _clear_barrier(space,at,front):
+			return Vector3.INF
+	elif not _clear_mine(space,at):
 		return Vector3.INF
 	var path := CylinderShape3D.new()
 	path.radius = Runner.RADIUS
@@ -170,7 +217,7 @@ func candidate(kind: int, box: Vector4, dir: Vector3, boxes: Dictionary) -> Vect
 	return at if passable else Vector3.INF
 
 func deploy(kind: int, slot: int, team: int, box: Vector4, dir: Vector3, boxes: Dictionary) -> bool:
-	if not can_deploy(kind,slot) or team < 0:
+	if not can_deploy(kind,slot) or (kind == MINE and team < 0):
 		return false
 	var at := candidate(kind,box,dir,boxes)
 	if not at.is_finite():
@@ -185,13 +232,17 @@ func deploy(kind: int, slot: int, team: int, box: Vector4, dir: Vector3, boxes: 
 	d.team = team
 	d.pos = at
 	d.facing = Vector3(dir.x,0,dir.z).normalized()
-	d.hp = MINE_HP
-	d.ticks = MINE_ARM + 1
+	d.hp = BARRIER_HP if kind == BARRIER else MINE_HP
+	d.ticks = BARRIER_TICKS if kind == BARRIER else MINE_ARM + 1
 	_mount(d, false)
 	event.emit(d.record(Gear.FIELD))
 	return true
 
-func _shape(_kind: int) -> Shape3D:
+func _shape(kind: int) -> Shape3D:
+	if kind == BARRIER:
+		var cover := BoxShape3D.new()
+		cover.size = BARRIER_SIZE
+		return cover
 	var plate := CylinderShape3D.new()
 	plate.radius = MINE_RADIUS
 	plate.height = MINE_HEIGHT
@@ -206,7 +257,7 @@ func _mount(d: Device, silent: bool) -> void:
 	d.body.basis = Basis.looking_at(d.facing)
 	var hull := CollisionShape3D.new()
 	hull.shape = _shape(d.kind)
-	hull.position.y = MINE_HEIGHT * .5
+	hull.position.y = .5 * (BARRIER_SIZE.y if d.kind == BARRIER else MINE_HEIGHT)
 	d.body.add_child(hull)
 	_live[d.id] = d
 	_by_body[d.body.get_rid()] = d.id
@@ -262,6 +313,13 @@ func step(boxes: Dictionary, teams: Dictionary) -> void:
 	for d: Device in _live.values():
 		if not _live.has(d.id) or d.owner < 0:
 			continue
+		if d.kind == BARRIER:
+			d.ticks -= 1
+			if d.ticks <= 0:
+				_finish(d,Gear.CLEAR)
+			elif d.ticks == BARRIER_WARNING:
+				_refresh(d)
+			continue
 		if d.ticks > 1:
 			d.ticks -= 1
 			if d.ticks > 1:
@@ -272,8 +330,9 @@ func step(boxes: Dictionary, teams: Dictionary) -> void:
 			_finish(d,Gear.END)
 
 static func for_team(row: Dictionary, team: int) -> Dictionary:
-	if row.get("kind",0) != MINE or team < 0 or row.get("team",-1) != team:
-		return {}
+	if row.get("kind",0) != BARRIER:
+		if row.get("kind",0) != MINE or team < 0 or row.get("team",-1) != team:
+			return {}
 	return {"id":row.id,"kind":row.kind,"op":row.op,"owner":-1,
 			"pos":row.pos,"vel":row.vel,"ticks":row.ticks}
 
@@ -286,7 +345,7 @@ func snapshot(team := -1) -> Array[Dictionary]:
 	return out
 
 func _valid(row: Dictionary) -> bool:
-	if not _layer or not _coop or row.get("kind",0) != MINE:
+	if not _layer or typeof(row.get("kind")) != TYPE_INT or not _enabled(row.kind):
 		return false
 	for key in ["id","op","ticks"]:
 		if typeof(row.get(key)) != TYPE_INT:
@@ -301,11 +360,14 @@ func _valid(row: Dictionary) -> bool:
 		return false
 	if absf(Vector2(vel.x,vel.z).length_squared() - 1) > .04:
 		return false
-	if vel.y != roundf(vel.y) or vel.y < 0 or vel.y > MINE_HP:
+	var wall: bool = row.kind == BARRIER
+	if wall and row.op == Gear.END:
+		return false
+	if vel.y != roundf(vel.y) or vel.y < 0 or vel.y > (BARRIER_HP if wall else MINE_HP):
 		return false
 	if row.op != Gear.FIELD:
 		return row.ticks == 0
-	return vel.y > 0 and row.ticks > 0 and row.ticks <= MINE_ARM + 1
+	return vel.y > 0 and row.ticks > 0 and row.ticks <= (BARRIER_TICKS if wall else MINE_ARM + 1)
 
 func _remember(id: int) -> void:
 	_retired[id] = true

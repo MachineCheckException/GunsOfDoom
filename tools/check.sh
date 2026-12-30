@@ -99,6 +99,8 @@ run_check --headless --fixed-fps 70 --script res://tests/device_wire.gd
 run_check --headless --fixed-fps 70 --script res://tests/device_match.gd
 run_check --headless --fixed-fps 70 --script res://tests/mine_blast.gd
 run_check --headless --fixed-fps 70 --script res://tests/field_mine.gd
+run_check --headless --fixed-fps 70 --script res://tests/field_barrier.gd
+run_check --headless --fixed-fps 70 --script res://tests/device_maps.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_mesh.gd
 run_check --headless --fixed-fps 70 --script res://tests/wood_panel.gd
 run_check --headless --fixed-fps 70 --script res://tests/ordnance_view.gd
@@ -174,6 +176,7 @@ run_check --headless --script res://tests/spatial.gd
 run_check --headless --script res://tests/weapon_audio.gd
 run_check --headless --script res://tests/ordnance_audio.gd
 run_check --headless --script res://tests/wood_visual.gd
+run_check --headless --script res://tests/device_audio.gd
 run_check --headless --fixed-fps 70 --script res://tests/systems.gd
 run_check --headless --fixed-fps 70 --script res://tests/route.gd
 if [ "${1:-}" = "--network" ]; then
