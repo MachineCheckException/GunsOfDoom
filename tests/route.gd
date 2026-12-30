@@ -21,6 +21,9 @@ var photos := ""
 var waiting := false
 var stopped := false
 
+func chapter() -> int:
+	return 0
+
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--photos" in args:
@@ -33,13 +36,16 @@ func _initialize() -> void:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(photos))
 	game = load("res://scenes/main.tscn").instantiate()
 	game.automated = true
+	game.chapter = chapter()
 	root.add_child(game)
 
 func snap(key: String) -> void:
 	if photos.is_empty():
 		return
 	waiting = true
-	await RenderingServer.frame_post_draw
+	await process_frame
+	await process_frame
+	RenderingServer.force_draw(false)
 	var picture := root.get_texture().get_image()
 	if picture.get_size() != Vector2i(480, 270):
 		fail("wrong viewport size")
@@ -117,8 +123,8 @@ func _physics_process(delta: float) -> bool:
 		print("PASS: extracted, ticks=", game.ticks, ", hp=", game.player.hp,
 			", kills=", game.combat.kills, "/", game.enemies, ", secret=1/1, hits=", game.combat.hits, "/", game.combat.shots)
 		key(KEY_ENTER)
-		if game.mode != Game.Mode.PLAY or game.player.shotgun or game.mission.online or game.combat.kills or game.mission.fuse:
-			fail("retry retained progress")
+		if game.chapter != (1 if Game.CHAPTERS.size() > 1 else 0) or game.mode != Game.Mode.PLAY or game.player.shotgun or game.mission.online or game.combat.kills or game.mission.fuse:
+			fail("new chapter retained state")
 		else:
 			stopped = true
 			quit()

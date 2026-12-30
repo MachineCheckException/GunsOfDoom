@@ -6,6 +6,7 @@ const Station = preload("res://logic/station.gd")
 const Sound = preload("res://logic/sound.gd")
 const Gate = preload("res://logic/lift_gate.gd")
 const Combat = preload("res://logic/combat.gd")
+var action := "RESTART RELAY"
 var fuse := false
 var online := false
 var secret := false
@@ -14,7 +15,8 @@ var key_at: Vector3
 var terminal: Vector3
 var pad: Vector3
 
-func reset(station: Station) -> void:
+func reset(station: Station, task := "RESTART RELAY") -> void:
+	action = task
 	fuse = false
 	online = false
 	secret = false
@@ -27,7 +29,7 @@ func goal() -> Vector3:
 	return pad if online else (terminal if fuse else key_at)
 
 func objective() -> String:
-	return "REACH EXTRACTION" if online else ("RESTART THE RELAY" if fuse else "FIND THE FUSE")
+	return "REACH EXTRACTION" if online else (action if fuse else "FIND THE FUSE")
 
 func color() -> Color:
 	return Color("9fe879") if online else (Color("ffad43") if fuse else Color("58f3e5"))
@@ -66,7 +68,7 @@ func collect(game, item: Actor) -> void:
 			p.armor = mini(100, p.armor + 60)
 		"fuse":
 			fuse = true
-			game.toast("FUSE ACQUIRED  /  EAST GATE UNLOCKED", 185)
+			game.toast("FUSE ACQUIRED  /  GATE UNLOCKED", 185)
 		_:
 			return
 	item.hide()
@@ -94,12 +96,12 @@ func interact(game, use: bool) -> void:
 		return
 	var console := Rect2(Vector2(terminal.x, terminal.z) - Vector2.ONE * 0.5, Vector2.ONE)
 	if fuse and not online and _within_reach(game, console):
-		prompt = "[E]  RESTART RELAY"
+		prompt = "[E]  " + action
 		if use:
 			online = true
 			prompt = ""
 			station.paints["core"].set_shader_parameter("online", true)
-			game.toast("RELAY ONLINE  /  REACH EXTRACTION", 180)
+			game.toast("ONLINE  /  REACH EXTRACTION", 180)
 			game.sound.play("switch")
 		return
 	for door: Gate in station.gates:
@@ -108,7 +110,7 @@ func interact(game, use: bool) -> void:
 		if door.tag == 2 and not fuse:
 			prompt = "LOCKED  /  FIND CYAN FUSE"
 		elif door.tag == 3 and not online:
-			prompt = "LOCKED  /  RESTART RELAY"
+			prompt = "LOCKED  /  " + action
 		else:
 			prompt = "[E]  REMOVE GRILLE" if door.tag == 4 else "[E]  OPEN DOOR"
 			if use:

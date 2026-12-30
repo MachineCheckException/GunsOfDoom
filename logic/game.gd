@@ -1,31 +1,100 @@
 extends "res://logic/first_person.gd"
-## The Spillway campaign.
+## A fresh station, player and combat state per chapter. The checkpoint stores only progress.
 const Station = preload("res://logic/station.gd")
 const Actor = preload("res://logic/actor.gd")
 const Mission = preload("res://logic/mission.gd")
 const Options = preload("res://logic/arena_options.gd")
+const CHAPTERS := [
+	{"scene": preload("res://scenes/spillway.tscn"), "title": "THE SPILLWAY", "name": "Водосброс", "action": "RESTART RELAY"},
+	{"scene": preload("res://scenes/intake.tscn"), "title": "INTAKE", "name": "Водозабор", "action": "START PUMP"},
+]
+const PROGRESS := "user://campaign.cfg"
+var chapter := 0
+var unlocked := 0
+var selected := 0
+var checkpoint := ""
 var actors: Array[Actor] = []
 var enemies := 0
 var mission := Mission.new()
 
-@onready var station: Station = $Spillway
+var station: Station
 @onready var reactor_light: OmniLight3D = $ReactorLight
 @onready var fuse_light: OmniLight3D = $FuseLight
 @onready var pad: MeshInstance3D = $Extraction
 
 func _ready() -> void:
-	for actor: Actor in station.get_node("Actors").get_children():
-		actors.append(actor)
-		if actor.enemy:
-			enemies += 1
 	configure()
+	var local := not automated and DisplayServer.get_name() != "headless"
+	if local:
+		checkpoint = PROGRESS
+		unlocked = read_progress(checkpoint)
+		chapter = unlocked
 	if mobile:
 		var options := Options.new()
-		var local := not automated and DisplayServer.get_name() != "headless"
 		options.read(Options.FILE if local else "", true)
 		for key: String in options.rows(Options.STICKS_TAB):
 			options.apply(self, key)
+	if not load_chapter(chapter):
+		load_chapter(0)
+
+static func read_progress(path: String) -> int:
+	var cfg := ConfigFile.new()
+	if path.is_empty() or cfg.load(path) != OK:
+		return 0
+	var value = cfg.get_value("campaign", "unlocked", 0)
+	return value if value is int and value >= 0 and value < CHAPTERS.size() else 0
+
+func load_chapter(index: int) -> bool:
+	if index < 0 or index >= CHAPTERS.size() or (index > unlocked and not automated):
+		return false
+	if not station or chapter != index:
+		actors.clear()
+		if station:
+			station.free()
+		station = CHAPTERS[index].scene.instantiate()
+		add_child(station)
+		enemies = 0
+		for actor: Actor in station.get_node("Actors").get_children():
+			actors.append(actor)
+			if actor.enemy:
+				enemies += 1
+		chapter = index
+	selected = chapter
 	reset()
+	toast("%02d / %02d   %s" % [chapter + 1, CHAPTERS.size(), CHAPTERS[chapter].title], 155)
+	return true
+
+func has_next() -> bool:
+	return chapter + 1 < CHAPTERS.size()
+
+func choose_chapter(direction: int) -> void:
+	selected = posmod(selected + direction, unlocked + 1)
+	hud.queue_redraw()
+	touch.queue_redraw()
+
+func _input(event: InputEvent) -> void:
+	if mode == Mode.PAUSE and event is InputEventKey and event.pressed and not event.echo:
+		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
+		if code in [KEY_LEFT, KEY_RIGHT]:
+			choose_chapter(1 if code == KEY_RIGHT else -1)
+			return
+	super(event)
+
+func change_mode(next: Mode) -> void:
+	selected = chapter
+	super(next)
+
+func restart_selection() -> void:
+	if selected == chapter:
+		reset()
+	else:
+		load_chapter(selected)
+
+func continue_round() -> void:
+	if mode == Mode.WON:
+		load_chapter(chapter + 1 if has_next() else 0)
+	else:
+		reset()
 
 func return_to_title() -> void:
 	switch_scene("res://scenes/dust_run.tscn")
@@ -48,7 +117,7 @@ func reset(next := Mode.PLAY) -> void:
 		var zone := station.room_at(actor.home)
 		var lux := zone.brightness if zone else 200
 		actor.reset(rng, clampf((lux + 35.0) / 255.0, 0.79, 1.0))
-	mission.reset(station)
+	mission.reset(station, CHAPTERS[chapter].action)
 	reactor_light.position = mission.terminal + Vector3.UP
 	fuse_light.position = mission.key_at + Vector3.UP * 0.55
 	pad.position = mission.pad + Vector3.UP * 0.009
@@ -104,5 +173,12 @@ func hurt(amount: int, from: Vector3) -> void:
 		change_mode(Mode.DEAD)
 
 func victory() -> void:
+	if has_next() and chapter + 1 > unlocked:
+		unlocked = chapter + 1
+		if not checkpoint.is_empty():
+			var cfg := ConfigFile.new()
+			cfg.set_value("campaign", "unlocked", unlocked)
+			if cfg.save(checkpoint) != OK:
+				push_warning("Could not save campaign checkpoint")
 	sound.play("item")
 	change_mode(Mode.WON)

@@ -10,7 +10,7 @@ const SHORTCUTS := ["teams", "bot", "roam", "campaign", "friends", "duel", "rang
 const TITLES := ["Играть", "Настройки", "Выход"]
 const MODE_TITLES := ["С друзьями", "Бой с ботом", "Командный бой", "Свободная игра", "Дуэль", "Кампания", "Тир", "Назад"]
 const SUBTITLES := ["Свои правила и команды", "Тренировка один на один",
-	"%d на %d с ботами" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], "Dust II без противников", "Один на один по сети", "The Spillway", "Мишени от 1 до 40 м"]
+	"%d на %d с ботами" % [Wire.TEAM_SIZE, Wire.TEAM_SIZE], "Dust II без противников", "Один на один по сети", "Сюжетные главы", "Мишени от 1 до 40 м"]
 const HOME_RECTS := [Rect2(0, 122, 200, 41), Rect2(0, 169, 200, 34), Rect2(0, 208, 200, 34)]
 const MODE_RECTS := [Rect2(0, 46, 209, 48), Rect2(216, 46, 209, 48),
 	Rect2(0, 100, 209, 48), Rect2(216, 100, 209, 48),

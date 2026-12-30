@@ -18,6 +18,8 @@ const TAP_SLOP := 7.0
 const TAP_MSEC := 320
 @onready var game: Session = $"../.."
 @onready var dust := game as Run
+const Campaign = preload("res://logic/game.gd")
+@onready var campaign := game as Campaign
 var move_sensitivity := 1.0
 var fire_sensitivity := 1.0
 var fire_direction := Vector2.ONE
@@ -427,11 +429,15 @@ func _menu_touch(pos: Vector2) -> void:
 		Mode.PAUSE:
 			if _area(0).has_point(pos):
 				game.change_mode(Mode.PLAY)
+			elif campaign and campaign.unlocked > 0 and _chapter_arrow(-1).has_point(pos):
+				campaign.choose_chapter(-1)
+			elif campaign and campaign.unlocked > 0 and _chapter_arrow(1).has_point(pos):
+				campaign.choose_chapter(1)
 			elif _area(1).has_point(pos):
 				if dust and (dust.connecting or dust.online):
 					dust.leave_match()
 				else:
-					game.reset()
+					game.restart_selection()
 			elif _area(2).has_point(pos):
 				game.return_to_title()
 			elif _can_join() and _area(3).has_point(pos):
@@ -453,7 +459,7 @@ func _menu_touch(pos: Vector2) -> void:
 				game.change_mode(Mode.PLAY)
 		Mode.DEAD, Mode.WON:
 			if _area(1).has_point(pos):
-				game.reset()
+				game.continue_round()
 			elif _area(2).has_point(pos):
 				game.return_to_title()
 
@@ -476,6 +482,10 @@ func _area(i: int) -> Rect2:
 		else:
 			box.size.x = width
 	return box
+
+func _chapter_arrow(side: int) -> Rect2:
+	var row := _area(1)
+	return Rect2(Vector2(row.position.x if side < 0 else row.end.x - 42, row.position.y), Vector2(42, row.size.y))
 
 func _option(i: int) -> Rect2:
 	return Rect2(center + Vector2(-123 + i * 126, 74), Vector2(120, 32))
@@ -508,7 +518,9 @@ func _menu() -> void:
 	var live: bool = dust and dust.online and not dust.bot_mode
 	var playing: bool = dust and dust.online
 	var title := "Бой продолжается" if live else "Пауза"
-	var hint := "Dust II" if dust else "The Spillway"
+	var hint := "Dust II"
+	if campaign:
+		hint = "Глава %d    %s" % [campaign.chapter + 1, campaign.CHAPTERS[campaign.chapter].name]
 	if playing:
 		var team: String = Run.TEAM_LABELS[dust.local_team].capitalize() if dust.team_mode else ("С ботом" if dust.bot_mode else "Дуэль")
 		if dust.friends and not dust.team_mode:
@@ -537,12 +549,23 @@ func _menu() -> void:
 		else:
 			panel_button(_option(0), "Включить звук" if game.sound.muted else "Выключить звук", false, false, 12)
 			panel_button(_option(1), "Обзор   " + AIM_NAMES[_aim_index], false, false, 12)
-		panel_button(_area(1), action, false, false, 13)
+		var row := _area(1)
+		if campaign and campaign.unlocked > 0:
+			panel_button(_chapter_arrow(-1), "‹")
+			panel_button(_chapter_arrow(1), "›")
+			row = row.grow_individual(-47, 0, -47, 0)
+			action = "Заново" if campaign.selected == campaign.chapter else "%d. %s" % [campaign.selected + 1, campaign.CHAPTERS[campaign.selected].name]
+		panel_button(row, action, false, false, 13)
 	else:
 		var won := game.mode == Mode.WON
-		caption(cx, cy - 76, "Связь восстановлена" if won else "Сигнал потерян", 18, ORANGE if won else DANGER, MID, true)
+		var more := won and campaign and campaign.has_next()
+		var result := "Глава пройдена" if more else "Кампания пройдена"
+		caption(cx, cy - 76, result if won else "Сигнал потерян", 18, ORANGE if won else DANGER, MID, true)
 		caption(cx, cy - 43, "Часовые   %d       Время   %d с" % [game.combat.kills, int(game.seconds)], 12, LIGHT, MID)
-		panel_button(_area(1), "Сыграть снова", true)
+		var next := "Повторить главу"
+		if won:
+			next = "Дальше    " + str(campaign.CHAPTERS[campaign.chapter + 1].name) if more else "Начать с первой главы"
+		panel_button(_area(1), next, true)
 	panel_button(_area(2), "Главное меню")
 
 func _controls() -> void:

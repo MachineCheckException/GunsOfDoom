@@ -169,14 +169,22 @@ func _input(event: InputEvent) -> void:
 			if accept or key == KEY_ESCAPE:
 				change_mode(Mode.PLAY)
 			elif key == KEY_R:
-				reset()
+				restart_selection()
 			elif key == KEY_Q:
 				return_to_title()
 		Mode.DEAD, Mode.WON:
-			if accept or key == KEY_R:
+			if accept:
+				continue_round()
+			elif key == KEY_R:
 				reset()
 			elif key == KEY_ESCAPE:
 				return_to_title()
+
+func restart_selection() -> void:
+	reset()
+
+func continue_round() -> void:
+	reset()
 
 func reset(_next := Mode.PLAY) -> void:
 	pass

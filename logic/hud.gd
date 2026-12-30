@@ -105,7 +105,7 @@ func _map(p: Player) -> void:
 		draw_line(pos, fin, PAPER, 1)
 	bar(0, 0, 480, 22, DARK)
 	bar(0, 250, 480, 20, DARK)
-	label(12, 8, "09  /  SITE MAP")
+	label(12, 8, "%02d  /  %s" % [game.chapter + 1, game.CHAPTERS[game.chapter].title])
 	label(12, 257, game.mission.objective(), game.mission.color())
 	label(367, 257, "TAP TO CLOSE" if game.mobile else "TAB   CLOSE MAP", MUTED)
 	label(338, 8, "SIMULATION PAUSED", GOLD)
@@ -121,18 +121,23 @@ func _overlay() -> void:
 		label(115, 111, "MOUSE   AIM        LMB      FIRE", MUTED)
 		label(115, 125, "E       USE        1 / 2    WEAPON", MUTED)
 		label(115, 139, "TAB     MAP        F11      FULLSCREEN", MUTED)
-		label(115, 153, "M       SOUND OFF  R        RESTART" if game.sound.muted else "M       SOUND ON   R        RESTART", MUTED)
-		label(115, 167, "P       256 COLORS" if game.indexed else "P       TRUE COLOR", MUTED)
+		label(115, 153, "M       SOUND OFF  P        PALETTE" if game.sound.muted else "M       SOUND ON   P        PALETTE", MUTED)
+		var action := "RESTART" if game.selected == game.chapter else "START"
+		var pick := "< %02d   %s >" % [game.selected + 1, game.CHAPTERS[game.selected].title]
+		label(115, 167, "R       %s    %s" % [action, pick], GOLD)
 		centered(240, 184, "ESC  /  RESUME", AQUA, 2)
 		centered(240, 209, "Q  /  RETURN TO TITLE", MUTED)
 	else:
 		var combat := game.combat
 		var clock := int(game.seconds)
 		var accuracy := int(combat.hits * 100.0 / maxi(1, combat.shots))
-		centered(240, 61, "SIGNAL LOST" if dead else "RELAY ONLINE", CORAL if dead else AQUA, 3)
+		var more := game.has_next()
+		var title := "CHAPTER CLEAR" if more else "CAMPAIGN CLEAR"
+		centered(240, 61, "SIGNAL LOST" if dead else title, CORAL if dead else AQUA, 3)
 		label(132, 106, "TIME      %d:%02d" % [int(clock / 60.0), clock % 60])
 		label(132, 122, "SENTRIES  %d / %d" % [combat.kills, game.enemies])
 		label(132, 138, "ACCURACY  %d%%" % accuracy)
 		label(132, 154, "SECRET    %d / 1" % int(game.mission.secret), GOLD)
-		centered(240, 185, "ENTER  /  RETRY", GOLD, 2)
-		centered(240, 210, "ESC  /  TITLE", MUTED)
+		var action := "NEXT CHAPTER" if more else "START OVER"
+		centered(240, 185, "ENTER  /  " + ("RETRY" if dead else action), GOLD, 2)
+		centered(240, 210, "R  /  RETRY      ESC  /  TITLE", MUTED)
