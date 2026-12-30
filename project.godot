@@ -13,10 +13,12 @@ config_version=5
 config/name="Dusk Relay"
 config/version="0.32.0"
 config/description="Dust II deathmatch, free roam and The Spillway"
-run/main_scene="res://scenes/dust_run.tscn"
+run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 boot_splash/bg_color=Color(0.043, 0.071, 0.102, 1)
-boot_splash/show_image=false
+boot_splash/image="res://art/ui/title.png"
+boot_splash/fullsize=false
+boot_splash/use_filter=false
 config/icon="res://art/ui/icon.png"
 
 [display]
