@@ -64,9 +64,6 @@ static func flame_size(which: int) -> float:
 		HAMMER: return 1.42
 		_: return 1.0
 
-static func swing(age: float) -> float:
-	return smoothstep(0.048, 0.170, age) * (1.0 - smoothstep(0.210, 0.505, age))
-
 static func side_for(rounds: int) -> int:
 	# Two loaded barrels, or two magazines of twelve. Count before firing.
 	return 1 if rounds % 2 == 0 else -1

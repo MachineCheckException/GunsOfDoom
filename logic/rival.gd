@@ -8,6 +8,7 @@ const RemoteMotion = preload("res://logic/remote_motion.gd")
 const Equipment = preload("res://logic/view_weapon.gd")
 const Extra = Equipment.Extra
 const Motion = Equipment.Motion
+const BladeRig = preload("res://logic/blade_rig.gd")
 const Ballistics = preload("res://logic/ballistics.gd")
 const Runner = preload("res://logic/runner.gd")
 const Options = preload("res://logic/arena_options.gd")
@@ -78,6 +79,8 @@ var _unit: Node3D
 var _hips: Node3D
 var _spine: Node3D
 var _arm: MeshInstance3D
+var _blade_rig: BladeRig
+var _cut := Equipment.Blade.new()
 var _rifle_arms: Mesh
 var _loader: ArrayMesh
 var _rack_home: Vector3
@@ -210,6 +213,7 @@ func _equip(suit: int, prefab: PackedScene) -> void:
 		_guns.clear()
 		_legs.clear()
 	# Ember's split goggles for red, Tide's broad visor for yellow.
+	_blade_rig = null
 	_compact = prefab != null
 	_unit = (prefab if _compact else ACTORS[suit]).instantiate()
 	_unit.name = "Tide" if suit == 0 else "Ember"
@@ -271,6 +275,9 @@ func _mount(index: int) -> void:
 
 func _show_weapon(id: int, reset := true) -> void:
 	weapon = id
+	if reset:
+		_cut.clear()
+	_rack.basis = Basis.IDENTITY
 	var index := weapon - 1
 	if not _guns[index]:
 		_mount(index)
@@ -290,6 +297,13 @@ func _show_weapon(id: int, reset := true) -> void:
 		_light.position = _flash.position + Vector3.FORWARD * 0.055
 	if not _compact:
 		_arm.mesh = Distant.pistol_arms(_rifle_arms) if pistol else _rifle_arms
+		if id == Motion.BLADE:
+			if not _blade_rig:
+				_blade_rig = BladeRig.new(_arm, _rack, _unit.name)
+			_arm.mesh = null
+			_blade_rig.pose(_rack, _cut.offset(_since_fire))
+		if _blade_rig:
+			_blade_rig.show_parts(id == Motion.BLADE)
 		if id == Motion.TWIN:
 			_arm.mesh = Extra.twin_arms(_rifle_arms)
 		if id >= Extra.FIRST:
@@ -353,6 +367,8 @@ func begin_recording(who: int, side: int, gun: int) -> void:
 	_motion = 0.0
 	_phase = 0.0
 	_shot = 0.0
+	_cut.clear()
+	_since_fire = 1.0
 	if rebuild:
 		weapon = gun
 		_equip(1 - team if team >= 0 else slot % 2, null)
@@ -454,6 +470,8 @@ func is_crouched() -> bool:
 
 func fire(rounds_before := -1) -> void:
 	if alive:
+		if weapon == Motion.BLADE:
+			_cut.strike(_since_fire)
 		_since_fire = 0
 		_shot = 1.0
 		if weapon >= Extra.FIRST:
@@ -585,9 +603,18 @@ func _pose(velocity: Vector3, yaw: float, pitch: float, dt: float) -> void:
 			0.38 * collapse - 0.38 * lift_weapon)
 	_arm.position.z = -0.026 + (0.021 if weapon == Ballistics.PISTOL else 0.047) * _shot + 0.063 * lift_weapon - 0.065 * collapse
 	if weapon == Motion.BLADE:
-		var cut := Motion.swing(_since_fire)
-		_arm.rotation += Vector3(0.113, 0.923, 0.59) * cut
-		_arm.position.z -= 0.104 * cut
+		var change := _cut.offset(_since_fire)
+		# The torso follows the shoulder a little. Keep the free fist up
+		# and the eyes on target throughout the cut.
+		var turn := -change.origin.x * 0.72
+		_spine.rotation.y += turn
+		if _compact:
+			_arm.rotation.y += turn * 2.9
+			_arm.rotation.z += change.basis.get_euler().z * 0.54
+			_arm.position.z += change.origin.z * 0.57
+		else:
+			_head.rotation.y = -turn
+			_blade_rig.pose(_rack, change)
 	elif weapon == Motion.TWIN:
 		_arm.rotation.z -= _action_pose.side * 0.049 * _shot
 	elif weapon == Motion.HAMMER:
@@ -647,6 +674,8 @@ func _show_flash(flash: float) -> void:
 			_light.light_energy = flash * 3.4
 
 func _action(t: float) -> void:
+	if weapon == Motion.BLADE:
+		return
 	if weapon >= Extra.FIRST and t <= 0.0:
 		if _arm.mesh == _loader:
 			_arm.mesh = Distant.pistol_arms(_rifle_arms) if weapon == Motion.JUDGE else _rifle_arms

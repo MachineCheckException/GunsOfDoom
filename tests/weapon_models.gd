@@ -289,7 +289,12 @@ func _extra_operator(actor: Rival, state: Dictionary, depth: float) -> void:
 		_check(actor._flash.visible == (id not in [Motion.BLADE, Motion.BOLT]), "operator flash")
 		if id == Motion.BLADE:
 			actor._process(0.13)
-			_check(actor._arm.rotation.y > 0.6, "operator slash")
+			if actor._compact:
+				_check(actor._arm.rotation.y > 0.42, "distant slash silhouette")
+			else:
+				var rig := actor._blade_rig
+				_check(rig and rig.fist.visible and rig.upper.visible, "operator right arm")
+				_check(actor._rack.position.x < 0 and rig.sleeve.basis.get_rotation_quaternion().get_angle() > 0.25, "close slash")
 		if id in [Motion.TWIN, Motion.DOUBLE]:
 			actor._process(0.13)
 			actor.fire()
