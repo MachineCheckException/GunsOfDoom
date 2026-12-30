@@ -9,6 +9,8 @@ const Combat = preload("res://logic/combat.gd")
 var action := "RESTART RELAY"
 var fuse := false
 var online := false
+var auxiliary := false
+var aux_panel: Marker3D
 var secret := false
 var prompt := ""
 var key_at: Vector3
@@ -19,16 +21,25 @@ func reset(station: Station, task := "RESTART RELAY") -> void:
 	action = task
 	fuse = false
 	online = false
+	auxiliary = false
+	aux_panel = station.get_node_or_null("AuxTerminal")
 	secret = false
 	prompt = ""
 	key_at = station.get_node("Actors/Fuse").position
 	terminal = station.get_node("Terminal").position
 	pad = station.get_node("Pad").position
 
+func needs_auxiliary() -> bool:
+	return fuse and aux_panel != null and not auxiliary
+
 func goal() -> Vector3:
+	if needs_auxiliary():
+		return aux_panel.position
 	return pad if online else (terminal if fuse else key_at)
 
 func objective() -> String:
+	if needs_auxiliary():
+		return "START AUX FEED"
 	return "REACH EXTRACTION" if online else (action if fuse else "FIND THE FUSE")
 
 func color() -> Color:
@@ -88,14 +99,27 @@ func _within_reach(game, box: Rect2) -> bool:
 	near -= offset.normalized() * 0.035
 	return game.sight(player.eye(), Vector3(near.x, player.eye().y, near.y))
 
+func _panel(game, at: Vector3) -> bool:
+	return _within_reach(game, Rect2(Vector2(at.x, at.z) - Vector2.ONE * 0.5, Vector2.ONE))
+
 func interact(game, use: bool) -> void:
 	prompt = ""
 	var station: Station = game.station
 	if online and Combat.flat_distance(game.player.position, pad) < 1.02:
 		game.victory()
 		return
-	var console := Rect2(Vector2(terminal.x, terminal.z) - Vector2.ONE * 0.5, Vector2.ONE)
-	if fuse and not online and _within_reach(game, console):
+	if needs_auxiliary() and _panel(game, aux_panel.position):
+		prompt = "[E]  START AUX FEED"
+		if use:
+			auxiliary = true
+			prompt = ""
+			game.toast("AUX ONLINE  /  START FURNACE", 155)
+			game.sound.play("switch")
+		return
+	if fuse and not online and _panel(game, terminal):
+		if needs_auxiliary():
+			prompt = "LOCKED  /  AUX POWER REQUIRED"
+			return
 		prompt = "[E]  " + action
 		if use:
 			online = true
@@ -110,7 +134,7 @@ func interact(game, use: bool) -> void:
 		if door.tag == 2 and not fuse:
 			prompt = "LOCKED  /  FIND CYAN FUSE"
 		elif door.tag == 3 and not online:
-			prompt = "LOCKED  /  " + action
+			prompt = "LOCKED  /  " + objective()
 		else:
 			prompt = "[E]  REMOVE GRILLE" if door.tag == 4 else "[E]  OPEN DOOR"
 			if use:

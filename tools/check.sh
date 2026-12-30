@@ -226,6 +226,7 @@ run_check --headless --script res://tests/device_audio.gd
 run_check --headless --fixed-fps 70 --script res://tests/systems.gd
 run_check --headless --fixed-fps 70 --script res://tests/route.gd
 run_check --headless --fixed-fps 70 --script res://tests/intake_route.gd
+run_check --headless --fixed-fps 70 --script res://tests/foundry_route.gd
 run_check --headless --fixed-fps 70 --script res://tests/campaign.gd
 run_check --headless --fixed-fps 70 --script res://tests/campaign.gd -- --touch --mute
 if [ "${1:-}" = "--network" ]; then

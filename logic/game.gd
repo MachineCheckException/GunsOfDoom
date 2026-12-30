@@ -7,6 +7,7 @@ const Options = preload("res://logic/arena_options.gd")
 const CHAPTERS := [
 	{"scene": preload("res://scenes/spillway.tscn"), "title": "THE SPILLWAY", "name": "Водосброс", "action": "RESTART RELAY"},
 	{"scene": preload("res://scenes/intake.tscn"), "title": "INTAKE", "name": "Водозабор", "action": "START PUMP"},
+	{"scene": preload("res://scenes/foundry.tscn"), "title": "FOUNDRY", "name": "Литейная", "action": "START FURNACE"},
 ]
 const PROGRESS := "user://campaign.cfg"
 var chapter := 0
@@ -156,7 +157,9 @@ func refresh_view() -> void:
 	player.update_camera()
 	for actor in actors:
 		actor.animate(seconds, player.camera.global_position)
-	fuse_light.visible = not mission.fuse
+	fuse_light.visible = not mission.fuse or mission.needs_auxiliary()
+	if mission.needs_auxiliary():
+		fuse_light.position = mission.aux_panel.position + Vector3.UP
 	fuse_light.light_energy = 1.3 + sin(seconds * 3.0) * 0.35
 	reactor_light.light_color = Color("5bffd7") if mission.online else Color("ff6119")
 	reactor_light.light_energy = 1.4 + sin(seconds * 4.0) * 0.24
