@@ -15,6 +15,8 @@ var winner := -1
 var custom_clock := false
 var custom_score := false
 var own_departures := false
+var _pressed := 0
+var _ignore_until_up := 0
 
 func _init(host) -> void:
 	room = host
@@ -68,6 +70,34 @@ func struck(_attacker, _victim, _amount: int) -> void:
 
 func leave(_f, _member: Dictionary) -> void:
 	pass
+
+func down(_victim, _attacker) -> bool:
+	return false
+
+func vulnerable(_f) -> bool:
+	return true
+
+func shop(_f) -> bool:
+	return true
+
+func command(_f, _cmd) -> void:
+	pass
+
+func press(f, held: bool) -> void:
+	var bit: int = 1 << f.slot
+	if not held:
+		_pressed &= ~bit
+		_ignore_until_up &= ~bit
+	elif not (_ignore_until_up & bit):
+		_pressed |= bit
+
+func interacting(f) -> bool:
+	return bool(_pressed & (1 << f.slot))
+
+func release(f) -> void:
+	var bit: int = 1 << f.slot
+	_ignore_until_up |= _pressed & bit
+	_pressed &= ~bit
 
 func frozen(f) -> bool:
 	return bool(status.get("frozen", 0) & (1 << f.slot))

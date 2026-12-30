@@ -257,6 +257,8 @@ func _move_connection(old_peer: int, new_peer: int) -> void:
 		fighters.erase(old_peer)
 		fighters[new_peer] = f
 		f.id = new_peer
+		if variant:
+			variant.press(f, false)
 		# Keep the body, inventory, life, lag history and combat accounting.
 		# Only the input sequence belongs to the old connection.
 		f.held_aim = false
@@ -330,14 +332,15 @@ func depart(peer: int) -> void:
 func _depart_live(peer: int, member: Dictionary) -> void:
 	var f := fighters[peer]
 	if variant:
+		variant.press(f, false)
 		variant.leave(f, member)
 	if race.needed:
 		race.leave(f.slot, tick)
-	if not _has_opponents():
+	if (variant and variant.done) or (not _has_opponents() and not (variant and variant.own_departures)):
 		var survivor: Dictionary = members.values()[0]
 		var victor: int = survivor.slot if rules.mode == Rules.FFA else Wire.side(survivor.slot)
 		var departed := _row(member, f)
-		_finish(Rules.LEFT, victor)
+		_finish(Rules.LEFT, variant.winner if variant and variant.done else victor)
 		_results.append(departed)
 		return
 	if rules.bots and not rules.get("bot_limit", 0):
@@ -592,7 +595,24 @@ func _direct_damage(attacker: Fighter, target: Fighter, _zone: int, power: int) 
 		_struck_head = true
 	return 100 if Rules.chamber(rules) and power > 0 else power
 
+func _is_contact(f: Fighter) -> bool:
+	return super._is_contact(f) and not (variant and variant.frozen(f))
+
+func _apply_hit(f: Fighter, enemy: Fighter, power: int, zone: int, start: Vector3) -> void:
+	if not variant or variant.vulnerable(enemy):
+		super._apply_hit(f, enemy, power, zone, start)
+
+func _record_damage(attacker: Fighter, victim: Fighter, amount: int) -> void:
+	super._record_damage(attacker, victim, amount)
+	if variant and amount > 0:
+		variant.struck(attacker, victim, amount)
+
 func _die(victim: Fighter, attacker: Fighter) -> void:
+	if variant and not victim.eliminated and victim.respawn <= 0 and fighters.get(victim.id) == victim:
+		variant.release(victim)
+		if variant.down(victim, attacker):
+			_drop_contacts(victim.body)
+			return
 	var before := victim.deaths
 	super._die(victim, attacker)
 	if before == victim.deaths:
@@ -614,9 +634,25 @@ func _die(victim: Fighter, attacker: Fighter) -> void:
 		attacker.held_aim = false
 	changed.emit()
 
+func _move(f: Fighter, delta: float) -> bool:
+	if variant and f.body.hp > 0 and variant.frozen(f):
+		# Acknowledge every held command without deferring any movement,
+		# reload or shot until the freeze wears off.
+		if not f.queue.is_empty():
+			f.ack = f.queue.back().seq
+			f.queue.clear()
+		f.skipped = 0
+		f.held_aim = false
+		f.body.velocity = Vector3.ZERO
+		f.body.clear_aim()
+		return false
+	return super._move(f, delta)
+
 func _next_command(f: Fighter, delta: float) -> Command:
 	var received := not f.queue.is_empty()
 	var cmd := super._next_command(f, delta)
+	if cmd and variant:
+		variant.command(f, cmd)
 	if cmd and race.needed:
 		race.filter_trigger(f.slot, cmd, received)
 	return cmd
@@ -626,7 +662,7 @@ func _reward(f: Fighter, reason: int) -> void:
 		super._reward(f, reason)
 
 func buy(f: Fighter, data: PackedByteArray) -> bool:
-	if phase != Rules.LIVE or not Rules.shop_enabled(rules):
+	if phase != Rules.LIVE or not Rules.shop_enabled(rules) or (variant and not variant.shop(f)):
 		return false
 	if data.size() < 6 or (not rules.get("shields", true) and Ballistics.shield_capacity(data[5])):
 		return false

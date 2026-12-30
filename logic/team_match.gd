@@ -266,11 +266,14 @@ func _invalidate_contacts() -> void:
 		side.alive.clear()
 		side.listeners.clear()
 
+func _is_contact(f: Fighter) -> bool:
+	return f.body.hp > 0 and f.team >= 0
+
 func _refresh_contacts() -> void:
 	if not _contacts_dirty:
 		return
 	for f: Fighter in fighters.values():
-		if f.body.hp > 0 and f.team >= 0:
+		if _is_contact(f):
 			_sides[f.team].alive.append(f.body)
 			if f.bot:
 				_sides[f.team].listeners.append(f)

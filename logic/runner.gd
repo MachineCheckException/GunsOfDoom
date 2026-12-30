@@ -46,6 +46,7 @@ var slide_ticks := 0
 var slide_wait := 0
 var _ran := false
 var _duck_down := false
+var movement_scale := 1.0
 var _entry_speed := 0.0
 var stable_view := false
 var soft_flash := false
@@ -128,6 +129,7 @@ func reset_inventory(free_roam := false) -> void:
 		ballistics.profile = weapon
 
 func lose_loadout() -> void:
+	movement_scale = 1.0
 	previous = 0
 	single_primary = false
 	shop_mask = Ballistics.SHOP_MASK
@@ -523,6 +525,7 @@ func run_tick(cmd: Command, delta: float, sound: Sound) -> void:
 				speed = minf(speed, 3.3)
 		if cmd.aim and aim_rules and can_aim():
 			speed = minf(speed, Ballistics.AIM_SPEED[weapon - 1])
+		speed *= movement_scale
 		var goal := (face * wish.x + Vector3(-face.z, 0, face.x) * wish.y) * speed
 		var planar := Vector3(velocity.x, 0, velocity.z)
 		var impulse := (50.0 if wish.is_zero_approx() else 46.0) * delta

@@ -187,12 +187,38 @@ func _relay() -> void:
 	var result := Packet.state(Packet.packets(room.state())[0], 1)
 	check(result.winner == 0 and result.red == 2 and result.phase == Rules.RESULTS, "two full laps")
 
+func _interaction() -> void:
+	begin(Rules.preset(Rules.RELAY), 4)
+	var f := room.fighters[1]
+	var v := room.variant
+	v.status.frozen = 1 << f.slot
+	f.body.velocity = Vector3.RIGHT * 4
+	f.queue.append({"seq": 7})
+	check(not room._move(f, DT) and f.ack == 7 and f.queue.is_empty() and f.body.velocity.is_zero_approx(), "freeze drains input")
+	check(not room._is_contact(f), "no frozen target")
+	v.press(f, true)
+	check(v.interacting(f), "rescue can be held while frozen")
+	v.release(f)
+	v.press(f, true)
+	check(not v.interacting(f), "holding through consume cannot restart")
+	v.press(f, false)
+	v.press(f, true)
+	check(v.interacting(f), "next press")
+	var token := room.suspend(1, 200)
+	check(not v.interacting(f) and room.reclaim(token, 1, 201), "no phantom holds on reconnect")
+	v.status.frozen = 0
+	check(room._is_contact(f), "active again")
+	f.body.movement_scale = 1.15
+	room._spawn(f)
+	check(f.body.movement_scale == 1.0, "life resets speed")
+
 func _run() -> void:
 	_heads()
 	_friends()
 	_mirror()
 	_hunt()
 	_relay()
+	_interaction()
 	if not failed:
 		print("PASS short modes checks=", checks)
 	quit(int(failed))
