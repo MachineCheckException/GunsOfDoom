@@ -3,6 +3,7 @@ extends Node3D
 ## independent physics loops and worlds, but use the same commands and weapons.
 const Player = preload("res://logic/player.gd")
 const Command = preload("res://logic/controls.gd")
+const Gamepad = preload("res://logic/gamepad.gd")
 const Sound = preload("res://logic/sound.gd")
 const Combat = preload("res://logic/combat.gd")
 
@@ -14,9 +15,11 @@ var note := ""
 var note_time := 0
 @export_range(0.0001, 0.03, 0.0001) var sensitivity := 0.0025
 var indexed := false
+var invert_y := false
 var automated := false
 var mobile := false
 var rng := RandomNumberGenerator.new()
+var gamepad := Gamepad.new()
 var _pending := Command.new()
 var _closing := false
 
@@ -29,6 +32,7 @@ var _closing := false
 @onready var palette: ColorRect = $Palette/Colors
 
 func configure() -> void:
+	Input.joy_connection_changed.connect(_joy_connection_changed)
 	var args := OS.get_cmdline_user_args()
 	mobile = OS.has_feature("android") or "--touch" in args
 	touch.visible = mobile
@@ -66,6 +70,7 @@ func switch_scene(path: String) -> void:
 func change_mode(next: Mode) -> void:
 	mode = next
 	_pending = Command.new()
+	gamepad.release_all()
 	if mobile:
 		touch.release_all()
 	elif not automated and DisplayServer.get_name() != "headless":
@@ -78,6 +83,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_request_exit()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		gamepad.release_all()
 		_focus_lost()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and mobile:
 		navigate_back()
@@ -110,7 +116,38 @@ func _request_exit() -> void:
 		await get_tree().create_timer(0.1, true, false, true).timeout
 	get_tree().quit()
 
+func _joy_connection_changed(device: int, connected: bool) -> void:
+	if not connected and device == gamepad.device:
+		gamepad.disconnect_device()
+		if mode == Mode.PLAY:
+			change_mode(Mode.PAUSE)
+
+func _gamepad_layer() -> Gamepad.Layer:
+	match mode:
+		Mode.PLAY: return Gamepad.Layer.PLAY
+		Mode.PAUSE: return Gamepad.Layer.PAUSE
+		Mode.MAP: return Gamepad.Layer.MAP
+		Mode.SETTINGS: return Gamepad.Layer.SETTINGS
+		Mode.ARMORY: return Gamepad.Layer.SHOP
+		Mode.DEAD, Mode.WON: return Gamepad.Layer.RESULT
+	return Gamepad.Layer.MENU
+
 func _input(event: InputEvent) -> void:
+	if event is InputEventJoypadMotion or event is InputEventJoypadButton:
+		get_viewport().set_input_as_handled()
+		var key := gamepad.translate(event, _gamepad_layer())
+		# The viewport won't forward a synthetic Enter to the focused LineEdit.
+		if key and key.keycode == KEY_ENTER and mode == Mode.FRIENDS:
+			var field := get_viewport().gui_get_focus_owner() as LineEdit
+			if field and field.is_editing():
+				field.text_submitted.emit(field.text)
+				return
+		if key:
+			_route_input(key)
+		return
+	_route_input(event)
+
+func _route_input(event: InputEvent) -> void:
 	if mobile:
 		if event is InputEventScreenTouch or event is InputEventScreenDrag:
 			touch.handle_touch(event)
@@ -198,12 +235,16 @@ func play_key(_key: int) -> void:
 func return_to_title() -> void:
 	reset(Mode.TITLE)
 
-func take_command() -> Command:
+func take_command(delta := 1.0 / 70.0) -> Command:
 	var cmd := _pending
 	_pending = Command.new()
 	cmd.sample_held()
 	if mobile:
 		touch.sample(cmd)
+	if mode == Mode.PLAY:
+		gamepad.sample(cmd, delta)
+	if invert_y:
+		cmd.look.y = -cmd.look.y
 	return cmd
 
 func trace(a: Vector3, b: Vector3) -> Dictionary:

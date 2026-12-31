@@ -9,6 +9,9 @@ const STICKS_TAB := 4
 const GYRO_TAB := 5
 const COMFORT_TAB := 6
 const HELP_TAB := 7
+const PAD_TAB := 8
+const PAD_SPEED := [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0]
+const PAD_DEAD := [0.0, 0.02, 0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.2, 0.22, 0.24, 0.26, 0.28, 0.3, 0.32]
 const GYRO_MODE := ["Выкл.", "В прицеле", "Всегда"]
 const GYRO_SPEED := [0.25, 0.4, 0.5, 0.65, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.5, 3.0]
 const MOVE_SPEED := [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4, 1.5]
@@ -28,6 +31,7 @@ const CHOICES := {
 	"restore": TOGGLE, "touch": LOOK, "mouse": LOOK, "ads": ZOOM_SPEED, "invert": TOGGLE,
 	"move_stick": MOVE_SPEED, "fire_swipe": FIRE_SPEED, "swipe_invert_x": TOGGLE, "swipe_invert_y": TOGGLE,
 	"gyro_mode": GYRO_MODE, "gyro_speed": GYRO_SPEED, "gyro_invert_x": TOGGLE, "gyro_invert_y": TOGGLE,
+	"pad_look": PAD_SPEED, "pad_move_dead": PAD_DEAD, "pad_look_dead": PAD_DEAD,
 	"fps": FRAME_LIMIT, "quality": QUALITY, "scale": SCALE, "palette": TOGGLE, "fullscreen": TOGGLE, "opacity": OPACITY,
 	"sound": TOGGLE, "gun": LEVEL, "step": LEVEL, "effects": LEVEL,
 	"damage": TOGGLE, "threat": TOGGLE, "stats": TOGGLE, "dot": ["ЯНТАРЬ", "БИРЮЗА", "ЛАЙМ", "БЕЛЫЙ"]
@@ -38,6 +42,7 @@ const DEFAULTS := {
 	"restore": 1, "touch": 1, "mouse": 1, "ads": 4, "invert": 0,
 	"move_stick": 5, "fire_swipe": 8, "swipe_invert_x": 0, "swipe_invert_y": 0,
 	"gyro_mode": 0, "gyro_speed": 5, "gyro_invert_x": 0, "gyro_invert_y": 0,
+	"pad_look": 6, "pad_move_dead": 9, "pad_look_dead": 8,
 	"fps": 2, "quality": Quality.MEDIUM, "scale": PRESET_SCALE[Quality.MEDIUM], "palette": 0, "fullscreen": 0, "opacity": 4,
 	"sound": 1, "gun": 5, "step": 5, "effects": 5,
 	"damage": 1, "threat": 1, "stats": 0, "dot": 0
@@ -122,10 +127,14 @@ func rows(tab: int) -> Array:
 		2: return ["fps", "quality", "palette", "opacity" if mobile else "fullscreen"]
 		3: return ["sound", "gun", "step", "effects"]
 		HELP_TAB: return ["assist", "peek"]
+		PAD_TAB: return ["pad_look", "pad_move_dead", "pad_look_dead"]
 		COMFORT_TAB: return ["shake", "flash", "awards", "replay"]
 		STICKS_TAB: return ["move_stick", "fire_swipe", "swipe_invert_x", "swipe_invert_y"] if mobile else []
 		GYRO_TAB: return ["gyro_mode", "gyro_speed", "gyro_invert_x", "gyro_invert_y"] if mobile else []
 		_: return []
+
+func multiplier(key: String) -> float:
+	return CHOICES[key][values[key]]
 
 func display(key: String) -> String:
 	var choice: Variant = CHOICES[key][values[key]]
@@ -184,6 +193,9 @@ func apply(game, key: String) -> void:
 		"gyro_speed": game.touch.gyro.sensitivity = GYRO_SPEED[value]
 		"gyro_invert_x": game.touch.gyro.direction.x = -1.0 if enabled else 1.0
 		"gyro_invert_y": game.touch.gyro.direction.y = -1.0 if enabled else 1.0
+		"pad_look": game.gamepad.speed = multiplier(key)
+		"pad_move_dead": game.gamepad.move_dead = multiplier(key)
+		"pad_look_dead": game.gamepad.look_dead = multiplier(key)
 		"mouse": game.sensitivity = _base_sensitivity * SPEED[value]
 		"ads": game.ads_sensitivity = ZOOM_SPEED[value]
 		"invert": game.invert_y = enabled

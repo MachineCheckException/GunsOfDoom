@@ -108,7 +108,7 @@ for resource in logic/touch_panel.gdc logic/runner.gdc logic/arena_link.gdc logi
     logic/ballistics.gdc logic/view_weapon.gdc logic/rival.gdc logic/operator_lod.gdc logic/tracers.gdc \
     logic/bot_match.gdc logic/arena_match.gdc logic/net_spawns.gdc logic/arena_bot.gdc logic/footsteps.gdc \
     logic/front_menu.gdc logic/lan_room.gdc logic/arena_options.gdc logic/settings_panel.gdc \
-    logic/hud_editor.gdc logic/touch_layout.gdc \
+    logic/hud_editor.gdc logic/touch_layout.gdc logic/gamepad.gdc \
     logic/party_rules.gdc logic/party_wire.gdc logic/party_gate.gdc \
     logic/party_screen.gdc logic/party_lobby.gdc logic/party_board.gdc \
     logic/duel_panel.gdc logic/dust_run.gdc logic/dust_hud.gdc logic/team_spawns.gdc \

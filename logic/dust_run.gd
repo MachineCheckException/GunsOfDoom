@@ -76,7 +76,6 @@ var _settings_from := Mode.PAUSE
 var _previous_fps := 0
 var _previous_scale := 1.0
 var _previous_msaa := Viewport.MSAA_DISABLED
-var invert_y := false
 var hit_zone := HitZones.BODY
 var hit_damage := 0
 var hit_shield := 0
@@ -483,7 +482,17 @@ func _nearby() -> void:
 		return
 	action.dismiss()
 
-func _input(event: InputEvent) -> void:
+func _gamepad_layer() -> Gamepad.Layer:
+	if mode == Mode.PLAY:
+		if spectator.active or last_duel.active or runner.hp <= 0 or connecting:
+			return Gamepad.Layer.WATCH
+		if friends:
+			return Gamepad.Layer.FRIENDS_PLAY
+	if mode == Mode.FRIENDS and party.gate.visible:
+		return Gamepad.Layer.ENTRY
+	return super._gamepad_layer()
+
+func _route_input(event: InputEvent) -> void:
 	if last_duel.handle(event):
 		return
 	if mode == Mode.PLAY and equipment.slot.handle(event):
@@ -578,10 +587,10 @@ func _input(event: InputEvent) -> void:
 			else:
 				open_match_panel()
 			return
-	super._input(event)
+	super._route_input(event)
 
-func take_command() -> Command:
-	var cmd := super.take_command()
+func take_command(delta := 1.0 / 70.0) -> Command:
+	var cmd := super.take_command(delta)
 	if runner.one_round and runner.weapon == Ballistics.PISTOL and not runner.ammo():
 		cmd.switch_to = Ballistics.BLADE
 	# Retain a held button / mobile toggle locally while reloading. The
@@ -593,8 +602,6 @@ func take_command() -> Command:
 			cmd.move.y *= 0.4
 	# Keep the same screen-space sensitivity through the entire focus pull.
 	# Server, replay and AI commands already carry the final view angles.
-	if invert_y:
-		cmd.look.y = -cmd.look.y
 	cmd.look *= lerpf(1.0, ads_sensitivity, runner.aim_blend) / runner.magnification()
 	if mobile:
 		cmd.look += touch.gyro_look(cmd.aim) / runner.magnification()
@@ -768,11 +775,12 @@ func _receipt(item: int, granted: bool) -> void:
 
 func _release_aim() -> void:
 	_right_held = false
+	gamepad.aiming = false
 	if mobile:
 		touch.cancel_aim()
 
 func waiting_for_aim() -> bool:
-	return restore_aim and runner.reload_ticks > 0 and (_right_held or (mobile and touch.aim_requested()))
+	return restore_aim and runner.reload_ticks > 0 and (_right_held or gamepad.aiming or (mobile and touch.aim_requested()))
 
 func _clear_feedback() -> void:
 	_equip_on_sync = 0
@@ -1282,6 +1290,11 @@ func _snapshot(states: Array) -> void:
 	combat.kills = kills
 	respawn = current.respawn
 	var refresh: bool = life != current.life or (runner.hp > 0 and current.hp <= 0)
+	if refresh:
+		gamepad.release_all()
+		action.dismiss(true)
+		equipment.slot.cancel()
+		callouts.picker.cancel()
 	if life != current.life:
 		last_duel.stop()
 		runner.single_primary = friends and PartyRules.single_primary(arena.room_state.get("rules", {}))
@@ -1514,7 +1527,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var cmd := Command.new()
 	if mode == Mode.PLAY and runner.hp > 0:
-		cmd = take_command()
+		cmd = take_command(delta)
 		cmd.crouch = cmd.crouch or Input.is_physical_key_pressed(KEY_C)
 		if cmd.crouch and Input.is_physical_key_pressed(KEY_ALT):
 			cmd.move = cmd.move.limit_length(0.48)

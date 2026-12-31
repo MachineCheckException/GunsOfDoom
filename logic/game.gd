@@ -31,9 +31,12 @@ func _ready() -> void:
 		checkpoint = PROGRESS
 		unlocked = read_progress(checkpoint)
 		chapter = unlocked
+	var options := Options.new()
+	options.read(Options.FILE if local else "", mobile)
+	options.apply(self, "invert")
+	for key: String in options.rows(Options.PAD_TAB):
+		options.apply(self, key)
 	if mobile:
-		var options := Options.new()
-		options.read(Options.FILE if local else "", true)
 		for key: String in options.rows(Options.STICKS_TAB):
 			options.apply(self, key)
 	if not load_chapter(chapter):
@@ -74,7 +77,7 @@ func choose_chapter(direction: int) -> void:
 	hud.queue_redraw()
 	touch.queue_redraw()
 
-func _input(event: InputEvent) -> void:
+func _route_input(event: InputEvent) -> void:
 	if mode == Mode.PAUSE and event is InputEventKey and event.pressed and not event.echo:
 		var code: int = event.physical_keycode if event.physical_keycode else event.keycode
 		if code in [KEY_LEFT, KEY_RIGHT]:
@@ -128,7 +131,7 @@ func reset(next := Mode.PLAY) -> void:
 
 func _physics_process(delta: float) -> void:
 	if mode == Mode.PLAY:
-		step(take_command(), delta)
+		step(take_command(delta), delta)
 
 func step(cmd: Command, delta: float) -> void:
 	if mode != Mode.PLAY:

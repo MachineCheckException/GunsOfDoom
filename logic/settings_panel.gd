@@ -17,6 +17,7 @@ const LABELS := {
 	"touch": "Чувствительность касаний", "mouse": "Чувствительность мыши",
 	"ads": "Чувствительность в прицеле", "invert": "Инверсия по вертикали",
 	"move_stick": "Стик движения", "fire_swipe": "Обзор при огне",
+	"pad_look": "Скорость обзора", "pad_move_dead": "Мёртвая зона слева", "pad_look_dead": "Мёртвая зона справа",
 	"swipe_invert_x": "По горизонтали", "swipe_invert_y": "По вертикали",
 	"gyro_invert_x": "По горизонтали", "gyro_invert_y": "По вертикали",
 	"damage": "Показывать урон и место попадания", "threat": "Направление входящего урона",
@@ -37,12 +38,13 @@ const RESET := 10
 const EDIT := 11
 const ROW := 12
 const STICK_DOWN := ROW + 4
-const STICK_UP := STICK_DOWN + 2
-const GYRO_MODE := STICK_UP + 2
+const STICK_UP := STICK_DOWN + 3
+const GYRO_MODE := STICK_UP + 3
 const CALIBRATE := GYRO_MODE + 3
 const COMFORT := CALIBRATE + 1
 const HELP := COMFORT + 1
 const PERSONAL := HELP + 1
+const PAD := PERSONAL + 1
 const STICK_INSET := 10.0
 const PANEL := Vector2(448, 250)
 var page := 0
@@ -106,12 +108,21 @@ func _origin() -> Vector2:
 	return ((size - PANEL) * 0.5).round()
 
 func rect(action: int) -> Rect2:
+	if action == PAD:
+		return Rect2(109, 210, 85, 32)
 	if action == PERSONAL:
 		return Rect2(275, 2, 85, 29)
 	if action == HELP:
 		return Rect2(212, 2, 60, 29)
 	if action == COMFORT:
 		return Rect2(131, 2, 78, 29)
+	if page == Options.PAD_TAB and action >= ROW:
+		if action >= STICK_DOWN and action < GYRO_MODE:
+			var y := 69 + (action - STICK_DOWN) % 3 * 35
+			return Rect2(145 if action < STICK_UP else 405, y, 32, 32)
+		if action < ROW + 3:
+			return Rect2(181, 69 + (action - ROW) * 35, 220, 32)
+		return Rect2()
 	if page == Options.GYRO_TAB and action >= ROW:
 		if action >= GYRO_MODE and action < CALIBRATE:
 			return Rect2(145 + (action - GYRO_MODE) * 98, 69, 96, 32)
@@ -128,7 +139,8 @@ func rect(action: int) -> Rect2:
 		var y := 85 + (action - ROW) % 2 * 52
 		if action == ROW or action == ROW + 1:
 			return Rect2(51, y, 346, 32)
-		if action >= STICK_DOWN and action < STICK_UP + 2:
+		if action in [STICK_DOWN, STICK_DOWN + 1, STICK_UP, STICK_UP + 1]:
+			y = 85 + (action - STICK_DOWN) % 3 * 52
 			return Rect2(11 if action < STICK_UP else 401, y, 36, 32)
 		return Rect2()
 	if action in [SCALE_DOWN, SCALE_UP, SLIDER]:
@@ -141,7 +153,7 @@ func rect(action: int) -> Rect2:
 	if action == RESET:
 		return Rect2(200, 210, 123, 32)
 	if action == EDIT:
-		return Rect2(11, 210, 183, 32)
+		return Rect2(11, 210, 93, 32)
 	if action >= 0 and action < _tabs.size():
 		if _tabs.size() == MOBILE_TABS.size():
 			return Rect2(MOBILE_EDGES[action], 33, MOBILE_EDGES[action + 1] - MOBILE_EDGES[action] - 2, 32)
@@ -154,6 +166,8 @@ func _key(row: int) -> String:
 	return _prefs.rows(page)[row]
 
 func _target(pos: Vector2) -> int:
+	if rect(PAD).has_point(pos):
+		return PAD
 	if rect(PERSONAL).has_point(pos):
 		return PERSONAL
 	if rect(HELP).has_point(pos):
@@ -173,7 +187,7 @@ func _target(pos: Vector2) -> int:
 				return action
 		return NONE
 	for row in _prefs.rows(page).size():
-		if page == Options.STICKS_TAB and row < 2:
+		if page == Options.PAD_TAB or (page == Options.STICKS_TAB and row < 2):
 			for part: int in [STICK_DOWN, STICK_UP]:
 				if rect(part + row).has_point(pos):
 					return part + row
@@ -206,6 +220,7 @@ func _adjust(row: int, step: int) -> void:
 
 func _slider(id: int) -> bool:
 	return id == SLIDER or (page == Options.STICKS_TAB and id in [ROW, ROW + 1]) \
+			or (page == Options.PAD_TAB and id >= ROW and id < ROW + 3) \
 			or (page == Options.GYRO_TAB and id == ROW + 1)
 
 func _slider_at(id: int, x: float) -> float:
@@ -234,6 +249,10 @@ func _activate(id: int, x := 400.0) -> void:
 	if id == PERSONAL:
 		_stop_calibration()
 		collection.open(_game.online and not _game.bot_mode)
+	elif id == PAD:
+		_stop_calibration()
+		page = 0 if page == Options.PAD_TAB else Options.PAD_TAB
+		_focus = 0
 	elif id in [COMFORT, HELP]:
 		_stop_calibration()
 		page = Options.COMFORT_TAB if id == COMFORT else Options.HELP_TAB
@@ -329,7 +348,10 @@ func handle(event: InputEvent) -> void:
 		_cancel_touch()
 		match key:
 			KEY_ESCAPE, KEY_F1: closed.emit()
-			KEY_TAB: _activate(wrapi(page + (-1 if event.shift_pressed else 1), 0, _tabs.size()))
+			KEY_TAB:
+				var current := 0 if page == Options.PAD_TAB else page
+				_activate(wrapi(current + (-1 if event.shift_pressed else 1), 0, _tabs.size()))
+			KEY_G: _activate(PAD)
 			KEY_7: _activate(COMFORT)
 			KEY_8: _activate(HELP)
 			KEY_9: _activate(PERSONAL)
@@ -343,12 +365,12 @@ func handle(event: InputEvent) -> void:
 			KEY_MINUS, KEY_KP_SUBTRACT:
 				if _key(_focus) == "quality":
 					_scale_step(-1)
-				elif page in [Options.STICKS_TAB, Options.GYRO_TAB]:
+				elif page in [Options.STICKS_TAB, Options.GYRO_TAB, Options.PAD_TAB]:
 					_adjust(_focus, -1)
 			KEY_PLUS, KEY_EQUAL, KEY_KP_ADD:
 				if _key(_focus) == "quality":
 					_scale_step(1)
-				elif page in [Options.STICKS_TAB, Options.GYRO_TAB]:
+				elif page in [Options.STICKS_TAB, Options.GYRO_TAB, Options.PAD_TAB]:
 					_adjust(_focus, 1)
 			KEY_K:
 				if page == Options.GYRO_TAB:
@@ -405,6 +427,31 @@ func _axis_toggle(index: int) -> void:
 	draw_rect(box, PRESSED if _pressed == ROW + index else PLATE)
 	caption(box.position.x + 8, y, LABELS[key], 12, CHALK)
 	toggle_switch(Vector2(box.end.x - 22, y), bool(_prefs.values[key]))
+
+func _pad_page() -> void:
+	for index in _prefs.rows(page).size():
+		var id := ROW + index
+		var track := rect(id)
+		var y := track.get_center().y
+		var key := _key(index)
+		var moving := _pressed == id
+		var value: int = roundi(_thumb) if moving else _prefs.values[key]
+		var last: int = Options.CHOICES[key].size() - 1
+		if _focus == index:
+			draw_rect(Rect2(11, y - 16, 130, 32), PLATE)
+			draw_rect(Rect2(11, y - 16, 2, 32), ORANGE)
+		caption(18, y - 7, LABELS[key], 12, CHALK, LEFT, true)
+		caption(18, y + 7, "%d%%" % roundi(Options.CHOICES[key][value] * 100), 12, ORANGE, LEFT, true)
+		_step_button(STICK_DOWN + index, false, value > 0, 0)
+		_step_button(STICK_UP + index, true, value < last, 0)
+		_rail(track, value, last, moving)
+	var hint := "Правый стик поворачивает камеру. L2 — прицел, R2 — огонь."
+	if _focus == 1:
+		hint = "Если боец сам идёт вперёд или вбок, увеличь зону левого стика."
+	elif _focus == 2:
+		hint = "Если камера поворачивается сама, увеличь зону правого стика."
+	caption(18, 182, hint, 12, LIGHT)
+	caption(18, 198, "R3 — нож      L1 — действие      R1 — снаряжение      Вниз — магазин", 12, LIGHT)
 
 func _gyro_page() -> void:
 	var gyro: Gyro = _game.touch.gyro
@@ -475,7 +522,7 @@ func _choice(index: int) -> void:
 	var key := _key(index)
 	var box := rect(ROW + index)
 	var y := box.get_center().y
-	if _pressed == ROW + index or (not _game.mobile and _focus == index):
+	if _pressed == ROW + index or ((_game.gamepad.device >= 0 or not _game.mobile) and _focus == index):
 		draw_rect(box, Color(CHALK, 0.08))
 	if index != 3:
 		draw_line(box.end - Vector2(box.size.x, -1), box.end + Vector2(0, 1), DIVIDER, 0.5)
@@ -522,6 +569,8 @@ func _draw() -> void:
 			draw_rect(Rect2(box.position.x, box.end.y - 2, box.size.x, 2), ORANGE)
 	if page == Options.GYRO_TAB:
 		_gyro_page()
+	elif page == Options.PAD_TAB:
+		_pad_page()
 	else:
 		for row in _prefs.rows(page).size():
 			if page != Options.STICKS_TAB:
@@ -535,7 +584,8 @@ func _draw() -> void:
 		caption(18, 169, "Удерживай цель на мушке. Наводить оружие нужно вручную.", 11, LIGHT)
 		var tip := "В прицеле слегка отклони стик вбок у угла." if _game.mobile else "В прицеле удерживай Alt и A или D у угла."
 		caption(18, 193, tip, 11, ORANGE)
-	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 13)
+	panel_button(rect(EDIT), "Раскладка HUD", false, _pressed == EDIT, 12)
+	panel_button(rect(PAD), "Геймпад", page == Options.PAD_TAB, _pressed == PAD, 13)
 	if page != Options.GYRO_TAB or _game.touch.gyro.available:
 		panel_button(rect(RESET), "Подтвердить" if _confirm else "Сбросить вкладку", false, _pressed == RESET, 12)
 	panel_button(rect(DONE), "Готово", true, _pressed == DONE)

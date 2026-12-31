@@ -312,6 +312,60 @@ func _gyro() -> void:
 	gyro.available = false
 	Input.set_gyroscope(original)
 
+func _gamepad() -> void:
+	var pad := run.gamepad
+	var prefs := run.options
+	var old_touch: float = run.touch.move_sensitivity
+	var old_mouse := run.sensitivity
+	_choose(menu.PAD)
+	_check(menu.page == Options.PAD_TAB and menu._focus == 0, "controller tuning from settings")
+	_check(pad.speed == 1.0 and pad.move_dead == 0.18 and pad.look_dead == 0.16, "pad defaults")
+	var ids := [menu.PAD, menu.EDIT, menu.DONE, menu.RESET]
+	for base in [menu.ROW, menu.STICK_UP, menu.STICK_DOWN]:
+		for row in 3:
+			ids.append(base + row)
+	var seen: Array[Rect2] = []
+	for id: int in ids:
+		var box := menu.rect(id)
+		_check(box.size.y >= 32 and box.size.x >= 32 and Rect2(Vector2.ZERO, menu.PANEL).encloses(box), "pad targets inside settings")
+		_check(menu._target(box.get_center()) == id and menu._target(box.end - Vector2.ONE) == id, "pad hit areas")
+		for previous in seen:
+			_check(not previous.intersects(box), "pad controls do not overlap")
+		seen.append(box)
+	for key: String in prefs.rows(Options.PAD_TAB):
+		_check(menu.measure(menu.LABELS[key], 12, true) < 121, "pad text fits")
+	_check(menu.measure("Раскладка HUD", 12, true) < menu.rect(menu.EDIT).size.x - 6, "HUD button still fits")
+	await _capture("gamepad")
+	var center := menu._origin() + menu.rect(menu.ROW).get_center()
+	var right := center + Vector2(100, 0)
+	_point(center, true)
+	_drag(right)
+	_check(pad.speed == 1.0, "speed changes on release")
+	_point(right, false, true)
+	_check(pad.speed == 1.0, "dismissed speed drag")
+	_tap(right)
+	_key(KEY_RIGHT)
+	_check(pad.speed == 2.0, "upper sensitivity bound")
+	_choose(menu.STICK_DOWN)
+	_check(pad.speed == 1.9, "decrease sensitivity")
+	_choose(menu.STICK_UP + 1)
+	_choose(menu.STICK_DOWN + 2)
+	_check(pad.move_dead == 0.2 and pad.look_dead == 0.14, "independent stick thresholds")
+	_check(prefs.display("pad_move_dead") == "20%" and prefs.display("pad_look_dead") == "14%", "threshold percentages")
+	_key(KEY_LEFT)
+	_check(pad.look_dead == 0.12, "last adjusted slider kept focus")
+	_choose(menu.RESET)
+	_check(pad.speed == 1.9, "pad reset requires confirmation")
+	_choose(menu.RESET)
+	_check(pad.speed == 1.0 and pad.move_dead == 0.18 and pad.look_dead == 0.16, "pad reset")
+	_check(run.touch.move_sensitivity == old_touch and run.sensitivity == old_mouse, "pad tuning is separate")
+	_key(KEY_G)
+	_check(menu.page == 0, "return to regular settings")
+	_key(KEY_G)
+	_key(KEY_TAB)
+	_check(menu.page == 1, "leave pad page by tab")
+	_choose(0)
+
 func _persistence() -> void:
 	var file := "user://arena-settings-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
 	var prefs := Options.new()
@@ -330,6 +384,10 @@ func _persistence() -> void:
 	_check(copy.values.move_stick == 5 and copy.values.fire_swipe == 8, "legacy file gets stick defaults")
 	_check(copy.values.swipe_invert_x == 0 and copy.values.swipe_invert_y == 0, "legacy camera direction")
 	_check(copy.values.gyro_mode == Gyro.OFF and copy.values.gyro_speed == 5, "legacy saves start gyro off")
+	_check(copy.multiplier("pad_look") == 1.0 and copy.multiplier("pad_move_dead") == 0.18
+			and copy.multiplier("pad_look_dead") == 0.16, "gamepad defaults for legacy users")
+	_check(copy.change(run, "pad_look", 3) and copy.change(run, "pad_move_dead", 5)
+			and copy.change(run, "pad_look_dead", 7), "save gamepad tuning")
 	var gyro := Gyro.new()
 	gyro.set_bias(Vector3(0.02, -0.03, 0.001))
 	_check(copy.change(run, "gyro_speed", 8) and copy.change(run, "gyro_mode", Gyro.SCOPED)
@@ -340,6 +398,8 @@ func _persistence() -> void:
 	prefs.read(file, run.mobile)
 	var restored := Gyro.new()
 	prefs.load_calibration(restored)
+	_check(prefs.multiplier("pad_look") == 0.7 and prefs.multiplier("pad_move_dead") == 0.10
+			and prefs.multiplier("pad_look_dead") == 0.14, "restore gamepad independently")
 	_check(restored.bias.is_equal_approx(gyro.bias) and prefs.values.gyro_mode == Gyro.SCOPED and
 			prefs.values.gyro_speed == 8 and prefs.values.gyro_invert_y == 1, "restore gyro and bias")
 	_check(prefs.values.move_stick == 1 and prefs.values.fire_swipe == 13 and prefs.values.gun == 2 and prefs.values.restore == 0, "stick persistence preserves other choices")
@@ -350,6 +410,8 @@ func _persistence() -> void:
 	var cfg := ConfigFile.new()
 	_check(cfg.load(file) == OK, "read settings file")
 	cfg.set_value("arena", "gun", 99)
+	cfg.set_value("arena", "pad_look_dead", -2)
+	cfg.set_value("arena", "pad_move_dead", "bad")
 	cfg.set_value("arena", "step", "oops")
 	cfg.set_value("arena", "ads", -5)
 	cfg.set_value("arena", "weapon", 4)
@@ -361,6 +423,8 @@ func _persistence() -> void:
 	_check(cfg.save(file) == OK, "write test settings")
 	copy.read(file, run.mobile)
 	copy.load_calibration(restored)
+	_check(copy.multiplier("pad_look") == 0.7 and copy.multiplier("pad_look_dead") == 0.16
+			and copy.multiplier("pad_move_dead") == 0.18, "malformed gamepad values reset separately")
 	_check(restored.bias.is_zero_approx() and copy.values.gyro_mode == Gyro.OFF and copy.values.gyro_speed == 8,
 			"bad gyro data reset independently")
 	_check(copy.values.gun == 5 and copy.values.step == 5 and copy.values.ads == 4 and copy.values.restore == 0, "bad choices reset independently")
@@ -391,6 +455,7 @@ func _start() -> void:
 	_tap(run.front.button("settings").get_center())
 	_check(run.mode == Run.Mode.SETTINGS and menu.visible and run.restore_aim, "title opens controls")
 	await _capture("controls")
+	await _gamepad()
 	_choose(SettingsPanel.HELP)
 	_check(menu.page == Options.HELP_TAB and prefs.values.assist == 0, "assistance opt in")
 	_choose(SettingsPanel.ROW)

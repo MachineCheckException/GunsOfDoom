@@ -37,8 +37,8 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>org.duskrelay.spillway</string>
   <key>CFBundleIconFile</key><string>Dusk.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.32.1</string>
-  <key>CFBundleVersion</key><string>34</string>
+  <key>CFBundleShortVersionString</key><string>0.33.0</string>
+  <key>CFBundleVersion</key><string>35</string>
   <key>NSLocalNetworkUsageDescription</key><string>Connect to a Dusk Relay match on your local network.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -84,7 +84,7 @@ if ! grep -q '^PASS: .* ADS checks' "$tmp/aim.log" || grep -q 'ERROR:' "$tmp/aim
     exit 1
 fi
 grep '^PASS: .* ADS checks' "$tmp/aim.log"
-for section in menu settings; do
+for section in menu settings gamepad; do
     (cd "$tmp" && "$app/Contents/MacOS/DuskRelay" --headless --fixed-fps 70 --script "$root/tests/$section.gd" -- --mute > "$section.log" 2>&1)
     if ! grep -q '^PASS' "$tmp/$section.log" || grep -qE 'ERROR:|^FAIL' "$tmp/$section.log"; then
         cat "$tmp/$section.log" >&2
