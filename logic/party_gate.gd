@@ -10,35 +10,29 @@ const Access = preload("res://logic/room_access.gd")
 const PROFILE := "user://friends.cfg"
 const BOX := Rect2(-154, -100, 308, 200)
 const CANCEL := Rect2(-67, 43, 134, 35)
-const ENTRY := Rect2(-186, -117, 372, 234)
-const FIELD_BOX := Rect2(-170, -41, 340, 36)
-const NICK := Rect2(-170, -41, 172, 36)
-const CODE := Rect2(10, -41, 160, 36)
+const ENTRY := Rect2(-186, -101, 372, 202)
+const FIELD_BOX := Rect2(-170, -25, 340, 36)
+const NICK := Rect2(-170, -25, 172, 36)
+const CODE := Rect2(10, -25, 160, 36)
 const ACTIONS := {
-	"nearby": Rect2(-14, -105, 84, 34),
-	"internet": Rect2(74, -105, 96, 34),
-	"server": Rect2(-170, 1, 340, 32),
-	"back": Rect2(-170, 65, 82, 36),
-	"create": Rect2(-82, 65, 122, 36),
-	"join": Rect2(46, 65, 124, 36),
-	"save": Rect2(14, 65, 156, 36),
+	"nearby": Rect2(-14, -89, 84, 34),
+	"internet": Rect2(74, -89, 96, 34),
+	"back": Rect2(-170, 49, 82, 36),
+	"create": Rect2(-82, 49, 122, 36),
+	"join": Rect2(46, 49, 124, 36),
 }
-const JOIN := Rect2(-82, 65, 252, 36)
+const JOIN := Rect2(-82, 49, 252, 36)
 const LAN_KEYS := ["join", "nickname", "back", "nearby", "internet"]
-const INTERNET_KEYS := ["join", "nickname", "code", "server", "create", "back", "nearby", "internet"]
-const SERVER_KEYS := ["save", "address", "back"]
+const INTERNET_KEYS := ["join", "nickname", "code", "create", "back", "nearby", "internet"]
 var input := LineEdit.new()
 var code_input := LineEdit.new()
-var server_input := LineEdit.new()
 var _buttons := Front.Buttons.new()
 var _path := ""
 var _message := ""
 var _room := {}
 var _waiting := false
 var _remote := false
-var _editing_server := false
-var _endpoint := ""
-var _fields := {"nickname": input, "code": code_input, "address": server_input}
+var _fields := {"nickname": input, "code": code_input}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -46,11 +40,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_field(input, "Nickname", "Введите ник", Rules.MAX_NAME, 17)
 	_field(code_input, "RoomCode", "6 символов", 24, 17)
-	_field(server_input, "RoomServer", "https://rooms.example.com", 280, 14)
-	server_input.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_URL
 	input.text_submitted.connect(_nickname_submitted)
 	code_input.text_submitted.connect(func(_value: String): _join())
-	server_input.text_submitted.connect(func(_value: String): _save_server())
 	resized.connect(_layout)
 	visibility_changed.connect(_visibility)
 	_layout()
@@ -81,26 +72,24 @@ func _field(field: LineEdit, title: String, placeholder: String, length: int, px
 	field.focus_exited.connect(queue_redraw)
 	add_child(field)
 
-func _default_endpoint() -> String:
-	return Access.endpoint(str(ProjectSettings.get_setting("dusk/rooms/endpoint", "")))
-
-func endpoint() -> String:
-	return _endpoint
+func _load_profile() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(_path) != OK:
+		return
+	if input.text.is_empty():
+		input.text = Rules.clean(str(cfg.get_value("player", "nick", "")))
+	# Clients up to 0.32.0 could save a custom room directory.
+	if cfg.has_section_key("rooms", "endpoint"):
+		cfg.erase_section_key("rooms", "endpoint")
+		cfg.save(_path)
 
 func begin(persist: bool) -> void:
 	_path = PROFILE if persist else ""
-	_endpoint = _default_endpoint()
-	if not _path.is_empty():
-		var cfg := ConfigFile.new()
-		if cfg.load(_path) == OK:
-			if input.text.is_empty():
-				input.text = Rules.clean(str(cfg.get_value("player", "nick", "")))
-			var custom := Access.endpoint(str(cfg.get_value("rooms", "endpoint", "")))
-			if not custom.is_empty():
-				_endpoint = custom
+	if persist:
+		_load_profile()
 	if input.text.is_empty():
 		input.text = "Игрок%d" % randi_range(10, 99)
-	entry()
+	_form(true)
 
 func entry(message := "") -> void:
 	_form(false, message)
@@ -112,7 +101,6 @@ func _form(remote: bool, message := "") -> void:
 	_blur()
 	_waiting = false
 	_remote = remote
-	_editing_server = false
 	_room = {}
 	_message = message
 	_layout()
@@ -120,23 +108,19 @@ func _form(remote: bool, message := "") -> void:
 func wait_for(message: String, state: Dictionary = {}) -> void:
 	_blur()
 	_waiting = true
-	_editing_server = false
 	_message = message
 	_room = state
 	_layout()
 
 func _layout() -> void:
 	var center := (size * 0.5).round()
-	input.visible = not _waiting and not _editing_server
+	input.visible = not _waiting
 	code_input.visible = input.visible and _remote
-	server_input.visible = _editing_server
 	var nick_box := NICK if _remote else FIELD_BOX
 	input.position = center + nick_box.position
 	input.size = nick_box.size
 	code_input.position = center + CODE.position
 	code_input.size = CODE.size
-	server_input.position = center + FIELD_BOX.position
-	server_input.size = FIELD_BOX.size
 	_buttons.reset(0)
 	queue_redraw()
 
@@ -156,34 +140,6 @@ func _editing(_value: String) -> void:
 	_message = ""
 	queue_redraw()
 
-func _edit_server(message := "") -> void:
-	_blur()
-	_editing_server = true
-	_message = message
-	server_input.text = _endpoint
-	_layout()
-	_focus("address")
-
-func _save_server() -> void:
-	if not _editing_server or not visible:
-		return
-	var raw := server_input.text.strip_edges()
-	var valid := Access.endpoint(raw)
-	if not raw.is_empty() and valid.is_empty():
-		_message = "Укажите адрес HTTPS без пути, например https://rooms.example.com"
-		queue_redraw()
-		return
-	_endpoint = valid if not valid.is_empty() else _default_endpoint()
-	if not _path.is_empty():
-		var cfg := ConfigFile.new()
-		cfg.load(_path)
-		if not valid.is_empty():
-			cfg.set_value("rooms", "endpoint", valid)
-		elif cfg.has_section_key("rooms", "endpoint"):
-			cfg.erase_section_key("rooms", "endpoint")
-		cfg.save(_path)
-	_form(true)
-
 func _nickname_submitted(_value: String) -> void:
 	if _remote:
 		_focus("code")
@@ -191,7 +147,7 @@ func _nickname_submitted(_value: String) -> void:
 		_join()
 
 func _join(create := false) -> void:
-	if _waiting or _editing_server or not visible:
+	if _waiting or not visible:
 		return
 	var nick := Rules.clean(input.text)
 	if nick.is_empty():
@@ -206,9 +162,6 @@ func _join(create := false) -> void:
 				_message = Access.message("invalid_code")
 				queue_redraw()
 				return
-		if _endpoint.is_empty():
-			_edit_server("Укажите адрес сервера, чтобы играть через интернет")
-			return
 	_blur()
 	input.text = nick
 	if not _path.is_empty():
@@ -227,16 +180,12 @@ func _join(create := false) -> void:
 func back() -> void:
 	if _focused_field() != "":
 		_blur()
-	elif _editing_server:
-		_form(true)
 	else:
 		canceled.emit()
 
 func _keys() -> Array:
 	if _waiting:
 		return ["back"]
-	if _editing_server:
-		return SERVER_KEYS
 	return INTERNET_KEYS if _remote else LAN_KEYS
 
 func button(what: String) -> Rect2:
@@ -275,8 +224,6 @@ func _activate(key: String) -> void:
 	match key:
 		"nearby", "internet": _form(key == "internet")
 		"join", "create": _join(key == "create")
-		"server": _edit_server()
-		"save": _save_server()
 		"back":
 			_blur()
 			back()
@@ -301,7 +248,7 @@ func _key(event: InputEventKey) -> void:
 	elif not field.is_empty():
 		# Let LineEdit process text, clipboard shortcuts, cursor movement and Enter.
 		return
-	elif not _editing_server and code in [KEY_LEFT, KEY_RIGHT]:
+	elif code in [KEY_LEFT, KEY_RIGHT]:
 		_form(code == KEY_RIGHT)
 	elif code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
 		_activate(keys[maxi(0, _buttons.focus)])
@@ -341,50 +288,29 @@ func _button(key: String, title: String, primary := false) -> void:
 		return
 	panel_button(rect, title, primary, active)
 
-func _short_address() -> String:
-	if _endpoint.is_empty():
-		return "Указать адрес"
-	if measure(_endpoint, 12) <= 246:
-		return _endpoint
-	# Keep the domain and port visible even for a long subdomain.
-	var tail := _endpoint.right(34)
-	while measure("…" + tail, 12) > 246:
-		tail = tail.substr(1)
-	return "…" + tail
-
 func _hint(default_text: String) -> void:
 	var text := _message if not _message.is_empty() else default_text
 	var ink := LIGHT if _message.is_empty() else DANGER
-	var y := 48 if _remote and not _editing_server else 29
+	const BASELINE := 26
 	if measure(text, 12) <= 340:
-		caption(-170, y, text, 12, ink)
+		caption(-170, BASELINE, text, 12, ink)
 	else:
-		draw_multiline_string(_medium, Vector2(-170, y - 3), text, LEFT, 340, 11, 2, ink,
+		draw_multiline_string(_medium, Vector2(-170, BASELINE - 3), text, LEFT, 340, 11, 2, ink,
 				TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE)
 
 func _draw_form() -> void:
 	draw_rect(ENTRY, Color("15191cfa"))
 	_button("back", "Назад")
-	if _editing_server:
-		caption(-170, -87, "Сервер комнат", 21, CHALK, LEFT, true)
-		caption(-170, -55, "Адрес сервера", 13, LIGHT)
-		_hint("Оставьте поле пустым, чтобы вернуть адрес по умолчанию")
-		_button("save", "Сохранить", true)
-		return
-	caption(-170, -87, "С друзьями", 21, CHALK, LEFT, true)
+	caption(-170, -71, "С друзьями", 21, CHALK, LEFT, true)
 	_button("nearby", "Рядом", not _remote)
 	_button("internet", "Интернет", _remote)
-	caption(-170, -55, "Ваш ник", 13, LIGHT)
-	caption(-7 if _remote else 170, -55, "%d/%d" % [input.text.length(), Rules.MAX_NAME], 11, LIGHT, RIGHT)
+	caption(-170, -39, "Ваш ник", 13, LIGHT)
+	caption(-7 if _remote else 170, -39, "%d/%d" % [input.text.length(), Rules.MAX_NAME], 11, LIGHT, RIGHT)
 	if not _remote:
 		_hint("Подключитесь к одной сети Wi-Fi")
 		_button("join", "Войти в лобби", true)
 		return
-	caption(10, -55, "Код комнаты", 13, LIGHT)
-	_button("server", "")
-	caption(-160, 17, "Сервер", 12, LIGHT)
-	caption(141, 17, _short_address(), 12, CHALK, RIGHT)
-	stroke(Vector2(155, 17), [Vector2(-2, -4), Vector2(2, 0), Vector2(-2, 4)], LIGHT, 1.6)
+	caption(10, -39, "Код комнаты", 13, LIGHT)
 	_hint("Создайте комнату или введите код от ведущего")
 	_button("create", "Создать")
 	_button("join", "Войти", true)

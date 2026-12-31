@@ -2,6 +2,7 @@ extends Node
 ## A short HTTP exchange selects one ENet endpoint. Never forward a room
 ## code, nickname or seat confirmation to a different URL after a redirect.
 const Access = preload("res://logic/room_access.gd")
+const ENDPOINT := "https://dusk.game.techtiraz.com"
 signal allocated(code: String, host: String, port: int, ticket: PackedByteArray)
 signal refused(reason: String)
 var request: HTTPRequest

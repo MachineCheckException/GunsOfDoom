@@ -1,7 +1,13 @@
 extends "res://tests/party_client.gd"
 ## With a temporary room directory and real, separate Godot game workers.
 const Directory = preload("res://logic/room_directory.gd")
-var api: String
+# Only this test script directs the production form to the local game workers.
+class LocalDirectory extends Directory:
+	func open(endpoint: String, code: String) -> void:
+		if endpoint != "https://dusk.game.techtiraz.com":
+			refused.emit("unavailable")
+			return
+		super.open("http://127.0.0.1:" + OS.get_environment("DUSK_TEST_HTTP_PORT"), code)
 
 func _until(done: Callable, label: String) -> void:
 	var deadline := Time.get_ticks_msec() + 9800
@@ -13,11 +19,7 @@ func _form(client: Run, name: String) -> void:
 	_tap(client, client.front.button("play"))
 	_tap(client, client.front.button("friends"))
 	var gate := client.party.gate
-	_tap(client, gate.button("internet"))
-	_tap(client, gate.button("server"))
-	gate.server_input.text = api
-	_tap(client, gate.button("save"))
-	_check(gate.endpoint() == api and gate._remote, "endpoint")
+	_check(gate._remote and not gate.button("server").has_area(), "fixed room directory")
 	gate.input.text = name
 
 func _request(client: Run, code: String) -> void:
@@ -35,10 +37,10 @@ func _run() -> void:
 		printerr("FAIL use python3 server/rooms/test_broker.py --game")
 		quit(1)
 		return
-	api = "http://127.0.0.1:%d" % port
-	a = _client(true)
-	b = _client()
-	c = _client()
+	ProjectSettings.set_setting("dusk/rooms/endpoint", "https://obsolete.example.org")
+	a = _client(true, LocalDirectory.new())
+	b = _client(false, LocalDirectory.new())
+	c = _client(false, LocalDirectory.new())
 	await _wait(5)
 	_form(a, "Омега")
 	_request(a, "")
@@ -96,9 +98,7 @@ func _run() -> void:
 	await _wait()
 	_check(a.invite.is_empty() and not b._remote_room and b.server_port == PORT, "LAN defaults preserved")
 	_tap(a, a.front.button("friends"))
-	_tap(a, a.party.gate.button("internet"))
 	a.party.gate.input.text = "Отмена"
-	a.party.gate._endpoint = api
 	_request(a, code)
 	a.navigate_back()
 	await _wait(25)

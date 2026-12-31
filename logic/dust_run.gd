@@ -803,7 +803,7 @@ func _request_room(nick: String, code: String) -> void:
 	connecting = true
 	_nick = nick
 	party.wait_for("Создаём комнату…" if code.is_empty() else "Ищем комнату…")
-	directory.open(party.gate.endpoint(), code)
+	directory.open(RoomDirectory.ENDPOINT, code)
 
 func _allocated(code: String, host: String, port: int, ticket: PackedByteArray) -> void:
 	if not _remote_room or not connecting:

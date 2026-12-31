@@ -42,6 +42,7 @@ func _run() -> void:
 	_tap(client.front.button("friends").get_center())
 	await process_frame
 	var gate := client.party.gate
+	_tap(gate.button("nearby").get_center())
 	gate.input.text = ""
 	_tap(gate.input.get_rect().get_center())
 	await process_frame

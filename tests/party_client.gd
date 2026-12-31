@@ -34,9 +34,12 @@ func _space() -> SubViewport:
 	root.add_child(space)
 	return space
 
-func _client(primary := false) -> Run:
+func _client(primary := false, directory: Run.RoomDirectory = null) -> Run:
 	var view: Viewport = root if primary else _space()
 	var client: Run = Scene.instantiate()
+	if directory:
+		client.directory.free()
+		client.directory = directory
 	client.automated = true
 	view.add_child(client)
 	client.set_physics_process(true)
@@ -87,6 +90,7 @@ func _enter(client: Run, nick: String, first := false) -> void:
 		await _capture("modes")
 	_tap(client, client.front.button("friends"))
 	var entry := client.party.gate
+	_tap(client, entry.button("nearby"))
 	_check(client.mode == Run.Mode.FRIENDS and entry.is_visible_in_tree() and not client.connecting, "name page")
 	if first:
 		entry.input.text = ""
@@ -95,6 +99,7 @@ func _enter(client: Run, nick: String, first := false) -> void:
 		_tap(client, entry.button("back"))
 		_check(client.mode == Run.Mode.TITLE and client.front.modes, "back to modes")
 		_tap(client, client.front.button("friends"))
+		_tap(client, entry.button("nearby"))
 		entry.input.text = nick
 		await _capture("entry")
 		# Cancel discovery before ever sending a network packet.
@@ -106,6 +111,7 @@ func _enter(client: Run, nick: String, first := false) -> void:
 		client.automated = true
 		_check(not client.connecting and not client._lobby.is_processing() and client.front.modes, "cancel discovery")
 		_tap(client, client.front.button("friends"))
+		_tap(client, entry.button("nearby"))
 		client.automated = false
 	entry.input.text = nick
 	_tap(client, entry.button("join"))

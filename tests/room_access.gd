@@ -2,7 +2,8 @@ extends SceneTree
 ## Exercise the same GUI routing as the game without a socket or a player profile.
 const Access = preload("res://logic/room_access.gd")
 const Gate = preload("res://logic/party_gate.gd")
-const DEFAULT := "https://rooms.example.com"
+const Directory = preload("res://logic/room_directory.gd")
+const DEFAULT := "https://dusk.game.techtiraz.com"
 const CUSTOM := "https://club.example.com:8443"
 
 class Form extends Control:
@@ -70,7 +71,7 @@ func _formats() -> void:
 		_check(Access.code(bad).is_empty(), "ambiguous or invalid code accepted")
 	for url in [DEFAULT, CUSTOM, "http://127.0.0.1:32190", "http://localhost", "https://[::1]:443"]:
 		_check(Access.endpoint(url) == url, "valid endpoint rejected")
-	_check(Access.endpoint("  HTTPS://Rooms.Example.COM/ ") == DEFAULT, "URL normalization")
+	_check(Access.endpoint("  HTTPS://Dusk.Game.Techtiraz.COM/ ") == DEFAULT, "URL normalization")
 	for bad in ["", "http://example.org", "http://localhost.example.com", "https://", "ftp://games",
 			"https://u:p@club.com", "https://host:0", "https://host:99999", "https://host:+12",
 			"https://club.com/path", "https://host?x", "https://host#tag", "https://host..com",
@@ -81,11 +82,9 @@ func _geometry() -> void:
 	for dimensions in [Vector2(420, 240), Vector2(480, 270), Vector2(585, 270), Vector2(480, 360)]:
 		view.size = dimensions
 		gate.begin(false)
-		for page in ["nearby", "internet", "server", "waiting"]:
-			if page == "internet":
-				_tap("internet")
-			elif page == "server":
-				_tap("server")
+		for page in ["internet", "nearby", "waiting"]:
+			if page == "nearby":
+				_tap("nearby")
 			elif page == "waiting":
 				gate.wait_for("Подключение…")
 			var seen: Array[Rect2] = []
@@ -99,71 +98,47 @@ func _geometry() -> void:
 	view.size = root.get_visible_rect().size
 	_check(events.is_empty(), "page navigation emitted a request")
 
-func _server() -> void:
-	ProjectSettings.set_setting("dusk/rooms/endpoint", "")
-	gate.begin(false)
-	gate.input.text = "Ник"
-	_tap("internet")
-	_tap("create")
-	_check(gate.server_input.is_editing() and events.is_empty(), "missing broker attempted to connect")
-	gate.server_input.text = "http://club.example.com"
-	_tap("save")
-	_check(gate.endpoint().is_empty() and not gate._message.is_empty(), "invalid broker accepted")
-	gate.server_input.text = CUSTOM
-	_tap("back")
-	_check(gate.endpoint().is_empty() and events.is_empty(), "cancel saved draft or left game")
-	_tap("server")
-	gate.server_input.text = "https://" + "a".repeat(57) + ".example.org:8443"
-	_tap("save")
-	_check(gate.measure(gate._short_address(), 12) <= 246 and gate._short_address().ends_with(".example.org:8443"),
-			"abridged address lost domain or port")
-	_tap("server")
-	gate.server_input.text = CUSTOM
-	_key(KEY_ENTER, 13)
-	_check(gate.endpoint() == CUSTOM and gate._path.is_empty(), "server editor Enter")
-	ProjectSettings.set_setting("dusk/rooms/endpoint", DEFAULT)
-	gate.begin(false)
-	_check(gate.endpoint() == DEFAULT, "session override persisted or project default ignored")
-	_tap("internet")
-	_tap("server")
-	_key(KEY_ESCAPE)
-	_check(gate.server_input.visible and not gate.server_input.is_editing(), "first Back should dismiss keyboard")
-	_key(KEY_ESCAPE)
-	_check(gate.code_input.visible and not gate.server_input.visible and events.is_empty(), "second Back should cancel server edit")
-
 func _profile() -> void:
-	# Override the path after begin(false), never read or write friends.cfg.
+	# A private copy of a pre-0.32.1 profile, including unrelated settings.
 	var path := "user://room-test-%d-%d.cfg" % [OS.get_process_id(), Time.get_ticks_usec()]
+	var cfg := ConfigFile.new()
+	cfg.set_value("player", "nick", "Ник")
+	cfg.set_value("rooms", "endpoint", CUSTOM)
+	cfg.set_value("rooms", "keep", 42)
+	_check(cfg.save(path) == OK, "profile fixture")
+	ProjectSettings.set_setting("dusk/rooms/endpoint", CUSTOM)
+	gate.begin(false)
+	gate.input.text = ""
 	gate._path = path
+	gate._load_profile()
+	cfg.clear()
+	_check(gate.input.text == "Ник", "nickname after migration")
+	_check(cfg.load(path) == OK and not cfg.has_section_key("rooms", "endpoint"), "legacy server persisted")
+	_check(cfg.get_value("rooms", "keep", 0) == 42, "unrelated field lost")
+	_check(gate._remote and gate.code_input.visible, "friends starts on Internet")
+	_check(Directory.ENDPOINT == DEFAULT, "production room directory")
+	_check(gate.get_node_or_null("RoomServer") == null and gate._fields.size() == 2, "server field retained")
+	for key in ["server", "address", "save"]:
+		_check(not gate.button(key).has_area() and not gate._keys().has(key), "server action reachable")
 	_tap("create")
 	_expect(["internet", "Ник", ""])
-	var cfg := ConfigFile.new()
-	_check(cfg.load(path) == OK and not cfg.has_section_key("rooms", "endpoint"), "project default persisted")
-	_tap("server")
-	gate.server_input.text = " " + CUSTOM + "/"
-	_tap("save")
 	gate.code_input.text = "ABC234"
 	_tap("join")
 	_expect(["internet", "Ник", "ABC234"])
 	_tap("nearby")
 	_tap("join")
 	_expect(["lan", "Ник"])
-	_check(cfg.load(path) == OK and cfg.get_value("rooms", "endpoint", "") == CUSTOM, "LAN removed stored endpoint")
-	_check(cfg.get_section_keys("rooms") == PackedStringArray(["endpoint"]), "invite persisted to disk")
-	_tap("internet")
-	_tap("server")
-	gate.server_input.text = ""
-	_tap("save")
 	cfg.clear()
-	_check(cfg.load(path) == OK and not cfg.has_section_key("rooms", "endpoint") and gate.endpoint() == DEFAULT,
-			"clearing the override did not restore project default")
+	_check(cfg.load(path) == OK and cfg.get_section_keys("rooms") == PackedStringArray(["keep"]), "invite or server saved")
 	gate._path = ""
+	ProjectSettings.set_setting("dusk/rooms/endpoint", null)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func _entry() -> void:
 	gate.begin(false)
 	gate.input.text = " Ник! "
 	gate.code_input.text = ""
+	_key(KEY_LEFT)
 	_key(KEY_RIGHT)
 	_check(gate.code_input.visible, "keyboard switch to internet")
 	_tap("join")
@@ -190,7 +165,7 @@ func _entry() -> void:
 	_expect(["internet", "Ник", "ABC234"])
 	for reason: String in Access.ERRORS:
 		gate.wait_for("Подключение…")
-		_check(not gate.input.visible and not gate.code_input.visible and not gate.server_input.visible, "fields during connection")
+		_check(not gate.input.visible and not gate.code_input.visible, "fields during connection")
 		gate.internet_error(reason)
 		_check(gate.input.text == "Ник" and gate.code_input.text == "abc234" and gate.code_input.visible,
 				"broker rejection cleared input")
@@ -227,6 +202,7 @@ func _capture(label: String) -> void:
 func _pictures() -> void:
 	gate.begin(false)
 	gate.input.text = "Нидарин"
+	_tap("nearby")
 	await _capture("wifi")
 	_tap("internet")
 	gate.code_input.text = ""
@@ -234,11 +210,6 @@ func _pictures() -> void:
 	gate.code_input.text = "ABC234"
 	gate.internet_error("closed")
 	await _capture("error")
-	_tap("server")
-	await _capture("address")
-	gate.server_input.text = "https://" + "a".repeat(57) + ".example.org"
-	_tap("save")
-	await _capture("long")
 	gate.wait_for("Подключение…")
 	await _capture("connecting")
 
@@ -252,7 +223,6 @@ func _run() -> void:
 	await process_frame
 	_formats()
 	_geometry()
-	_server()
 	_profile()
 	_entry()
 	if not photos.is_empty():
